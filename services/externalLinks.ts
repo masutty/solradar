@@ -1,0 +1,72 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+export interface ExternalSite { host: string; extraSec: number; }
+
+export interface ExternalSitesConfig {
+    builtin: Partial<Record<"sst" | "xe33", { enabled?: boolean; extraSec?: number; }>>;
+    custom: ExternalSite[];
+}
+
+export const BUILTIN_SITES: readonly { id: "sst" | "xe33"; name: string; host: string; }[] = [
+    { id: "sst", name: "Sol's Stat Tracker", host: "join-guard.solsstattracker.com" },
+    { id: "xe33", name: "xe33hunt", host: "xe33hunt.com" }
+];
+
+export const DEFAULT_EXTRA_SEC = 30, MAX_EXTRA_SEC = 300;
+
+const hostPattern = (host: string) => `https?://(?:www\\.)?${host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+
+// Takes a pasted domain or URL and returns the lowercase host without www.
+export function normalizeHost(input: string): string | null {
+    const host = input.trim().toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .split(/[/?#]/)[0]
+        .replace(/^www\./, "");
+
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+    // Roblox links have their own handling
+    if (host === "roblox.com" || host.endsWith(".roblox.com")) return null;
+    return host;
+}
+
+export function enabledSites({ builtin, custom }: ExternalSitesConfig): ExternalSite[] {
+    return [
+        ...BUILTIN_SITES
+            .filter(({ id }) => builtin[id]?.enabled ?? true)
+            .map(({ id, host }) => ({ host, extraSec: builtin[id]?.extraSec ?? DEFAULT_EXTRA_SEC })),
+        ...custom
+    ];
+}
+
+// Every known host, enabled or not.
+export function allHosts({ custom }: ExternalSitesConfig): string[] {
+    return [...BUILTIN_SITES, ...custom].map(s => s.host);
+}
+
+// Returns the earliest link to one of the sites. `code` is the path without the leading slash.
+export function matchExternalLink(text: string, sites: ExternalSite[]) {
+    let best: { index: number; link: string; code: string; host: string; extraSec: number; } | null = null;
+
+    for (const { host, extraSec } of sites) {
+        // The narrow path charset matters: the URL reaches the adb device shell inside single quotes
+        const match = new RegExp(`${hostPattern(host)}/([a-z0-9_-][a-z0-9_/-]*)`, "i").exec(text);
+        if (match && (!best || match.index < best.index))
+            best = { index: match.index, link: match[0], code: match[1], host, extraSec };
+    }
+
+    return best;
+}
+
+// Removes every URL of these hosts, query included.
+export function stripExternalLinks(text: string, hosts: string[]): string {
+    // The lookahead keeps look-alikes such as host.evil.net or host@evil.net
+    return hosts.reduce((result, host) => result.replace(new RegExp(`${hostPattern(host)}(?![\\w.:@-])\\S*`, "gi"), ""), text);
+}
+
+export function isExternalUri(uri: string | undefined): boolean {
+    return /^https?:/i.test(uri ?? "");
+}
