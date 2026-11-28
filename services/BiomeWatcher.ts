@@ -12,7 +12,7 @@ import { resolveIcon } from "../stores/IconStore";
 import { JoinLockStore } from "../stores/JoinLockStore";
 import { SnipeStore } from "../stores/SnipeStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
-import { formatElapsedTime } from "../utils";
+import { formatElapsedTime, Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
 import { forwardSnipe } from "./ForwardingService";
@@ -89,7 +89,7 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
     });
 }
 
-export function startBiomeDetection(snipe: Snipe): void {
+export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; launchedAt: number; }): void {
     _unsubscribeBiomeDetection?.();
     _closeBiomeEndWatch?.("superseded by a new snipe");
 
@@ -110,17 +110,18 @@ export function startBiomeDetection(snipe: Snipe): void {
     const expected = expectedBiomes(snipe.trigger);
     const expectedText = formatBiomes(expected);
     const startDelayMs = settings.store.joinMode === "safe" ? 6_000 : 0;
+    const timeoutMs = (settings.store.detectorTimeoutMs ?? 30_000) + startDelayMs + (external?.extraMs ?? 0);
     const t0 = performance.now();
 
     snipe.logInfo(`Awaiting biome - expecting "${expectedText}"${startDelayMs > 0 ? ` (delay: ${startDelayMs}ms)` : ""}.`);
 
     let detecting = true;
+    // In unsafe mode the old server stays open during the challenge, so its biomes must not count
+    let gate = settings.store.joinMode !== "safe" ? external : undefined;
+    let held: { to: string; elapsed: number; at: number; } | undefined;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const unsubChange = BiomeDetector.on("biomeChanged", ({ to }) => {
-        if (!detecting) return;
-        if (startDelayMs > 0 && performance.now() - t0 < startDelayMs) return;
-
-        const elapsed = Math.round(performance.now() - t0);
+    const handleResult = (to: string, elapsed: number) => {
         const detected = to.toUpperCase();
         detecting = false;
         _unsubscribeBiomeDetection = null;
@@ -171,15 +172,48 @@ export function startBiomeDetection(snipe: Snipe): void {
                 });
             }
         }
+    };
+
+    const unsubChange = BiomeDetector.on("biomeChanged", ({ to }) => {
+        if (!detecting) return;
+        if (startDelayMs > 0 && performance.now() - t0 < startDelayMs) return;
+
+        const elapsed = Math.round(performance.now() - t0);
+        // Held until the poll knows whether it came after the connection
+        if (gate) held = { to, elapsed, at: Date.now() };
+        else handleResult(to, elapsed);
     });
+
+    if (gate) {
+        const { launchedAt } = gate;
+        snipe.logInfo("Waiting for Roblox to connect to the new server.");
+
+        const poll = async () => {
+            // A failed read counts as not connected yet
+            const res = await Native.getRobloxJoinTimeline(launchedAt, timeoutMs).catch(() => null);
+            if (!detecting) return;
+
+            const connected = res?.ok ? res.stages.connected : undefined;
+            if (connected === undefined) {
+                pollTimer = setTimeout(poll, 1_000);
+                return;
+            }
+
+            gate = undefined;
+            snipe.logDebug("Roblox connected to the new server.");
+            if (held && held.at >= connected) handleResult(held.to, held.elapsed);
+        };
+        pollTimer = setTimeout(poll, 1_000);
+    }
 
     const timer = setTimeout(() => {
         if (!detecting) return;
         detecting = false;
+        clearTimeout(pollTimer);
         unsubChange();
         _unsubscribeBiomeDetection = null;
         snipe.markAsBiomeTimeout();
-        snipe.logWarn(`Biome detection timed out after ${((settings.store.detectorTimeoutMs ?? 30_000) + startDelayMs) / 1000}s.`);
+        snipe.logWarn(`Biome detection timed out after ${timeoutMs / 1000}s.`);
         if (JoinLockStore.isLocked) JoinLockStore.release();
         if (settings.store.onBiomeTimeout !== "nothing") {
             scheduleCancelableAction({
@@ -195,12 +229,13 @@ export function startBiomeDetection(snipe: Snipe): void {
                 icon: resolveIcon(snipe.trigger.iconUrl),
             });
         }
-    }, (settings.store.detectorTimeoutMs ?? 30_000) + startDelayMs);
+    }, timeoutMs);
 
     _unsubscribeBiomeDetection = () => {
         snipe.logWarn("Biome detection cancelled... another snipe probably happened");
         detecting = false;
         clearTimeout(timer);
+        clearTimeout(pollTimer);
         unsubChange();
         releaseOpenEndedLock(snipe, "detection cancelled");
     };

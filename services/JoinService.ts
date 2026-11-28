@@ -32,7 +32,7 @@ type VerifyLinkResult =
     | { ok: false; reason: "no-token" | "place-not-allowed" | "resolve-failed"; detail?: string; };
 
 type JoinServerResult =
-    | { ok: true; metrics: SnipeMetrics; }
+    | { ok: true; metrics: SnipeMetrics & { launchedAt: number; }; }
     | { ok: false; reason: "link-unsafe" | "no-uri" | "native-failed"; detail?: string; };
 
 // --- Join lock ---
@@ -377,5 +377,7 @@ export async function join(snipe: Snipe): Promise<void> {
         }
     }
 
-    startBiomeDetection(snipe);
+    startBiomeDetection(snipe, snipe.link.type === "external"
+        ? { extraMs: snipe.link.extraSec * 1000, launchedAt: m.launchedAt }
+        : undefined);
 }
