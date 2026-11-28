@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { isExternalUri } from "../../../services/externalLinks";
 import { BOLT_PRESETS, BOLT_STEP_KEYS, boltSum, DEFAULT_BOLT_STEPS, JOIN_STEPS, joinBreakdown, JoinStepKey, sameSteps, summarize, Summary } from "../../../services/JoinTimeline";
 import { SnipeEntry } from "../../../stores/SnipeStore";
 
@@ -48,7 +49,7 @@ export function timingOf(entry: SnipeEntry, steps: readonly string[]): number | 
     if (cached !== undefined) return cached;
 
     let value: number | null = null;
-    if (entry.triggerType !== "fake" && entry.metrics && entry.metrics.timeToJoinMs > 0) {
+    if (entry.triggerType !== "fake" && entry.metrics && entry.metrics.timeToJoinMs > 0 && !isExternalUri(entry.joinUri)) {
         const sum = boltSum(entry, steps);
         if (sum != null && sum > 0) value = sum;
     }
@@ -485,7 +486,7 @@ export interface StepStat { key: JoinStepKey; n: number; p50: number; }
 export function stepMedians(entries: SnipeEntry[]): StepStat[] {
     const per = new Map<JoinStepKey, number[]>();
     for (const entry of entries) {
-        if (!isResult(kindOf(entry))) continue;
+        if (!isResult(kindOf(entry)) || isExternalUri(entry.joinUri)) continue;
         const b = joinBreakdown(entry);
         if (!b) continue;
         for (const step of b.steps) {

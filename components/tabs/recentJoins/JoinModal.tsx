@@ -13,6 +13,7 @@ import { CopyIcon, DeleteIcon } from "@components/Icons";
 import { copyToClipboard } from "@utils/clipboard";
 import { NavigationRouter, React, showToast, Tooltip } from "@webpack/common";
 
+import { isExternalUri } from "../../../services/externalLinks";
 import { joinUri } from "../../../services/RobloxService";
 import { SnipeEntry, SnipeLogEntry, SnipeStore, useSnipeEntry } from "../../../stores/SnipeStore";
 import { useTourAction } from "../../../stores/TourStore";
@@ -61,7 +62,8 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function joinContextRows(entry: SnipeEntry): [string, string][] {
     const m = entry.metrics;
     if (!m?.launchedAt) return [];
-    const launch = m.launchMethod ? `${capitalize(m.launchMethod)} launch${m.launchFallback ? " (direct failed)" : ""}` : "Unknown launch";
+    const launch = isExternalUri(entry.joinUri) ? "Browser launch"
+        : m.launchMethod ? `${capitalize(m.launchMethod)} launch${m.launchFallback ? " (direct failed)" : ""}` : "Unknown launch";
     const mode = m.joinMode ? capitalize(m.joinMode) : "Unknown mode";
     const roblox = entry.robloxTimeline ? (entry.robloxTimeline.mode === "warm" ? "Already open" : "Started from closed") : "Unknown";
     const discord = m.discordFocused == null ? "Unknown" : m.discordFocused ? "Focused" : "In the background";

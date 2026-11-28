@@ -10,6 +10,7 @@
 import { Logger } from "../logger";
 import { RobloxTimelineData, SnipeEntry, SnipeMetrics, SnipeStore } from "../stores/SnipeStore";
 import { Native } from "../utils";
+import { isExternalUri } from "./externalLinks";
 
 const logger = new Logger("SolRadar.JoinTimeline");
 
@@ -26,7 +27,8 @@ export const isTimelineComplete = (t: RobloxTimelineData | undefined) =>
 export async function captureRobloxTimeline(id: number, force = false): Promise<RobloxTimelineData | null> {
     const entry = SnipeStore.getById(id);
     const launchedAt = entry?.metrics?.launchedAt;
-    if (!entry || !launchedAt) return null;
+    // An external join's stages would include the time spent on the site
+    if (!entry || !launchedAt || isExternalUri(entry.joinUri)) return null;
     if (!force && isTimelineComplete(entry.robloxTimeline)) return entry.robloxTimeline!;
 
     const res = await Native.getRobloxJoinTimeline(launchedAt);
@@ -104,8 +106,9 @@ export interface JoinStep {
  * - pending: Roblox's log hasn't been read yet
  * - noLog: the log was looked for and has nothing for this join
  * - old: snipe made before join-speed metrics existed
+ * - external: opened in the browser, so timing ends there
  */
-export type JoinSituation = "warm" | "cold" | "noSpot" | "pending" | "noLog" | "old";
+export type JoinSituation = "warm" | "cold" | "noSpot" | "pending" | "noLog" | "old" | "external";
 
 export interface JoinBreakdown {
     situation: JoinSituation;
@@ -148,6 +151,7 @@ export function joinBreakdown(entry: SnipeEntry, now = Date.now()): JoinBreakdow
         return { situation, steps, spot, connected, totals, linkWait: waited };
     };
 
+    if (isExternalUri(entry.joinUri)) return result("external");
     if (!m.receivedAt || !m.launchedAt) return result("old");
     const tl = entry.robloxTimeline;
     if (!tl) return result(now - m.launchedAt < PENDING_MS ? "pending" : "noLog");
@@ -296,9 +300,9 @@ export function summarize(values: number[]): Summary | null {
     };
 }
 
-/** Entries that actually launched Roblox (have reaction metrics). */
+/** Entries that actually launched Roblox (have reaction metrics). Browser joins are left out. */
 export const joinedEntries = (entries: SnipeEntry[]) =>
-    entries.filter(e => e.metrics && e.metrics.timeToJoinMs > 0 && e.triggerType !== "fake");
+    entries.filter(e => e.metrics && e.metrics.timeToJoinMs > 0 && e.triggerType !== "fake" && !isExternalUri(e.joinUri));
 
 // --- CSV ---
 

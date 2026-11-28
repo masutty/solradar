@@ -35,6 +35,7 @@ function DocIcon() {
 }
 
 function noteFor(entry: SnipeEntry, b: JoinBreakdown, reading: boolean): { text: string; warn?: boolean; action?: boolean; } {
+    if (b.situation === "external") return { text: "This link opens in your browser, so timing ends there." };
     // Opening an older snipe starts a read; don't call the log missing until it's done
     if (reading && !entry.robloxTimeline) return { text: "Reading Roblox's log…" };
     const serverQueue = b.steps.find(s => s.key === "queue");
@@ -285,6 +286,9 @@ export function TimingSection({ entry, redaction }: { entry: SnipeEntry; redacti
     const [reading, setReading] = React.useState(false);
     const [hover, setHover] = React.useState<StepCat | null>(null);
     const m = entry.metrics;
+    const b = joinBreakdown(entry);
+    // Only a join that opened Roblox has a log to read
+    const launchedAt = b?.situation === "external" ? undefined : m?.launchedAt;
 
     const read = async (force: boolean) => {
         setReading(true);
@@ -297,10 +301,8 @@ export function TimingSection({ entry, redaction }: { entry: SnipeEntry; redacti
 
     // Fill in missing data on open, once the join had time to finish
     React.useEffect(() => {
-        if (m?.launchedAt && !isTimelineComplete(entry.robloxTimeline) && Date.now() - m.launchedAt > 5_000) void read(false);
+        if (launchedAt && !isTimelineComplete(entry.robloxTimeline) && Date.now() - launchedAt > 5_000) void read(false);
     }, [entry.id]);
-
-    const b = joinBreakdown(entry);
 
     return (
         <>
@@ -315,7 +317,7 @@ export function TimingSection({ entry, redaction }: { entry: SnipeEntry; redacti
                                 </button>
                             ))}
                         </div>
-                        {m?.launchedAt && (
+                        {launchedAt && (
                             <Tooltip text={reading ? "Reading Roblox's log…" : "Read Roblox's log again. Use it when the Roblox steps are missing or cut short, for example when Roblox was still joining the first time it was read."}>
                                 {props => (
                                     <button {...props} type="button" className="vc-sora-history-iconbtn" aria-label="Read Roblox's log again" disabled={reading} onClick={() => read(true)}>
