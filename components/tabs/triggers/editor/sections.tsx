@@ -307,7 +307,7 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                         serialize={(v: JoinLockUntil) => v}
                     />
                 </div>
-                {storedBlocked && <Note variant="warning">{storedBlocked} The lock lasts the fixed time instead.</Note>}
+                {storedBlocked && <Note variant="warning">{storedBlocked} {draft.state.joinlockDuration > 0 ? "The lock lasts the fixed time instead." : "There is no lock."}</Note>}
                 {mode !== "time" && (
                     <Note variant="warning">
                         Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account nothing is detected, so the lock is released after the detection timeout.

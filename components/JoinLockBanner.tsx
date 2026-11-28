@@ -47,10 +47,10 @@ export function JoinLockBanner({ style, className }: JoinLockBannerProps) {
             icon={<LockIcon size={21} />}
             title="Joins locked"
             subtitle={`${lock.triggerName} · priority ${lock.priority} and up waits`}
-            time={openEnded ? "Until biome ends" : formatClock(Math.ceil(msLeft / 1000))}
+            time={openEnded ? (lock.mode === "leave" ? "Until you leave" : "Until biome ends") : formatClock(Math.ceil(msLeft / 1000))}
             action="Release"
             tooltip={`${lock.triggerName} holds the join lock.
-Triggers with priority ${lock.priority} or higher won't join until ${openEnded ? "its biome ends" : "the timer ends"}.
+Triggers with priority ${lock.priority} or higher won't join until ${openEnded ? (lock.mode === "leave" ? "you leave the game" : "its biome ends") : "the timer ends"}.
 Click anywhere to release.`}
             fraction={openEnded ? 1 : msLeft / (lock.durationSeconds * 1000)}
             openEnded={openEnded}

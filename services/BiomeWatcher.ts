@@ -21,6 +21,9 @@ import { stopLeaveWatch } from "./LeaveWatcher";
 
 let _unsubscribeBiomeDetection: (() => void) | null = null;
 let _closeBiomeEndWatch: ((reason: string) => void) | null = null;
+let _biomeEndSnipeId: number | null = null;
+
+export const isWatchingBiomeEnd = (snipeId: number) => _biomeEndSnipeId === snipeId;
 
 export function cancelBiomeDetection(): void {
     _unsubscribeBiomeDetection?.();
@@ -30,7 +33,7 @@ export function cancelBiomeDetection(): void {
 
 // A lock that lasts until the biome ends has no timer, so whoever stops watching must release it
 function releaseOpenEndedLock(snipe: Snipe, reason: string): void {
-    if (!JoinLockStore.isOpenEndedFor(snipe.trigger.name, "biomeEnd")) return;
+    if (!JoinLockStore.isOpenEndedFor(snipe.id, "biomeEnd")) return;
     JoinLockStore.release();
     snipe.logInfo(`Released the join lock (${reason}).`);
 }
@@ -45,7 +48,10 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
         unsubChange();
         unsubClear();
         unsubReset();
-        if (_closeBiomeEndWatch === close) _closeBiomeEndWatch = null;
+        if (_closeBiomeEndWatch === close) {
+            _closeBiomeEndWatch = null;
+            _biomeEndSnipeId = null;
+        }
     };
 
     // closes the watch without the end action, since the end was never observed
@@ -55,6 +61,7 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
         releaseOpenEndedLock(snipe, reason);
     };
     _closeBiomeEndWatch = close;
+    _biomeEndSnipeId = snipe.id;
 
     const finish = (reason: string, to?: string) => {
         const duration = Math.round(performance.now() - biomeStartedAt);

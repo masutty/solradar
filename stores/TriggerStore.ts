@@ -143,6 +143,7 @@ export interface TriggerBiome {
 /** Message formats a forward can use: a classic embed, or a Components V2 card */
 export type ForwardFormat = "embed" | "card";
 export type CardLayout = "compact" | "quote" | "terminal" | "timeline" | "actions";
+const LOCK_UNTIL_IDS: JoinLockUntil[] = ["time", "leave", "biomeEnd"];
 const CARD_LAYOUT_IDS: CardLayout[] = ["compact", "quote", "terminal", "timeline", "actions"];
 
 /** Parts of a forwarded message the user can leave out. Each layout uses only some of them. */
@@ -368,7 +369,7 @@ function migrateTrigger(raw: any, adoptIcons = true): Trigger {
             notify: raw.state?.notify ?? DEFAULT_TRIGGER_STATE.notify,
             joinlock: raw.state?.joinlock ?? DEFAULT_TRIGGER_STATE.joinlock,
             joinlockDuration: raw.state?.joinlockDuration ?? DEFAULT_TRIGGER_STATE.joinlockDuration,
-            joinlockUntil: raw.state?.joinlockUntil ?? (raw.biome?.lockUntilEnd ? "biomeEnd" : "time"),
+            joinlockUntil: LOCK_UNTIL_IDS.includes(raw.state?.joinlockUntil) ? raw.state.joinlockUntil : raw.biome?.lockUntilEnd ? "biomeEnd" : "time",
             priority: raw.state?.priority ?? DEFAULT_TRIGGER_STATE.priority,
             notificationSound: raw.state?.notificationSound ?? "",
             notificationSoundVolume: raw.state?.notificationSoundVolume ?? 100,

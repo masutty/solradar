@@ -11,6 +11,7 @@ import { JoinLockStore } from "../stores/JoinLockStore";
 import { Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
+import { isWatchingBiomeEnd } from "./BiomeWatcher";
 
 const logger = new Logger("SolRadar.LeaveWatcher");
 
@@ -28,7 +29,7 @@ export function stopLeaveWatch(reason: string): void {
 const baseName = (p: string) => p.split(/[\\/]/).pop();
 
 function releaseLeaveLock(snipe: Snipe, why: string): void {
-    if (!JoinLockStore.isOpenEndedFor(snipe.trigger.name, "leave")) return;
+    if (!JoinLockStore.isOpenEndedFor(snipe.id, "leave")) return;
     JoinLockStore.release();
     snipe.logInfo(`Released the join lock (${why}).`);
 }
@@ -39,7 +40,8 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
     if (!settings.store.detectorEnabled || !settings.store.detectorAccounts.trim()) return;
 
     const extraMs = snipe.link.type === "external" ? snipe.link.extraSec * 1000 : 0;
-    const armTimeoutMs = (settings.store.detectorTimeoutMs ?? 30_000) + extraMs;
+    const startDelayMs = settings.store.joinMode === "safe" ? 6_000 : 0;
+    const armTimeoutMs = (settings.store.detectorTimeoutMs ?? 30_000) + startDelayMs + extraMs;
 
     let active = true;
     // Armed once the game session of this join writes its first RPC line
@@ -68,11 +70,13 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
         snipe.logDebug(`Watching for "${username}" to leave the game.`);
     };
 
-    const onLeave = (username: string, why: string) => {
+    const onLeave = (username: string, why: string, disconnect = false) => {
         if (!armed || username !== account) return;
         stop();
         snipe.logInfo(`You left the game (${why}).`);
         releaseLeaveLock(snipe, "you left the game");
+        // When the biome end action handles this same disconnect, the leave action stays quiet
+        if (disconnect && isWatchingBiomeEnd(snipe.id) && settings.store.onBiomeEnd !== "nothing") return;
         if (settings.store.onGameLeave !== "nothing") {
             scheduleCancelableAction({
                 action: settings.store.onGameLeave,
@@ -96,7 +100,7 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
         if (!connected) held.set(baseName(logPath)!, { at, username });
         else if (at >= connected.at && baseName(logPath) === connected.file) arm(username);
     });
-    const unsubCleared = BiomeDetector.on("biomeCleared", ({ username, reason }) => onLeave(username, reason === "idle" ? "log went quiet" : "disconnected"));
+    const unsubCleared = BiomeDetector.on("biomeCleared", ({ username, reason }) => onLeave(username, reason === "idle" ? "log went quiet" : "disconnected", true));
     const unsubReset = BiomeDetector.on("sessionReset", ({ username }) => onLeave(username, "new Roblox session"));
 
     const poll = async () => {
@@ -116,7 +120,7 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
         if (!active || armed) return;
         stop();
         snipe.logDebug(`Leave watch never armed after ${armTimeoutMs / 1000}s, giving up.`);
-        if (JoinLockStore.isOpenEndedFor(snipe.trigger.name, "leave")) {
+        if (JoinLockStore.isOpenEndedFor(snipe.id, "leave")) {
             JoinLockStore.release();
             snipe.logWarn("Released the join lock: the game never showed up in the Roblox log.");
         }

@@ -23,6 +23,8 @@ export interface JoinLock {
     durationSeconds: number;
     /** What the lock lasts until. Only the watcher for that mode may release an open-ended lock. */
     mode: JoinLockUntil;
+    /** The snipe that set the lock. A watcher may release an open-ended lock only if its snipe still owns it. */
+    snipeId: number;
 }
 
 type Listener = (lock: JoinLock | null) => void;
@@ -55,10 +57,10 @@ class JoinLockManager {
         return triggerPriority >= lock.priority;
     }
 
-    /** The lock held by this trigger in this mode when it lasts until released, not for a set time */
-    isOpenEndedFor(triggerName: string, mode: JoinLockUntil): boolean {
+    /** The lock set by this snipe in this mode when it lasts until released, not for a set time */
+    isOpenEndedFor(snipeId: number, mode: JoinLockUntil): boolean {
         const lock = this.current;
-        return lock !== null && lock.lockedUntil === Infinity && lock.triggerName === triggerName && lock.mode === mode;
+        return lock !== null && lock.lockedUntil === Infinity && lock.snipeId === snipeId && lock.mode === mode;
     }
 
     msRemaining(): number {
@@ -69,7 +71,7 @@ class JoinLockManager {
     // --- Mutations ---
 
     /** Sets the lock, or replaces it if the new trigger is more important. Pass Infinity to hold it until released. Returns whether it changed. */
-    activate(priority: number, durationSeconds: number, triggerName: string, mode: JoinLockUntil): boolean {
+    activate(priority: number, durationSeconds: number, triggerName: string, mode: JoinLockUntil, snipeId: number): boolean {
         const existing = this.current;
         if (existing && priority >= existing.priority) return false;
 
@@ -79,6 +81,7 @@ class JoinLockManager {
             triggerName,
             durationSeconds,
             mode,
+            snipeId,
         });
         return true;
     }

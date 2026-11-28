@@ -218,7 +218,7 @@ export function DeveloperTab() {
             <p style={sectionTitle}>Debug</p>
             <DebugRow name="getRobloxProcess()" hint="Logs the Roblox process from RunningGameStore" onRun={() => logger.debug(getRobloxProcess())} />
             <DebugRow name="RunningGameStore.getRunningGames()" hint="Logs every game Discord sees running" onRun={() => logger.debug(RunningGameStore.getRunningGames())} />
-            <DebugRow name={'JoinLockStore.activate(10, 30, "fakeLock", "time")'} hint="Sets a fake 30s join lock at priority 10" onRun={() => JoinLockStore.activate(10, 30, "fakeLock", "time")} />
+            <DebugRow name={'JoinLockStore.activate(10, 30, "fakeLock", "time", 0)'} hint="Sets a fake 30s join lock at priority 10" onRun={() => JoinLockStore.activate(10, 30, "fakeLock", "time", 0)} />
             <DebugRow name="SnipeStore.addFakes(1)" hint="Adds one fake snipe to the history" onRun={() => SnipeStore.addFakes(1)} />
             <DebugRow name="resetToursSeen()" hint="Shows every guided tour again on the next visit" onRun={resetToursSeen} />
             <DebugRow

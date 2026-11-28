@@ -16,7 +16,7 @@ import { getEffectiveKillTargets, Native, parseCsv } from "../utils";
 import { executeAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
 import { startBiomeDetection } from "./BiomeWatcher";
-import { startLeaveWatch } from "./LeaveWatcher";
+import { startLeaveWatch, stopLeaveWatch } from "./LeaveWatcher";
 import { stopAllAutoPlay } from "./InputAutomation";
 import { linkWaitMs, scheduleTimelineCapture } from "./JoinTimeline";
 import { redactUserPath, redactUserPaths } from "./paths";
@@ -56,6 +56,7 @@ function activateJoinLock(snipe: Snipe): boolean {
         mode === "time" ? duration : Infinity,
         trigger.name,
         mode,
+        snipe.id,
     );
 
     if (activated) {
@@ -345,6 +346,9 @@ export async function join(snipe: Snipe): Promise<void> {
             return;
         }
     }
+
+    // The old game closing during this join must not count as you leaving the new one
+    stopLeaveWatch("new join");
 
     const uri = snipe.getJoinUri();
     if (!uri) {

@@ -349,7 +349,7 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
     const lock = JoinLockStore.current;
     if (lock && JoinLockStore.isBlocked(trigger.state.priority)) {
         const openEnded = lock.lockedUntil === Infinity;
-        const left = openEnded ? "until its biome ends" : `for ${formatElapsedTime(JoinLockStore.msRemaining())} more`;
+        const left = openEnded ? (lock.mode === "leave" ? "until you leave the game" : "until its biome ends") : `for ${formatElapsedTime(JoinLockStore.msRemaining())} more`;
         add({
             group: "match", name: "Join lock", status: "fail",
             detail: `${lock.triggerName} (priority ${lock.priority}) holds the lock, and ${trigger.name} (priority ${trigger.state.priority}) isn't more important. The lock stays ${left}.`,
