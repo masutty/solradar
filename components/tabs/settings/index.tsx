@@ -23,6 +23,7 @@ import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
 import { DebugReport } from "./DebugReport";
+import { ExternalLinksSetting } from "./ExternalLinks";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
 import { HelpTip, Setting, TechBadge } from "./Setting";
@@ -681,7 +682,7 @@ export function SettingsTab() {
                 { id: "globalExcludeStrict", label: "Match whole words only", description: "On: \"hunt\" only blocks the word \"hunt\". Off: it also blocks \"hunting\"." },
                 { id: "deduplicateLinks", label: "Skip repeated links", description: "Ignore a link already seen in the last 10 minutes for the same trigger.", search: "duplicate duplicated deduplicate dedupe" },
                 { id: "resolveAmbiguousLinks", label: "Use the first link when there are several", description: "A message with different link types, like a share link next to a private server link, is skipped by default. Turn this on to use the first one." },
-                { id: "interpretJoinguardLinks", label: "Accept Joinguard links", description: "Handle Sol's Stat Tracker Joinguard links. They open your browser for Cloudflare verification, so the place cannot be checked." },
+                { key: "externalLinks", search: "interpret external links sites joinguard sol's stat tracker xe33hunt extra time challenge open links from other sites in your browser", node: <ExternalLinksSetting /> },
                 { id: "interpretGlitchCoreLinks", label: "Accept Glitch Core links", description: "Some messages have no link, only a Get server link button. When a trigger matches one, the button is clicked for you and the link is used as soon as the bot sends it.", tooltip: "For safety, the button is clicked at most once every 15 seconds. You can turn this limit off in Other, with Remove Glitch Core click limits, but it is not recommended." },
                 { id: "ignoreWebhookForwards", label: "Ignore snipe forwards", description: "Skip any message whose embed footer is \"solradar\", or whose last line ends with \"SolRadar\" (the mark of a card), so the plugin never reacts to its own webhooks.", tech: true },
                 { id: "watchMessageEdits", label: "Check edited messages", description: "Experimental. Also check a message when it is edited, for people who post the link first and add the biome later.", tooltip: "Only edits made in the first minute count. An edit that keeps the same biome never makes a second snipe.", tech: true },

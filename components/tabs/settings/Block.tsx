@@ -15,7 +15,7 @@ export type BlockMaster = {
     onChange: (value: boolean) => void;
 };
 
-function Chevron({ expanded }: { expanded: boolean; }) {
+export function Chevron({ expanded }: { expanded: boolean; }) {
     return (
         <svg
             width="18"

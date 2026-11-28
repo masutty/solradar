@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-export interface ExternalSite { host: string; extraSec: number; }
+// `enabled` is only saved on custom sites, and missing means on
+export interface ExternalSite { host: string; extraSec: number; enabled?: boolean; }
 
 export interface ExternalSitesConfig {
     builtin: Partial<Record<"sst" | "xe33", { enabled?: boolean; extraSec?: number; }>>;
@@ -36,7 +37,7 @@ export function normalizeHost(input: string): string | null {
 // Saved hosts end up in a regex and in adb, so anything not already normalized is ignored
 const validCustom = ({ custom }: ExternalSitesConfig) => custom.filter(s => normalizeHost(s.host) === s.host);
 
-const clampExtraSec = (sec = DEFAULT_EXTRA_SEC) =>
+export const clampExtraSec = (sec = DEFAULT_EXTRA_SEC) =>
     Number.isFinite(sec) ? Math.min(Math.max(sec, 0), MAX_EXTRA_SEC) : DEFAULT_EXTRA_SEC;
 
 export function enabledSites(config: ExternalSitesConfig): ExternalSite[] {
@@ -45,8 +46,13 @@ export function enabledSites(config: ExternalSitesConfig): ExternalSite[] {
         ...BUILTIN_SITES
             .filter(({ id }) => builtin[id]?.enabled ?? true)
             .map(({ id, host }) => ({ host, extraSec: builtin[id]?.extraSec })),
-        ...validCustom(config)
+        ...validCustom(config).filter(s => s.enabled !== false)
     ].map(({ host, extraSec }) => ({ host, extraSec: clampExtraSec(extraSec) }));
+}
+
+// Plain entries to save, with one site changed. Store proxies can't be saved
+export function copySites(sites: ExternalSite[], host?: string, change?: Partial<ExternalSite>): ExternalSite[] {
+    return sites.map(s => ({ host: s.host, extraSec: s.extraSec, enabled: s.enabled !== false, ...(s.host === host ? change : undefined) }));
 }
 
 // Every known host, enabled or not.

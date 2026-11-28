@@ -7,7 +7,7 @@
 import { Channel, Guild, Message } from "@vencord/discord-types";
 
 import { BiomeDetector } from "../../../services/BiomeDetector";
-import { allHosts, BUILTIN_SITES, enabledSites, matchExternalLink } from "../../../services/externalLinks";
+import { allHosts, BUILTIN_SITES, copySites, enabledSites, matchExternalLink } from "../../../services/externalLinks";
 import { isGlitchCoreCandidate, whyNotClick } from "../../../services/GlitchCore";
 import { explainTriggerMatch, flattenEmbeds, getSnipableLink, invalidMessageReason, isComponentsV2, sanitizeContent, tieBreakText } from "../../../services/MessageProcessor";
 import { FilterFix, hasBypass } from "../../../services/scope";
@@ -239,8 +239,9 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
             + (externalOn && matchExternalLink(text, enabledSites(sites)) ? 1 : 0);
         // A link to any known site, turned on or not
         const known = matchExternalLink(text, allHosts(sites).map(host => ({ host, extraSec: 0 })));
-        // Only built-in sites can be turned off
-        const offSite = BUILTIN_SITES.find(s => s.host === known?.host && sites.builtin[s.id]?.enabled === false);
+        const offBuiltin = BUILTIN_SITES.find(s => s.host === known?.host && sites.builtin[s.id]?.enabled === false);
+        const offCustom = sites.custom.find(s => s.host === known?.host && s.enabled === false);
+        const offHost = (offBuiltin ?? offCustom)?.host;
         const fixes: Fix[] = [];
         let detail = "No Roblox link found in this message.";
         if ((original.embeds.length > 0 || v2) && !settings.store.flattenEmbeds) {
@@ -257,13 +258,16 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
         } else if (known && !externalOn) {
             detail = "There's an external link, and \"Interpret external links\" is off.";
             fixes.push({ label: "Turn on external links", run: () => { settings.store.interpretJoinguardLinks = true; } });
-        } else if (offSite) {
-            const { id, host } = offSite;
-            detail = `${host} is turned off in Settings.`;
+        } else if (offHost) {
+            detail = `${offHost} is turned off in Settings.`;
             fixes.push({
-                label: `Turn on ${host}`,
-                // Assign only the changed site: spreading the whole setting would store proxies, which can't be saved
-                run: () => { settings.store.externalSites.builtin[id] = { ...sites.builtin[id], enabled: true }; },
+                label: `Turn on ${offHost}`,
+                // Assign only the changed part: spreading the whole setting would store proxies, which can't be saved
+                run: () => {
+                    const saved = settings.store.externalSites;
+                    if (offBuiltin) saved.builtin[offBuiltin.id] = { extraSec: saved.builtin[offBuiltin.id]?.extraSec, enabled: true };
+                    else saved.custom = copySites(saved.custom, offHost, { enabled: true });
+                },
             });
         }
         add({ group: "read", name: "Roblox link", status: "fail", detail, fixes });
