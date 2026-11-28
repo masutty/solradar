@@ -23,6 +23,7 @@ import { PendingActionStore } from "./services/ActionExecutor";
 import { startAutoBackup, stopAutoBackup } from "./services/BackupService";
 import { BiomeDetector } from "./services/BiomeDetector";
 import { cancelBiomeDetection } from "./services/BiomeWatcher";
+import { stopLeaveWatch } from "./services/LeaveWatcher";
 import { forwardSnipe } from "./services/ForwardingService";
 import { GlitchCoreContext, handleGlitchCoreReply, isGlitchCoreCandidate, requestGlitchCoreLink } from "./services/GlitchCore";
 import { isJoinLocked, join, shouldJoin } from "./services/JoinService";
@@ -240,6 +241,7 @@ export default definePlugin({
         logger.info("Stopping");
         BiomeDetector.stop();
         cancelBiomeDetection();
+        stopLeaveWatch("plugin stopped");
         stopAutoBackup();
     },
 

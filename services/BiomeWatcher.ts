@@ -63,7 +63,7 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
         snipe.logInfo(`Biome ended (${reason}) - duration: ${formattedDuration}${to ? ` (now "${to?.toUpperCase()}")` : ""}.`);
         releaseOpenEndedLock(snipe, reason);
         unsubscribeAll();
-        stopLeaveWatch("plugin action");
+        if (settings.store.onBiomeEnd !== "nothing") stopLeaveWatch("plugin action");
         scheduleCancelableAction({
             action: settings.store.onBiomeEnd,
             timeoutMs: settings.store.biomeEndActionTimeout ?? 10_000,

@@ -14,12 +14,15 @@ import { BiomeDetector } from "./BiomeDetector";
 
 const logger = new Logger("SolRadar.LeaveWatcher");
 
-let _stopWatch: (() => void) | null = null;
+let _current: { snipe: Snipe; stop: () => void; } | null = null;
 
+// The leave that would have released the lock is no longer coming, so the caller's stop must release it
 export function stopLeaveWatch(reason: string): void {
-    if (!_stopWatch) return;
+    if (!_current) return;
+    const { snipe, stop } = _current;
     logger.debug(`Leave watch stopped (${reason}).`);
-    _stopWatch();
+    stop();
+    releaseLeaveLock(snipe, reason);
 }
 
 function releaseLeaveLock(snipe: Snipe, why: string): void {
@@ -29,7 +32,7 @@ function releaseLeaveLock(snipe: Snipe, why: string): void {
 }
 
 export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
-    _stopWatch?.();
+    stopLeaveWatch("superseded by a new snipe");
 
     if (!settings.store.detectorEnabled || !settings.store.detectorAccounts.trim()) return;
 
@@ -40,7 +43,9 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
     // Armed once the game session of this join writes its first RPC line
     let armed = false;
     let connected: number | undefined;
-    let held: number | undefined;
+    let held: { at: number; username: string; } | undefined;
+    // The account whose log armed the watch: only its leave counts
+    let account: string | undefined;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
     const stop = () => {
@@ -50,17 +55,18 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
         unsubRpc();
         unsubCleared();
         unsubReset();
-        if (_stopWatch === stop) _stopWatch = null;
+        if (_current?.stop === stop) _current = null;
     };
-    _stopWatch = stop;
+    _current = { snipe, stop };
 
-    const arm = () => {
+    const arm = (username: string) => {
         armed = true;
-        snipe.logDebug("Watching for you to leave the game.");
+        account = username;
+        snipe.logDebug(`Watching for "${username}" to leave the game.`);
     };
 
-    const onLeave = (why: string) => {
-        if (!armed) return;
+    const onLeave = (username: string, why: string) => {
+        if (!armed || username !== account) return;
         stop();
         snipe.logInfo(`You left the game (${why}).`);
         releaseLeaveLock(snipe, "you left the game");
@@ -81,13 +87,13 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
     };
 
     // The old server's lines must not arm the watch, so an RPC counts only once it came after the connection
-    const unsubRpc = BiomeDetector.on("rpcSeen", ({ at }) => {
+    const unsubRpc = BiomeDetector.on("rpcSeen", ({ username, at }) => {
         if (!active || armed) return;
-        if (connected !== undefined && at >= connected) arm();
-        else held = at;
+        if (connected !== undefined && at >= connected) arm(username);
+        else held = { at, username };
     });
-    const unsubCleared = BiomeDetector.on("biomeCleared", ({ reason }) => onLeave(reason === "idle" ? "log went quiet" : "disconnected"));
-    const unsubReset = BiomeDetector.on("sessionReset", () => onLeave("new Roblox session"));
+    const unsubCleared = BiomeDetector.on("biomeCleared", ({ username, reason }) => onLeave(username, reason === "idle" ? "log went quiet" : "disconnected"));
+    const unsubReset = BiomeDetector.on("sessionReset", ({ username }) => onLeave(username, "new Roblox session"));
 
     const poll = async () => {
         const at = await readConnected();
@@ -97,7 +103,7 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
             return;
         }
         connected = at;
-        if (held !== undefined && held >= at) arm();
+        if (held && held.at >= at) arm(held.username);
     };
     pollTimer = setTimeout(poll, 1_000);
 
