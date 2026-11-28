@@ -50,9 +50,9 @@
     gap: 1px;
     margin-top: 8px;
     padding: 4px;
-    border: 1px solid var(--input-border-default);
+    border: 1px solid var(--border-normal, rgb(151 151 159 / 20%));
     border-radius: 8px;
-    background: var(--input-background-default);
+    background: var(--background-base-lowest, #2c2d32);
 }
 
 .vc-sora-ext-item {
@@ -71,10 +71,6 @@
 .vc-sora-ext-accordion {
     flex: 1;
     min-width: 0;
-}
-
-.vc-sora-ext-off {
-    opacity: 0.5;
 }
 
 .vc-sora-ext-head {
@@ -110,11 +106,16 @@
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    color: var(--text-default);
+    color: var(--text-default, #f3f3f4);
     font-size: 13px;
     font-weight: 500;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+/* An off site is only muted a little: the whole row has to stay readable */
+.vc-sora-ext-off .vc-sora-ext-host {
+    color: var(--text-subtle, #c5c6ca);
 }
 
 .vc-sora-ext-trash {
@@ -177,7 +178,7 @@
 .vc-sora-ext-sentence {
     margin: 0;
     padding: 0 8px 10px;
-    color: var(--text-muted);
+    color: var(--text-subtle, #c5c6ca);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
     line-height: 22px;
@@ -190,7 +191,7 @@
     padding: 0 5px;
     border: none;
     border-radius: 4px;
-    color: var(--text-default);
+    color: var(--text-default, #f3f3f4);
     font-size: 13px;
     font-weight: 600;
     line-height: 20px;
@@ -201,7 +202,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
-    background: color-mix(in srgb, var(--brand-500) 24%, transparent);
+    background: color-mix(in srgb, var(--brand-500) 40%, transparent);
     cursor: pointer;
 }
 
@@ -212,13 +213,13 @@
 }
 
 .vc-sora-ext-token:hover {
-    background: color-mix(in srgb, var(--brand-500) 38%, transparent);
+    background: color-mix(in srgb, var(--brand-500) 55%, transparent);
 }
 
 /* Number and unit share one box */
 .vc-sora-ext-custom {
     display: inline-block;
-    background: color-mix(in srgb, var(--brand-500) 38%, transparent);
+    background: color-mix(in srgb, var(--brand-500) 55%, transparent);
     white-space: nowrap;
     cursor: text;
 }
@@ -256,11 +257,11 @@
     min-width: 0;
     height: 36px;
     padding: 0 12px;
-    border: 1px solid var(--input-border-default);
+    border: 1px solid var(--border-normal, rgb(151 151 159 / 20%));
     border-radius: 8px;
     outline: none;
-    background: var(--input-background-default);
-    color: var(--text-default);
+    background: var(--background-base-lowest, #2c2d32);
+    color: var(--text-default, #f3f3f4);
     font-size: 13px;
 }
 

@@ -235,7 +235,7 @@ export function ExternalLinksSetting() {
                 <div className="vc-sora-ext-text">
                     <span className="vc-sora-ext-label">
                         Interpret external links
-                        <HelpTip text="The place of these links can't be verified." />
+                        <HelpTip text={"External links skip:\nPlace ID verification\nWindows auto play\nJoin speed stats and Roblox timing"} />
                     </span>
                     <span className="vc-sora-ext-desc">Open links from other sites in your browser, such as Sol's Stat Tracker</span>
                 </div>
