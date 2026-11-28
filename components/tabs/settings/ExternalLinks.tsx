@@ -8,11 +8,10 @@ import "./ExternalLinks.css";
 
 import { DeleteIcon, PlusIcon } from "@components/Icons";
 import { Switch } from "@components/Switch";
-import { ContextMenuApi, Menu, React, Tooltip } from "@webpack/common";
+import { Popout, React, Tooltip } from "@webpack/common";
 
 import { BUILTIN_SITES, clampExtraSec, copySites, DEFAULT_EXTRA_SEC, ExternalSite, normalizeHost } from "../../../services/externalLinks";
 import { settings } from "../../../settings";
-import { fakeMouseEvent } from "../../tour/anchors";
 import { HelpTip } from "../../ui/HelpTip";
 import { Chevron } from "./Block";
 
@@ -39,33 +38,38 @@ function removeCustom(host: string) {
 
 // --- Extra time ---
 
-function openTimeMenu(el: HTMLElement, sec: number, onPick: (sec: number) => void, onCustom: () => void) {
-    // The menu is placed once and does not redraw after a pick, so it closes on a pick or a resize
-    const onResize = () => ContextMenuApi.closeContextMenu();
-    const onClose = () => { window.removeEventListener("resize", onResize); ContextMenuApi.closeContextMenu(); };
-    window.addEventListener("resize", onResize);
+function TimeMenu({ host, sec, positioned, onPick, onCustom, onLeave }: {
+    host: string; sec: number; positioned: boolean; onPick: (sec: number) => void; onCustom: () => void; onLeave: () => void;
+}) {
+    const ref = React.useRef<HTMLDivElement>(null);
 
-    ContextMenuApi.openContextMenu(fakeMouseEvent(el), () => (
-        <Menu.Menu navId="vc-sora-ext-time" onClose={onClose} aria-label="Extra time">
-            {PRESETS.map(v => (
-                <Menu.MenuRadioItem
-                    key={v}
-                    id={`vc-sora-ext-time-${v}`}
-                    group="vc-sora-ext-time"
-                    label={`${v}s`}
-                    checked={v === sec}
-                    action={() => { onClose(); onPick(v); }}
-                />
-            ))}
-            <Menu.MenuRadioItem
-                id="vc-sora-ext-time-custom"
-                group="vc-sora-ext-time"
-                label="Custom…"
-                checked={!PRESETS.includes(sec)}
-                action={() => { onClose(); onCustom(); }}
-            />
-        </Menu.Menu>
-    ));
+    // Runs again once the popout is placed, since a hidden element can't take the focus
+    React.useEffect(() => {
+        ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    }, [positioned]);
+
+    const onKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === "Tab") {
+            e.preventDefault();
+            return onLeave();
+        }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const items = Array.from(ref.current!.querySelectorAll("button"));
+        const next = items.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
+        items[(next + items.length) % items.length].focus();
+    };
+
+    const item = (label: string, checked: boolean, pick: () => void) => (
+        <button key={label} type="button" role="menuitemradio" aria-checked={checked} onClick={pick}>{label}</button>
+    );
+
+    return (
+        <div ref={ref} className="vc-sora-ext-menu" role="menu" aria-label={`Extra time for ${host}`} onKeyDown={onKeyDown}>
+            {PRESETS.map(v => item(`${v}s`, v === sec, () => onPick(v)))}
+            {item("Custom…", !PRESETS.includes(sec), onCustom)}
+        </div>
+    );
 }
 
 function TimeInput({ host, sec, onDone }: { host: string; sec: number; onDone: (sec: number) => void; }) {
@@ -115,22 +119,72 @@ function TimeInput({ host, sec, onDone }: { host: string; sec: number; onDone: (
     );
 }
 
-function ExtraTime({ host, sec, onChange }: { host: string; sec: number; onChange: (sec: number) => void; }) {
+function ExtraTime({ host, sec, enabled, onChange }: { host: string; sec: number; enabled: boolean; onChange: (sec: number) => void; }) {
+    const token = React.useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = React.useState(false);
     const [custom, setCustom] = React.useState(false);
+
+    const dismiss = () => {
+        setOpen(false);
+        token.current?.focus();
+    };
+
+    React.useEffect(() => setOpen(false), [enabled]);
+
+    React.useEffect(() => {
+        if (!open) return;
+        // Capture phase, so Escape doesn't also close the window under the menu
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            dismiss();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [open]);
 
     if (custom) return <TimeInput host={host} sec={sec} onDone={v => { onChange(v); setCustom(false); }} />;
 
+    // The popout draws above the window, so the scroll area can't clip the menu.
+    // Clicks on its target don't count as outside clicks, so the token can toggle it
     return (
-        <button
-            type="button"
-            className="vc-sora-ext-token"
-            aria-haspopup="menu"
-            aria-label={`Extra time for ${host}: ${sec} seconds`}
-            onClick={e => openTimeMenu(e.currentTarget, sec, onChange, () => setCustom(true))}
+        <Popout
+            position="bottom"
+            align="left"
+            spacing={4}
+            autoInvert
+            nudgeAlignIntoViewport
+            animation={Popout.Animation.NONE}
+            shouldShow={open}
+            onRequestClose={() => setOpen(false)}
+            targetElementRef={token}
+            renderPopout={({ isPositioned }) => (
+                <TimeMenu
+                    host={host}
+                    sec={sec}
+                    positioned={isPositioned}
+                    onPick={v => { onChange(v); dismiss(); }}
+                    onCustom={() => { setOpen(false); setCustom(true); }}
+                    onLeave={dismiss}
+                />
+            )}
         >
-            {sec}s
-            <Chevron expanded={false} />
-        </button>
+            {() => (
+                <button
+                    ref={token}
+                    type="button"
+                    className="vc-sora-ext-token"
+                    aria-haspopup="menu"
+                    aria-expanded={open}
+                    aria-label={`Extra time for ${host}: ${sec} seconds`}
+                    onClick={() => setOpen(v => !v)}
+                >
+                    {sec}s
+                    <Chevron expanded={open} />
+                </button>
+            )}
+        </Popout>
     );
 }
 
@@ -166,7 +220,7 @@ function SiteRow({ site, onChange, onRemove }: { site: Required<ExternalSite>; o
                 </div>
                 {open && (
                     <p className="vc-sora-ext-sentence">
-                        Allow an extra <ExtraTime host={host} sec={extraSec} onChange={v => onChange({ extraSec: v })} /> to get into the game
+                        Allow an extra <ExtraTime host={host} sec={extraSec} enabled={enabled} onChange={v => onChange({ extraSec: v })} /> to get into the game
                     </p>
                 )}
             </div>
