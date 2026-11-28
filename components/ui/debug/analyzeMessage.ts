@@ -262,7 +262,8 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
             detail = `${host} is turned off in Settings.`;
             fixes.push({
                 label: `Turn on ${host}`,
-                run: () => { settings.store.externalSites = { ...sites, builtin: { ...sites.builtin, [id]: { ...sites.builtin[id], enabled: true } } }; },
+                // Assign only the changed site: spreading the whole setting would store proxies, which can't be saved
+                run: () => { settings.store.externalSites.builtin[id] = { ...sites.builtin[id], enabled: true }; },
             });
         }
         add({ group: "read", name: "Roblox link", status: "fail", detail, fixes });
