@@ -225,14 +225,17 @@ export function sameSteps(a: readonly string[], b: readonly string[]): boolean {
     return left.length === right.length && left.every(k => right.includes(k));
 }
 
-/** The picked steps added up, or null when this snipe has none of them. A step this join didn't have counts as 0. */
+/**
+ * The picked steps added up, or null when this snipe has none of them. A step this join didn't have counts as 0.
+ * An external join ignores the pick and adds up everything until the link opened.
+ */
 export function boltSum(entry: SnipeEntry, steps: readonly string[]): number | null {
     const b = joinBreakdown(entry);
     if (!b) return null;
     let total = 0;
     let found = false;
     for (const s of b.steps) {
-        if (!steps.includes(s.key) || s.end === null) continue;
+        if ((b.situation !== "external" && !steps.includes(s.key)) || s.end === null) continue;
         total += s.end - s.start;
         found = true;
     }

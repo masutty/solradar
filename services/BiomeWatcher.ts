@@ -135,7 +135,8 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
             showNotification({
                 title: `✅ SoRa :: ${snipe.trigger.name}: biome confirmed`,
                 body: [
-                    joinMs != null && `Join took ${formatElapsedTime(joinMs)}`,
+                    // An external join's time ends when the browser opens
+                    joinMs != null && `${external ? "Reaction time" : "Join took"} ${formatElapsedTime(joinMs)}`,
                     `Detection took ${formatElapsedTime(elapsed)}`,
                 ].filter(Boolean).join(" · "),
                 icon: resolveIcon(snipe.trigger.iconUrl),
@@ -184,16 +185,21 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
         else handleResult(to, elapsed);
     });
 
+    // A failed read counts as not connected
+    const readConnected = async (launchedAt: number) => {
+        const res = await Native.getRobloxJoinTimeline(launchedAt, timeoutMs).catch(() => null);
+        return res?.ok ? res.stages.connected : undefined;
+    };
+
     if (gate) {
         const { launchedAt } = gate;
         snipe.logInfo("Waiting for Roblox to connect to the new server.");
 
         const poll = async () => {
-            // A failed read counts as not connected yet
-            const res = await Native.getRobloxJoinTimeline(launchedAt, timeoutMs).catch(() => null);
-            if (!detecting) return;
+            const connected = await readConnected(launchedAt);
+            // The timeout clears the gate and takes over
+            if (!detecting || !gate) return;
 
-            const connected = res?.ok ? res.stages.connected : undefined;
             if (connected === undefined) {
                 pollTimer = setTimeout(poll, 1_000);
                 return;
@@ -206,11 +212,8 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
         pollTimer = setTimeout(poll, 1_000);
     }
 
-    const timer = setTimeout(() => {
-        if (!detecting) return;
+    const timeOut = () => {
         detecting = false;
-        clearTimeout(pollTimer);
-        unsubChange();
         _unsubscribeBiomeDetection = null;
         snipe.markAsBiomeTimeout();
         snipe.logWarn(`Biome detection timed out after ${timeoutMs / 1000}s.`);
@@ -229,6 +232,23 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
                 icon: resolveIcon(snipe.trigger.iconUrl),
             });
         }
+    };
+
+    const timer = setTimeout(async () => {
+        if (!detecting) return;
+        const pending = gate;
+        gate = undefined;
+        clearTimeout(pollTimer);
+        unsubChange();
+
+        // A held biome may belong to a connection the poll hasn't seen yet
+        if (pending && held) {
+            const connected = await readConnected(pending.launchedAt);
+            // Cancelled or superseded during the read
+            if (!detecting) return;
+            if (connected !== undefined && held.at >= connected) return handleResult(held.to, held.elapsed);
+        }
+        timeOut();
     }, timeoutMs);
 
     _unsubscribeBiomeDetection = () => {
