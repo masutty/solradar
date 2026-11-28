@@ -141,7 +141,7 @@ async function verifySnipeSafety(snipe: Snipe): Promise<void> {
         return;
     }
 
-    if (snipe.link.type === "joinguard" && settings.store.interpretJoinguardLinks) {
+    if (snipe.link.type === "external" && settings.store.interpretJoinguardLinks) {
         snipe.logWarn("Joinguard links are unverifiable due to cf turnstile.");
         snipe.markAsLinkNotVerified();
         return;

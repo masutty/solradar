@@ -8,6 +8,7 @@ import { definePluginSettings } from "@api/Settings";
 import { OptionType } from "@utils/types";
 
 import { OpenPluginButton } from "./components/ui/buttons/OpenPluginButton";
+import type { ExternalSitesConfig } from "./services/externalLinks";
 
 export const ACTION_OPTIONS = [
     { label: "Nothing", value: "nothing" },
@@ -219,9 +220,13 @@ export const settings = definePluginSettings({
     },
     interpretJoinguardLinks: {
         type: OptionType.BOOLEAN,
-        description: "Interpret Sol's Stat Tracker Join-guard links. Default: false",
+        description: "Interpret links from external sites. Default: false",
         default: false,
         hidden: true,
+    },
+    externalSites: {
+        type: OptionType.CUSTOM,
+        default: { builtin: {}, custom: [] } as ExternalSitesConfig,
     },
     interpretGlitchCoreLinks: {
         type: OptionType.BOOLEAN,

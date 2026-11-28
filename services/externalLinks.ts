@@ -33,18 +33,25 @@ export function normalizeHost(input: string): string | null {
     return host;
 }
 
-export function enabledSites({ builtin, custom }: ExternalSitesConfig): ExternalSite[] {
+// Saved hosts end up in a regex and in adb, so anything not already normalized is ignored
+const validCustom = ({ custom }: ExternalSitesConfig) => custom.filter(s => normalizeHost(s.host) === s.host);
+
+const clampExtraSec = (sec = DEFAULT_EXTRA_SEC) =>
+    Number.isFinite(sec) ? Math.min(Math.max(sec, 0), MAX_EXTRA_SEC) : DEFAULT_EXTRA_SEC;
+
+export function enabledSites(config: ExternalSitesConfig): ExternalSite[] {
+    const { builtin } = config;
     return [
         ...BUILTIN_SITES
             .filter(({ id }) => builtin[id]?.enabled ?? true)
-            .map(({ id, host }) => ({ host, extraSec: builtin[id]?.extraSec ?? DEFAULT_EXTRA_SEC })),
-        ...custom
-    ];
+            .map(({ id, host }) => ({ host, extraSec: builtin[id]?.extraSec })),
+        ...validCustom(config)
+    ].map(({ host, extraSec }) => ({ host, extraSec: clampExtraSec(extraSec) }));
 }
 
 // Every known host, enabled or not.
-export function allHosts({ custom }: ExternalSitesConfig): string[] {
-    return [...BUILTIN_SITES, ...custom].map(s => s.host);
+export function allHosts(config: ExternalSitesConfig): string[] {
+    return [...BUILTIN_SITES, ...validCustom(config)].map(s => s.host);
 }
 
 // Returns the earliest link to one of the sites. `code` is the path without the leading slash.

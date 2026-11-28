@@ -19,13 +19,15 @@ export interface RobloxShareLink {
     code: string;
 }
 
-export interface SSTJoinGuardLink {
-    type: "joinguard";
+export interface ExternalLink {
+    type: "external";
     link: string;
     code: string;
+    host: string;
+    extraSec: number;
 }
 
-export type SnipableLink = RobloxPrivateServerLink | RobloxShareLink | SSTJoinGuardLink;
+export type SnipableLink = RobloxPrivateServerLink | RobloxShareLink | ExternalLink;
 
 // --- Versioning ---
 

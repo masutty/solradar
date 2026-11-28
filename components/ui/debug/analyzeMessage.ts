@@ -7,6 +7,7 @@
 import { Channel, Guild, Message } from "@vencord/discord-types";
 
 import { BiomeDetector } from "../../../services/BiomeDetector";
+import { allHosts, BUILTIN_SITES, enabledSites, matchExternalLink } from "../../../services/externalLinks";
 import { isGlitchCoreCandidate, whyNotClick } from "../../../services/GlitchCore";
 import { explainTriggerMatch, flattenEmbeds, getSnipableLink, invalidMessageReason, isComponentsV2, sanitizeContent, tieBreakText } from "../../../services/MessageProcessor";
 import { FilterFix, hasBypass } from "../../../services/scope";
@@ -169,7 +170,7 @@ function leftOutText(groups: LeftOutGroup[]): string {
 }
 
 const shortCode = (code: string) => code.length > 14 ? `${code.slice(0, 8)}…${code.slice(-5)}` : code;
-const LINK_NAMES: Record<SnipableLink["type"], string> = { share: "Share link", private: "Private server link", joinguard: "Joinguard link" };
+const LINK_NAMES: Record<SnipableLink["type"], string> = { share: "Share link", private: "Private server link", external: "External link" };
 
 // --- Analysis ---
 
@@ -232,8 +233,14 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
         });
     } else if (!link) {
         const text = message.content ?? "";
-        const kinds = [/roblox\.com\/share\?code=/i, /roblox\.com\/games\/\d+[^?]*\?privateserverlinkcode=/i, /join-guard\.solsstattracker\.com\//i].filter(re => re.test(text)).length;
-        const hasJoinguard = /join-guard\.solsstattracker\.com\//i.test(text);
+        const sites = settings.store.externalSites;
+        const externalOn = settings.store.interpretJoinguardLinks;
+        const kinds = [/roblox\.com\/share\?code=/i, /roblox\.com\/games\/\d+[^?]*\?privateserverlinkcode=/i].filter(re => re.test(text)).length
+            + (externalOn && matchExternalLink(text, enabledSites(sites)) ? 1 : 0);
+        // A link to any known site, turned on or not
+        const known = matchExternalLink(text, allHosts(sites).map(host => ({ host, extraSec: 0 })));
+        // Only built-in sites can be turned off
+        const offSite = BUILTIN_SITES.find(s => s.host === known?.host && sites.builtin[s.id]?.enabled === false);
         const fixes: Fix[] = [];
         let detail = "No Roblox link found in this message.";
         if ((original.embeds.length > 0 || v2) && !settings.store.flattenEmbeds) {
@@ -247,16 +254,23 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
         } else if (kinds > 1 && !settings.store.resolveAmbiguousLinks) {
             detail = "More than one kind of Roblox link, and \"Force match on multiple links\" is off.";
             fixes.push({ label: "Turn on Force match", run: () => { settings.store.resolveAmbiguousLinks = true; } });
-        } else if (hasJoinguard && !settings.store.interpretJoinguardLinks) {
-            detail = "There's a Joinguard link, and \"Interpret Joinguard links\" is off.";
-            fixes.push({ label: "Turn on Joinguard links", run: () => { settings.store.interpretJoinguardLinks = true; } });
+        } else if (known && !externalOn) {
+            detail = "There's an external link, and \"Interpret external links\" is off.";
+            fixes.push({ label: "Turn on external links", run: () => { settings.store.interpretJoinguardLinks = true; } });
+        } else if (offSite) {
+            const { id, host } = offSite;
+            detail = `${host} is turned off in Settings.`;
+            fixes.push({
+                label: `Turn on ${host}`,
+                run: () => { settings.store.externalSites = { ...sites, builtin: { ...sites.builtin, [id]: { ...sites.builtin[id], enabled: true } } }; },
+            });
         }
         add({ group: "read", name: "Roblox link", status: "fail", detail, fixes });
         return ignored(fixes.length ? detail : "There's no Roblox link in this message.");
     }
     if (link) add({
         group: "read", name: "Roblox link", status: "pass",
-        detail: `${LINK_NAMES[link.type]}, code ${shortCode(link.code)}${link.type === "private" ? `, place ${link.placeId}` : ""}${readEmbeds ? (v2 ? ". Read from the message's components." : ". Read from an embed.") : "."}`,
+        detail: `${LINK_NAMES[link.type]}, code ${shortCode(link.code)}${link.type === "private" ? `, place ${link.placeId}` : link.type === "external" ? `, site ${link.host}` : ""}${readEmbeds ? (v2 ? ". Read from the message's components." : ". Read from an embed.") : "."}`,
     });
 
     // --- Match a trigger ---
@@ -399,7 +413,7 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
     const mode = settings.store.linkVerification;
     if (hasBypass(t, "bypassLinkVerification")) add({ group: "join", name: "Link check", status: "info", detail: `${t.name} skips link checks.` });
     else if (mode === "disabled") add({ group: "join", name: "Link check", status: "info", detail: "Link checks are off in Settings." });
-    else if (link?.type === "joinguard") add({ group: "join", name: "Link check", status: "warn", detail: "Joinguard links can't be checked, so it joins without checking." });
+    else if (link?.type === "external") add({ group: "join", name: "Link check", status: "warn", detail: "External links can't be checked, so it joins without checking." });
     else if (!settings.store.robloxToken) {
         if (mode === "before") {
             add({ group: "join", name: "Link check", status: "fail", detail: "Links are checked before joining, but no Roblox token is set, so the check fails and it won't join." });
@@ -418,7 +432,7 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
     });
 
     after();
-    return done("join", `Would join ${t.name}`, mode === "before" && !hasBypass(t, "bypassLinkVerification") && link?.type !== "joinguard"
+    return done("join", `Would join ${t.name}`, mode === "before" && !hasBypass(t, "bypassLinkVerification") && link?.type !== "external"
         ? "If the link passes the check, it joins and then watches for the biome."
         : "It joins right away, then follows the steps below.");
 }

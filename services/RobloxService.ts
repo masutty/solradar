@@ -22,7 +22,7 @@ const logger = new Logger("SolRadar.RobloxService");
 const Native = VencordNative.pluginHelpers.SolRadar as PluginNative<typeof import("../native")>;
 
 // --- Join URI ---
-// Both link types become deeplinks directly, with no Roblox API call:
+// Roblox links become deeplinks directly, with no Roblox API call. External links are kept as they are.
 // Share link   (/share?code=...)            -> roblox://navigation/share_links?code=...&type=Server
 // Private link (/games/{id}?privateSer...)  -> roblox://experiences/start?placeId={id}&linkCode=...
 // See https://devforum.roblox.com/t/parsing-deeplink-information-from-a-private-server-link-with-the-newer-format/3464724
@@ -41,7 +41,7 @@ export function buildJoinUri(link: SnipableLink | string): string {
 
     if (link.type === "share") {
         return `roblox://navigation/share_links?code=${link.code}&type=Server`;
-    } else if (link.type === "joinguard") {
+    } else if (link.type === "external") {
         return link.link;
     }
     return `roblox://experiences/start?placeId=${link.placeId}&linkCode=${link.code}`;

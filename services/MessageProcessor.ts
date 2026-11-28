@@ -11,6 +11,7 @@ import { settings } from "../settings";
 import { getActiveTriggers, getFolder, KeywordSet } from "../stores/TriggerStore";
 import { SnipableLink, Trigger } from "../types";
 import { extractComponentContent, parseCsv } from "../utils";
+import { allHosts, enabledSites, matchExternalLink, stripExternalLinks } from "./externalLinks";
 import { explainScope, FilterFix, hasBypass } from "./scope";
 import { ScopeBlock } from "./scopeRules";
 
@@ -23,7 +24,6 @@ const logger = new Logger("SolRadar.MessageProcessor");
 const ROBLOX_LINK_PATTERN = /https?:\/\/(?:www\.)?roblox\.com\/(?:share\?code=[a-f0-9]+(?:&[^\s]*)?|games\/\d+(?:\/[^\s?]*)?(?:\?[^\s]*)?)/gi;
 const SHARE_LINK_RE = /https?:\/\/(?:www\.)?roblox\.com\/share\?code=([a-f0-9]+)/i;
 const PRIVATE_SERVER_RE = /https?:\/\/(?:www\.)?roblox\.com\/games\/(\d+)(?:\/[^?]*)?\?privateserverlinkcode=([a-f0-9]+)/i;
-const JOINGUARD_RE = /https?:\/\/(?:www\.)?join-guard\.solsstattracker\.com\/([a-zA-Z0-9_]+)/i;
 
 export function getSnipableLink(content: string): SnipableLink | null {
     if (!content?.trim()) return null;
@@ -31,9 +31,12 @@ export function getSnipableLink(content: string): SnipableLink | null {
     const normalized = content.trim();
     const shareMatch = SHARE_LINK_RE.exec(normalized);
     const privateMatch = PRIVATE_SERVER_RE.exec(normalized);
-    const joinGuardMatch = JOINGUARD_RE.exec(normalized);
+    // A disabled external link is not a candidate, so it never makes a message ambiguous
+    const externalMatch = settings.store.interpretJoinguardLinks
+        ? matchExternalLink(normalized, enabledSites(settings.store.externalSites))
+        : null;
 
-    const matches = [shareMatch, privateMatch, joinGuardMatch].filter(Boolean).length;
+    const matches = [shareMatch, privateMatch, externalMatch].filter(Boolean).length;
 
     if (matches === 0) return null;
 
@@ -42,25 +45,23 @@ export function getSnipableLink(content: string): SnipableLink | null {
         return null;
     }
 
-    if (matches > 1) {
-        const candidates: Array<{ index: number; result: SnipableLink; }> = [];
-        if (shareMatch) candidates.push({ index: shareMatch.index, result: { type: "share", link: shareMatch[0] + "&type=Server", code: shareMatch[1] } });
-        if (privateMatch) candidates.push({ index: privateMatch.index, result: { type: "private", link: privateMatch[0], code: privateMatch[2], placeId: privateMatch[1] } });
-        if (joinGuardMatch && settings.store.interpretJoinguardLinks) candidates.push({ index: joinGuardMatch.index, result: { type: "joinguard", link: joinGuardMatch[0], code: joinGuardMatch[1] } });
-        if (candidates.length === 0) return null;
-        candidates.sort((a, b) => a.index - b.index);
-        return candidates[0].result;
+    const candidates: Array<{ index: number; result: SnipableLink; }> = [];
+    if (shareMatch) candidates.push({ index: shareMatch.index, result: { type: "share", link: shareMatch[0] + "&type=Server", code: shareMatch[1] } });
+    if (privateMatch) candidates.push({ index: privateMatch.index, result: { type: "private", link: privateMatch[0], code: privateMatch[2], placeId: privateMatch[1] } });
+    if (externalMatch) {
+        const { index, ...external } = externalMatch;
+        candidates.push({ index, result: { type: "external", ...external } });
     }
 
-    if (shareMatch) return { type: "share", link: shareMatch[0] + "&type=Server", code: shareMatch[1] };
-    if (privateMatch) return { type: "private", link: privateMatch[0], code: privateMatch[2], placeId: privateMatch[1] };
-    if (joinGuardMatch && settings.store.interpretJoinguardLinks) return { type: "joinguard", link: joinGuardMatch[0], code: joinGuardMatch[1] };
-
-    return null;
+    candidates.sort((a, b) => a.index - b.index);
+    return candidates[0].result;
 }
 
 export function stripSnipableLinks(content: string): string {
-    return content.replace(ROBLOX_LINK_PATTERN, "").replace(/\s{2,}/g, " ").trim();
+    // External links are stripped even when turned off
+    return stripExternalLinks(content.replace(ROBLOX_LINK_PATTERN, ""), allHosts(settings.store.externalSites))
+        .replace(/\s{2,}/g, " ")
+        .trim();
 }
 
 // --- Message pipeline ---

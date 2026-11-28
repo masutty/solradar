@@ -128,7 +128,7 @@ function lookupFailure(status: number | undefined): string {
 
 /** Asks Roblox which place a link opens. One request, only when clicked. Never runs the bad link action. */
 async function checkLink(link: SnipableLink): Promise<Extract<CheckState, { state: "done"; }>> {
-    if (link.type === "joinguard") return { state: "done", tone: "na", text: "Joinguard links can't be checked." };
+    if (link.type === "external") return { state: "done", tone: "na", text: "External links can't be checked." };
     if (link.type === "share" && !settings.store.robloxToken) return { state: "done", tone: "na", text: "Needs your Roblox token (Settings, Link verification)." };
 
     const res = await lookupPlaceId(link);
@@ -143,7 +143,7 @@ async function checkLink(link: SnipableLink): Promise<Extract<CheckState, { stat
 }
 
 function placeIdTip(link: SnipableLink): string {
-    if (link.type === "joinguard") return "Joinguard links can't be checked.";
+    if (link.type === "external") return "External links can't be checked.";
     if (link.type === "private") return "Shows which game this private server link opens.";
     return settings.store.robloxToken
         ? "Asks Roblox which game this link opens."
