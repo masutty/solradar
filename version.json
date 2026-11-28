@@ -1,6 +1,15 @@
 {
-    "currentVersion": "1.14.1",
+    "currentVersion": "1.15.0",
     "changelog": [
+        {
+            "version": "1.15.0",
+            "entries": [
+                { "type": "Added", "text": "Lock joins until you leave the game", "description": "In a trigger's Join lock, pick what ends the lock: the timer, you leaving the game, or the biome ending. Leaving is read from the Roblox log, so it needs biome detection with your account set up." },
+                { "type": "Added", "text": "When you leave the game", "description": "A new action in Biome actions runs when you leave a server a snipe sent you to, so the next snipe is ready. During a confirmed biome, \"When a biome ends\" runs instead, unless it is set to Nothing." },
+                { "type": "Added", "text": "External links", "description": "Open links from other sites in your browser, such as Sol's Stat Tracker. Turn each site on or off, add your own, and give each one extra time to get into the game." },
+                { "type": "Improved", "text": "Clearer join lock", "description": "The join lock reads as one sentence, and a choice you can't use says why." }
+            ]
+        },
         {
             "version": "1.14.1",
             "entries": [
