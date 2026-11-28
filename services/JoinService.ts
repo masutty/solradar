@@ -347,9 +347,6 @@ export async function join(snipe: Snipe): Promise<void> {
         }
     }
 
-    // The old game closing during this join must not count as you leaving the new one
-    stopLeaveWatch("new join");
-
     const uri = snipe.getJoinUri();
     if (!uri) {
         snipe.markAsFailed();
@@ -365,6 +362,9 @@ export async function join(snipe: Snipe): Promise<void> {
         snipe.logError(`Join failed: ${result.detail ?? result.reason}`);
         return;
     }
+
+    // The old game closing during this join must not count as you leaving the new one
+    stopLeaveWatch("new join");
 
     snipe.setMetrics(result.metrics);
     scheduleTimelineCapture(snipe.id);
