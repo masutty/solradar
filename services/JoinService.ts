@@ -16,6 +16,7 @@ import { getEffectiveKillTargets, Native, parseCsv } from "../utils";
 import { executeAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
 import { startBiomeDetection } from "./BiomeWatcher";
+import { startLeaveWatch } from "./LeaveWatcher";
 import { stopAllAutoPlay } from "./InputAutomation";
 import { linkWaitMs, scheduleTimelineCapture } from "./JoinTimeline";
 import { redactUserPath, redactUserPaths } from "./paths";
@@ -54,6 +55,7 @@ function activateJoinLock(snipe: Snipe): boolean {
         trigger.state.priority,
         mode === "time" ? duration : Infinity,
         trigger.name,
+        mode,
     );
 
     if (activated) {
@@ -381,4 +383,5 @@ export async function join(snipe: Snipe): Promise<void> {
     startBiomeDetection(snipe, snipe.link.type === "external"
         ? { extraMs: snipe.link.extraSec * 1000, launchedAt: m.launchedAt }
         : undefined);
+    startLeaveWatch(snipe, m.launchedAt);
 }

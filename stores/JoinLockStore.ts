@@ -6,6 +6,8 @@
 
 import { React } from "@webpack/common";
 
+import type { JoinLockUntil } from "./TriggerStore";
+
 // TODO: this is not really a store, move it to services/
 
 // --- Types ---
@@ -19,6 +21,8 @@ export interface JoinLock {
     triggerName: string;
     /** For display only. */
     durationSeconds: number;
+    /** What the lock lasts until. Only the watcher for that mode may release an open-ended lock. */
+    mode: JoinLockUntil;
 }
 
 type Listener = (lock: JoinLock | null) => void;
@@ -51,10 +55,10 @@ class JoinLockManager {
         return triggerPriority >= lock.priority;
     }
 
-    /** The lock held by this trigger when it lasts until released, not for a set time */
-    isOpenEndedFor(triggerName: string): boolean {
+    /** The lock held by this trigger in this mode when it lasts until released, not for a set time */
+    isOpenEndedFor(triggerName: string, mode: JoinLockUntil): boolean {
         const lock = this.current;
-        return lock !== null && lock.lockedUntil === Infinity && lock.triggerName === triggerName;
+        return lock !== null && lock.lockedUntil === Infinity && lock.triggerName === triggerName && lock.mode === mode;
     }
 
     msRemaining(): number {
@@ -65,7 +69,7 @@ class JoinLockManager {
     // --- Mutations ---
 
     /** Sets the lock, or replaces it if the new trigger is more important. Pass Infinity to hold it until released. Returns whether it changed. */
-    activate(priority: number, durationSeconds: number, triggerName: string): boolean {
+    activate(priority: number, durationSeconds: number, triggerName: string, mode: JoinLockUntil): boolean {
         const existing = this.current;
         if (existing && priority >= existing.priority) return false;
 
@@ -74,6 +78,7 @@ class JoinLockManager {
             lockedUntil: Date.now() + durationSeconds * 1000,
             triggerName,
             durationSeconds,
+            mode,
         });
         return true;
     }

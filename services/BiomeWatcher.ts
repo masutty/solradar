@@ -11,12 +11,13 @@ import { settings } from "../settings";
 import { resolveIcon } from "../stores/IconStore";
 import { JoinLockStore } from "../stores/JoinLockStore";
 import { SnipeStore } from "../stores/SnipeStore";
-import { effectiveLockMode, expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
+import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
 import { formatElapsedTime, Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
 import { forwardSnipe } from "./ForwardingService";
 import { linkWaitMs } from "./JoinTimeline";
+import { stopLeaveWatch } from "./LeaveWatcher";
 
 let _unsubscribeBiomeDetection: (() => void) | null = null;
 let _closeBiomeEndWatch: ((reason: string) => void) | null = null;
@@ -29,7 +30,7 @@ export function cancelBiomeDetection(): void {
 
 // A lock that lasts until the biome ends has no timer, so whoever stops watching must release it
 function releaseOpenEndedLock(snipe: Snipe, reason: string): void {
-    if (!JoinLockStore.isOpenEndedFor(snipe.trigger.name)) return;
+    if (!JoinLockStore.isOpenEndedFor(snipe.trigger.name, "biomeEnd")) return;
     JoinLockStore.release();
     snipe.logInfo(`Released the join lock (${reason}).`);
 }
@@ -60,10 +61,9 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
         const formattedDuration = formatElapsedTime(duration);
         snipe.setBiomeDuration(duration);
         snipe.logInfo(`Biome ended (${reason}) - duration: ${formattedDuration}${to ? ` (now "${to?.toUpperCase()}")` : ""}.`);
-        if (effectiveLockMode(snipe.trigger, { enabled: settings.store.detectorEnabled, accounts: settings.store.detectorAccounts }) === "biomeEnd") {
-            releaseOpenEndedLock(snipe, reason);
-        }
+        releaseOpenEndedLock(snipe, reason);
         unsubscribeAll();
+        stopLeaveWatch("plugin action");
         scheduleCancelableAction({
             action: settings.store.onBiomeEnd,
             timeoutMs: settings.store.biomeEndActionTimeout ?? 10_000,
@@ -160,6 +160,7 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
 
             if (settings.store.onBiomeFalse !== "nothing") {
                 snipe.logWarn("Sending cancelable notification");
+                stopLeaveWatch("plugin action");
                 scheduleCancelableAction({
                     action: settings.store.onBiomeFalse,
                     timeoutMs: settings.store.biomeFalseActionTimeout ?? 10_000,
@@ -221,6 +222,7 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
         snipe.logWarn(`Biome detection timed out after ${timeoutMs / 1000}s.`);
         if (JoinLockStore.isLocked) JoinLockStore.release();
         if (settings.store.onBiomeTimeout !== "nothing") {
+            stopLeaveWatch("plugin action");
             scheduleCancelableAction({
                 action: settings.store.onBiomeTimeout,
                 timeoutMs: settings.store.biomeTimeoutActionTimeout ?? 10_000,

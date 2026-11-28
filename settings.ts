@@ -561,6 +561,20 @@ export const settings = definePluginSettings({
         options: actionOptions("nothing"),
         hidden: true,
     },
+    onGameLeave: {
+        type: OptionType.SELECT,
+        description: "What to do when you leave the game after a snipe joined (left the server, closed Roblox, or the log went quiet).",
+        options: actionOptions("nothing"),
+        hidden: true,
+    },
+    gameLeaveActionTimeout: {
+        type: OptionType.NUMBER,
+        description: "Delay (ms) before executing the onGameLeave action. During this window, a cancellation prompt is shown. Default: 10000",
+        default: 10000,
+        min: 0,
+        max: 60000,
+        hidden: true,
+    },
     biomeFalseActionTimeout: {
         type: OptionType.NUMBER,
         description: "Delay (ms) before executing the onBiomeFalse action. During this window, a cancellation prompt is shown. Default: 10000",

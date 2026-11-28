@@ -13,8 +13,8 @@ import { ACTION_OPTIONS, settings } from "../../../settings";
 import { HelpTip } from "../../ui/HelpTip";
 
 type Action = typeof ACTION_OPTIONS[number]["value"];
-type ActionKey = "onBiomeFalse" | "onBiomeEnd" | "onBiomeTimeout";
-type DelayKey = "biomeFalseActionTimeout" | "biomeEndActionTimeout" | "biomeTimeoutActionTimeout";
+type ActionKey = "onBiomeFalse" | "onBiomeEnd" | "onBiomeTimeout" | "onGameLeave";
+type DelayKey = "biomeFalseActionTimeout" | "biomeEndActionTimeout" | "biomeTimeoutActionTimeout" | "gameLeaveActionTimeout";
 
 const STEP_MS = 500;
 const MAX_MS = 60_000;

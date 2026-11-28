@@ -46,8 +46,10 @@ export interface BiomeClearedEvent {
 type BiomeEventMap = {
     biomeChanged: BiomeChangedEvent;
     biomeCleared: BiomeClearedEvent;
-    // a new Roblox log appeared, so the old game session is gone without a disconnect line (e.g. Alt+F4)
+    // a new Roblox log appeared, so the old game session is over (Alt+F4 still writes Client:Disconnect, but a new log means a new session)
     sessionReset: BiomeClearedEvent;
+    // every new RPC line, with the epoch ms of its log timestamp
+    rpcSeen: { username: string; biome: string; at: number; };
 };
 
 type BiomeListener<K extends keyof BiomeEventMap> = (event: BiomeEventMap[K]) => void;
@@ -259,6 +261,8 @@ class BiomeDetectorService {
 
         const biome = _parseBiomeFromRpc(mostRecentRpc);
         if (!biome) return;
+
+        this._emit("rpcSeen", { username: state.username, biome, at: Date.parse(ts) });
 
         if (state.lastKnownBiome !== biome) {
             const from = state.lastKnownBiome ?? null;

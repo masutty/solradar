@@ -310,7 +310,7 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                 {storedBlocked && <Note variant="warning">{storedBlocked} The lock lasts the fixed time instead.</Note>}
                 {mode !== "time" && (
                     <Note variant="warning">
-                        Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account the biome is never detected, so the lock is released after the detection timeout instead of lasting the whole biome.
+                        Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account nothing is detected, so the lock is released after the detection timeout.
                     </Note>
                 )}
                 {mode === "time" && (

@@ -561,6 +561,7 @@ export function SettingsTab() {
         onBiomeFalse,
         onBiomeEnd,
         onBiomeTimeout,
+        onGameLeave,
         sendAdbSignal,
         inputAutomationEnabled,
         adbAutoPlay,
@@ -578,6 +579,7 @@ export function SettingsTab() {
         "onBiomeFalse",
         "onBiomeEnd",
         "onBiomeTimeout",
+        "onGameLeave",
         "sendAdbSignal",
         "inputAutomationEnabled",
         "adbAutoPlay",
@@ -593,9 +595,9 @@ export function SettingsTab() {
     const [openBlocks, setOpenBlocks] = React.useState<Record<BlockId, boolean>>(() => ({ ...DEFAULT_OPEN, ...UIState.get("settingsBlocks") }));
 
     const verificationEnabled = linkVerification !== "disabled";
-    const anyBiomeAction = onBiomeFalse !== "nothing" || onBiomeEnd !== "nothing" || onBiomeTimeout !== "nothing";
+    const anyBiomeAction = onBiomeFalse !== "nothing" || onBiomeEnd !== "nothing" || onBiomeTimeout !== "nothing" || onGameLeave !== "nothing";
     // "Prepare ADB" actions use the ADB settings even when the close signal is off.
-    const adbUsedByAction = [onBadLink, onBiomeFalse, onBiomeEnd, onBiomeTimeout].includes("prep-adb");
+    const adbUsedByAction = [onBadLink, onBiomeFalse, onBiomeEnd, onBiomeTimeout, onGameLeave].includes("prep-adb");
 
     const setOpen = (id: BlockId, open: boolean) => {
         setOpenBlocks(prev => ({ ...prev, [id]: open }));
@@ -725,6 +727,11 @@ export function SettingsTab() {
                     key: "onBiomeTimeout",
                     search: "When detection times out No biome was detected in time. Wait before acting",
                     node: <BiomeActionRule actionKey="onBiomeTimeout" delayKey="biomeTimeoutActionTimeout" event="detection fails" tooltip="No biome showed up in the Roblox log in time, so the join couldn't be confirmed." />,
+                },
+                {
+                    key: "onGameLeave",
+                    search: "When you leave the game You left the server or closed Roblox after a snipe. Wait before acting",
+                    node: <BiomeActionRule actionKey="onGameLeave" delayKey="gameLeaveActionTimeout" event="you leave the game" tooltip="After a snipe joins: you left the server, closed Roblox, or the log went quiet." />,
                 },
                 ...(anyBiomeAction ? [
                     { id: "notifyDelayedActions" as const, label: "Notify before delayed actions", description: "Show a notification while an action waits, so you can cancel it. The wait still applies when it is off." },

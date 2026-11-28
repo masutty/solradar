@@ -22,7 +22,7 @@ type Check = {
 };
 
 const OVERVIEW_KEYS = [
-    "autoJoinEnabled", "privateServerLink", "onBadLink", "onBiomeFalse", "onBiomeEnd", "onBiomeTimeout",
+    "autoJoinEnabled", "privateServerLink", "onBadLink", "onBiomeFalse", "onBiomeEnd", "onBiomeTimeout", "onGameLeave",
     "sendKillProcessSignal", "macroType", "killProcessNames", "sendAdbSignal", "ldpAdbPath",
     "monitoredGuilds", "anonymizeEverything", "linkVerification", "robloxToken", "joinMode", "inputAutomationEnabled",
 ] as const;
@@ -31,7 +31,7 @@ const VERIFICATION_LABELS: Record<string, string> = { disabled: "Disabled", befo
 
 function getChecks(s: Pick<typeof settings.store, typeof OVERVIEW_KEYS[number]>): Check[] {
     const checks: Check[] = [];
-    const actions = [s.onBadLink, s.onBiomeFalse, s.onBiomeEnd, s.onBiomeTimeout];
+    const actions = [s.onBadLink, s.onBiomeFalse, s.onBiomeEnd, s.onBiomeTimeout, s.onGameLeave];
     const monitored = parseCsv(s.monitoredGuilds).size;
 
     if (!s.autoJoinEnabled)
