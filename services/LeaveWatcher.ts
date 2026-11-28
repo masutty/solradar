@@ -25,6 +25,8 @@ export function stopLeaveWatch(reason: string): void {
     releaseLeaveLock(snipe, reason);
 }
 
+const baseName = (p: string) => p.split(/[\/]/).pop();
+
 function releaseLeaveLock(snipe: Snipe, why: string): void {
     if (!JoinLockStore.isOpenEndedFor(snipe.trigger.name, "leave")) return;
     JoinLockStore.release();
@@ -42,8 +44,9 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
     let active = true;
     // Armed once the game session of this join writes its first RPC line
     let armed = false;
-    let connected: number | undefined;
-    let held: { at: number; username: string; } | undefined;
+    let connected: { at: number; file: string; } | undefined;
+    // RPC lines seen before the connection is known, one per account log
+    const held = new Map<string, { at: number; username: string; }>();
     // The account whose log armed the watch: only its leave counts
     let account: string | undefined;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -83,14 +86,15 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
     // A failed read counts as not connected
     const readConnected = async () => {
         const res = await Native.getRobloxJoinTimeline(launchedAt, armTimeoutMs).catch(() => null);
-        return res?.ok ? res.stages.connected : undefined;
+        return res?.ok && res.stages.connected !== undefined ? { at: res.stages.connected, file: res.file } : undefined;
     };
 
     // The old server's lines must not arm the watch, so an RPC counts only once it came after the connection
-    const unsubRpc = BiomeDetector.on("rpcSeen", ({ username, at }) => {
+    const unsubRpc = BiomeDetector.on("rpcSeen", ({ username, at, logPath }) => {
         if (!active || armed) return;
-        if (connected !== undefined && at >= connected) arm(username);
-        else held = { at, username };
+        // Only the log of the Roblox that joined counts, so another account in a game cannot arm it
+        if (!connected) held.set(baseName(logPath)!, { at, username });
+        else if (at >= connected.at && baseName(logPath) === connected.file) arm(username);
     });
     const unsubCleared = BiomeDetector.on("biomeCleared", ({ username, reason }) => onLeave(username, reason === "idle" ? "log went quiet" : "disconnected"));
     const unsubReset = BiomeDetector.on("sessionReset", ({ username }) => onLeave(username, "new Roblox session"));
@@ -103,7 +107,8 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
             return;
         }
         connected = at;
-        if (held && held.at >= at) arm(held.username);
+        const early = held.get(at.file);
+        if (early && early.at >= at.at) arm(early.username);
     };
     pollTimer = setTimeout(poll, 1_000);
 
