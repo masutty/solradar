@@ -508,6 +508,8 @@ type SettingEntry = {
     chipKind?: ChipKind;
     keywords?: boolean | "exclude";
     tech?: boolean;
+    /** Extra words the search matches, beyond the label and description. */
+    search?: string;
 };
 
 // Anything that is not a plain setting row (notes, check buttons). `search` is the text it matches against.
@@ -677,7 +679,7 @@ export function SettingsTab() {
                 { id: "advancedEmbedFlattening", label: "Deep embed reading", description: "Also read embed fields and message component URLs when reading embeds.", tech: true },
                 { id: "globalExcludeKeywords", label: "Ignore messages with these words", keywords: "exclude", description: "A message with any of these words matches no trigger. Not recommended unless you know exactly what you are doing: leave it empty. A trigger can skip this list with \"Bypass global excluded words\"." },
                 { id: "globalExcludeStrict", label: "Match whole words only", description: "On: \"hunt\" only blocks the word \"hunt\". Off: it also blocks \"hunting\"." },
-                { id: "deduplicateLinks", label: "Skip repeated links", description: "Ignore a link already seen in the last 10 minutes for the same trigger." },
+                { id: "deduplicateLinks", label: "Skip repeated links", description: "Ignore a link already seen in the last 10 minutes for the same trigger.", search: "duplicate duplicated deduplicate dedupe" },
                 { id: "resolveAmbiguousLinks", label: "Use the first link when there are several", description: "A message with different link types, like a share link next to a private server link, is skipped by default. Turn this on to use the first one." },
                 { id: "interpretJoinguardLinks", label: "Accept Joinguard links", description: "Handle Sol's Stat Tracker Joinguard links. They open your browser for Cloudflare verification, so the place cannot be checked." },
                 { id: "interpretGlitchCoreLinks", label: "Accept Glitch Core links", description: "Some messages have no link, only a Get server link button. When a trigger matches one, the button is clicked for you and the link is used as soon as the bot sends it.", tooltip: "For safety, the button is clicked at most once every 15 seconds. You can turn this limit off in Other, with Remove Glitch Core click limits, but it is not recommended." },
@@ -841,7 +843,7 @@ export function SettingsTab() {
 
     const entryMatches = (e: Entry) => isCustom(e)
         ? e.search.toLowerCase().includes(q)
-        : `${e.label} ${e.description ?? ""}`.toLowerCase().includes(q);
+        : `${e.label} ${e.description ?? ""} ${e.search ?? ""}`.toLowerCase().includes(q);
 
     const visibleBlocks = blocks
         .map(b => {
