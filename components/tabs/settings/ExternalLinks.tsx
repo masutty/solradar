@@ -166,7 +166,7 @@ function SiteRow({ site, onChange, onRemove }: { site: Required<ExternalSite>; o
                 </div>
                 {open && (
                     <p className="vc-sora-ext-sentence">
-                        Allow <ExtraTime host={host} sec={extraSec} onChange={v => onChange({ extraSec: v })} /> extra to get into the game
+                        Allow an extra <ExtraTime host={host} sec={extraSec} onChange={v => onChange({ extraSec: v })} /> to get into the game
                     </p>
                 )}
             </div>
