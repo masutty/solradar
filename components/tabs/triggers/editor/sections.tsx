@@ -261,9 +261,9 @@ export function EssentialsSection({ draft, patch }: { draft: Draft; patch: Patch
 // --- Optional sections ---
 
 const LOCK_UNTIL_OPTIONS: { label: string; value: JoinLockUntil; }[] = [
-    { label: "fixed time passes", value: "time" },
-    { label: "leave game", value: "leave" },
-    { label: "biome ends", value: "biomeEnd" },
+    { label: "the timer ends", value: "time" },
+    { label: "I leave the game", value: "leave" },
+    { label: "the biome ends", value: "biomeEnd" },
 ];
 
 function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
@@ -295,32 +295,33 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                 />
                 <div style={rowStacked}>
                     <span style={{ ...labelText, display: "flex", alignItems: "center", gap: 6 }}>
-                        Join lock until
+                        Block other triggers until
                         {blockedTips && <HelpTip text={blockedTips} />}
                     </span>
-                    <Select
-                        options={LOCK_UNTIL_OPTIONS.map(o => ({ ...o, disabled: Boolean(lockModeBlockedReason(draft, o.value, detector)) }))}
-                        maxVisibleItems={3}
-                        closeOnSelect={true}
-                        select={(v: JoinLockUntil) => patchState({ joinlockUntil: v })}
-                        isSelected={(v: JoinLockUntil) => v === draft.state.joinlockUntil}
-                        serialize={(v: JoinLockUntil) => v}
-                    />
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <Select
+                                options={LOCK_UNTIL_OPTIONS.map(o => ({ ...o, disabled: Boolean(lockModeBlockedReason(draft, o.value, detector)) }))}
+                                maxVisibleItems={3}
+                                closeOnSelect={true}
+                                select={(v: JoinLockUntil) => patchState({ joinlockUntil: v })}
+                                isSelected={(v: JoinLockUntil) => v === draft.state.joinlockUntil}
+                                serialize={(v: JoinLockUntil) => v}
+                            />
+                        </div>
+                        {mode === "time" && <>
+                            <div style={{ width: 90 }}>
+                                <TextInput value={String(draft.state.joinlockDuration)} onChange={v => patchState({ joinlockDuration: Number(v) || 0 })} />
+                            </div>
+                            <span style={descriptionText}>seconds</span>
+                        </>}
+                    </div>
                 </div>
-                {storedBlocked && <Note variant="warning">{storedBlocked} {draft.state.joinlockDuration > 0 ? "The lock lasts the fixed time instead." : "There is no lock."}</Note>}
+                {storedBlocked && <Note variant="warning">{storedBlocked} {draft.state.joinlockDuration > 0 ? "It uses the timer instead." : "There is no lock."}</Note>}
                 {mode !== "time" && (
                     <Note variant="warning">
                         Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account nothing is detected, so the lock is released after the detection timeout.
                     </Note>
-                )}
-                {mode === "time" && (
-                    <NumberField
-                        label="Lock for"
-                        hint="How long other triggers stay blocked after this one joins"
-                        unit="seconds"
-                        value={draft.state.joinlockDuration}
-                        onChange={v => patchState({ joinlockDuration: v })}
-                    />
                 )}
             </>}
         </>

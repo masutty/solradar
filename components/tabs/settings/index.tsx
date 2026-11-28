@@ -721,7 +721,7 @@ export function SettingsTab() {
                 {
                     key: "onBiomeEnd",
                     search: "When a biome ends A confirmed biome has ended. Wait before acting",
-                    node: <BiomeActionRule actionKey="onBiomeEnd" delayKey="biomeEndActionTimeout" event="a biome ends" tooltip="The biome you confirmed is over: it changed, you disconnected, or the log went quiet." />,
+                    node: <BiomeActionRule actionKey="onBiomeEnd" delayKey="biomeEndActionTimeout" event="a biome ends" tooltip={"The biome you confirmed is over: it changed, you disconnected, or the log went quiet.\nIf you leave during a confirmed biome, this action runs instead of \"When you leave the game\"."} />,
                 },
                 {
                     key: "onBiomeTimeout",
@@ -731,7 +731,7 @@ export function SettingsTab() {
                 {
                     key: "onGameLeave",
                     search: "When you leave the game You left the server or closed Roblox after a snipe. Wait before acting",
-                    node: <BiomeActionRule actionKey="onGameLeave" delayKey="gameLeaveActionTimeout" event="you leave the game" tooltip="After a snipe joins: you left the server, closed Roblox, or the log went quiet." />,
+                    node: <BiomeActionRule actionKey="onGameLeave" delayKey="gameLeaveActionTimeout" event="you leave the game" tooltip={"After a snipe joins: you left the server, closed Roblox, or the log went quiet.\nDuring a confirmed biome, \"When a biome ends\" runs instead, unless it is set to Nothing."} />,
                 },
                 ...(anyBiomeAction ? [
                     { id: "notifyDelayedActions" as const, label: "Notify before delayed actions", description: "Show a notification while an action waits, so you can cancel it. The wait still applies when it is off." },
