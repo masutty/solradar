@@ -276,6 +276,13 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
         .map(o => { const reason = lockModeBlockedReason(draft, o.value, detector); return reason && `${o.label}: ${reason}`; })
         .filter(Boolean)
         .join("\n");
+    // Short version of the blocked reason, shown next to the option
+    const blockedTag = (m: JoinLockUntil) => {
+        if (!lockModeBlockedReason(draft, m, detector)) return undefined;
+        if (m === "biomeEnd" && !hasBiomeCheck(draft.type)) return "no biome";
+        if (m === "biomeEnd" && !draft.biome?.detectionEnabled) return "needs biome check";
+        return "needs biome detection";
+    };
     return (
         <>
             <SwitchRow
@@ -307,6 +314,10 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                                 select={(v: JoinLockUntil) => patchState({ joinlockUntil: v })}
                                 isSelected={(v: JoinLockUntil) => v === draft.state.joinlockUntil}
                                 serialize={(v: JoinLockUntil) => v}
+                                renderOptionLabel={(o: { label: string; value: JoinLockUntil; }) => {
+                                    const tag = blockedTag(o.value);
+                                    return tag ? <>{o.label} <span style={{ opacity: 0.6 }}>({tag})</span></> : o.label;
+                                }}
                             />
                         </div>
                         {mode === "time" && <>
