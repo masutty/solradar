@@ -18,7 +18,7 @@ export type PhaseKey = "join" | "verify" | "wait";
 const STEP_PATTERNS: [StepKey, RegExp][] = [
     ["dedupe", /^Duplicate link/],
     ["macro", /^(Kill signal|.+: not found or failed to kill|LDPlayer|ADB )/],
-    ["link", /^(Verifying link|Link |Joinguard|Join aborted: link)/],
+    ["link", /^(Verifying link|Link |External link|Joinguard|Join aborted: link)/],
     ["join", /^(Attempting to join|Joined in|Join failed|Auto-join is|Redundant )/],
     ["lock", /^Join lock/],
     ["afterwards", /^(Watching for biome|Biome ended)/],

@@ -6,6 +6,7 @@
 
 import { Snipe } from "../models/Snipe";
 import { settings } from "../settings";
+import { SnipableLink } from "../types";
 import { formatElapsedTime } from "../utils";
 import { hasBypass } from "./scope";
 
@@ -14,12 +15,15 @@ const DEDUPE_WINDOW_MS = 10 * 60 * 1000;
 
 const lastSeenLink = new Map<string, { link: string; timestamp: number; }>();
 
+// An external code is only the path, which two sites can share
+const linkKey = (link: SnipableLink) => link.type === "external" ? link.link : link.code;
+
 export function isDuplicateLink(snipe: Snipe): boolean {
     const now = Date.now();
     const key = snipe.trigger.name;
     const last = lastSeenLink.get(key);
 
-    const isDuplicate = !!(last && last.link === snipe.link.code && now - last.timestamp < DEDUPE_WINDOW_MS);
+    const isDuplicate = !!(last && last.link === linkKey(snipe.link) && now - last.timestamp < DEDUPE_WINDOW_MS);
 
     if (!isDuplicate) return false;
 
@@ -35,16 +39,16 @@ export function isDuplicateLink(snipe: Snipe): boolean {
 }
 
 /** How long ago this trigger last saw the same link, if it still counts as a repeat. Changes nothing. */
-export function lastSeenAgo(triggerName: string, code: string): number | null {
+export function lastSeenAgo(triggerName: string, link: SnipableLink): number | null {
     const last = lastSeenLink.get(triggerName);
-    if (!last || last.link !== code) return null;
+    if (!last || last.link !== linkKey(link)) return null;
     const ago = Date.now() - last.timestamp;
     return ago < DEDUPE_WINDOW_MS ? ago : null;
 }
 
 export function markAsSeen(snipe: Snipe): void {
     lastSeenLink.set(snipe.trigger.name, {
-        link: snipe.link.code,
+        link: linkKey(snipe.link),
         timestamp: Date.now(),
     });
 }

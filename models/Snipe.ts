@@ -88,10 +88,11 @@ export class Snipe {
     markAsLinkNotVerified() { this._tag("link-not-verified"); }
     markAsIgnored() { this._tag("link-ignored"); }
 
-    // A skipped verification (bypassed by the trigger) leaves no tag, so it is not unsafe
+    // A skipped verification (bypassed by the trigger) leaves no tag, so it is not unsafe.
+    // External links can never be verified, so "not verified" does not block them
     isUnsafe(): boolean {
         const tags = SnipeStore.getById(this.id)?.tags ?? [];
-        return tags.includes("link-verified-unsafe") || tags.includes("link-not-verified");
+        return tags.includes("link-verified-unsafe") || (this.link.type !== "external" && tags.includes("link-not-verified"));
     }
 
     // --- Biome ---

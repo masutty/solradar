@@ -48,14 +48,16 @@ function activateJoinLock(snipe: Snipe): boolean {
     const untilBiomeEnds = locksUntilBiomeEnds(trigger, { enabled: settings.store.detectorEnabled, accounts: settings.store.detectorAccounts });
     if (!untilBiomeEnds && trigger.state.joinlockDuration <= 0) return false;
 
+    // The time on an external site's page must not eat into the lock
+    const duration = trigger.state.joinlockDuration + (snipe.link.type === "external" ? snipe.link.extraSec : 0);
     const activated = JoinLockStore.activate(
         trigger.state.priority,
-        untilBiomeEnds ? Infinity : trigger.state.joinlockDuration,
+        untilBiomeEnds ? Infinity : duration,
         trigger.name,
     );
 
     if (activated) {
-        snipe.logInfo(`Join lock activated: priority ${trigger.state.priority}, ${untilBiomeEnds ? "until the biome ends" : `duration ${trigger.state.joinlockDuration}s`}.`);
+        snipe.logInfo(`Join lock activated: priority ${trigger.state.priority}, ${untilBiomeEnds ? "until the biome ends" : `duration ${duration}s`}.`);
     } else {
         snipe.logInfo("Join lock not updated: existing lock has higher priority.");
     }
@@ -141,8 +143,8 @@ async function verifySnipeSafety(snipe: Snipe): Promise<void> {
         return;
     }
 
-    if (snipe.link.type === "external" && settings.store.interpretJoinguardLinks) {
-        snipe.logWarn("Joinguard links are unverifiable due to cf turnstile.");
+    if (snipe.link.type === "external") {
+        snipe.logWarn("External link: it can't be checked.");
         snipe.markAsLinkNotVerified();
         return;
     }
@@ -294,7 +296,7 @@ async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> 
     }
 
     // Not awaited: it waits for Roblox's log to show a connection, then clicks Play
-    if (settings.store.inputAutomationEnabled && settings.store.winAutoPlay) {
+    if (snipe.link.type !== "external" && settings.store.inputAutomationEnabled && settings.store.winAutoPlay) {
         startWindowsAutoPlay({ launchedAt: toWall(tOpenStart), uri, say: snipe }).catch(err =>
             logger.error("Windows auto play crashed unexpectedly:", err)
         );

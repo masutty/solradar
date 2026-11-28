@@ -358,7 +358,7 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
     reachedHistory = true;
 
     const t = trigger;
-    const seenAgo = link ? lastSeenAgo(t.name, link.code) : null;
+    const seenAgo = link ? lastSeenAgo(t.name, link) : null;
     if (!link) {
         add({ group: "join", name: "Duplicate link", status: "info", detail: "Checked once the link arrives." });
     } else if (seenAgo != null) {
@@ -414,7 +414,7 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
     const mode = settings.store.linkVerification;
     if (hasBypass(t, "bypassLinkVerification")) add({ group: "join", name: "Link check", status: "info", detail: `${t.name} skips link checks.` });
     else if (mode === "disabled") add({ group: "join", name: "Link check", status: "info", detail: "Link checks are off in Settings." });
-    else if (link?.type === "external") add({ group: "join", name: "Link check", status: "warn", detail: "External links can't be checked, so it joins without checking." });
+    else if (link?.type === "external") add({ group: "join", name: "Link check", status: "warn", detail: "External links can't be checked, so it opens without checking." });
     else if (!settings.store.robloxToken) {
         if (mode === "before") {
             add({ group: "join", name: "Link check", status: "fail", detail: "Links are checked before joining, but no Roblox token is set, so the check fails and it won't join." });
@@ -427,9 +427,10 @@ export function analyzeMessage(original: Message, channel: Channel, guild: Guild
     }
 
     const safe = settings.store.joinMode === "safe";
+    const where = link?.type === "external" ? " in your browser" : "";
     add({
         group: "join", name: "Join", status: "pass",
-        detail: `${safe ? "Safe mode: closes Roblox, then opens the link." : "Opens the link without closing Roblox."}${settings.store.sendKillProcessSignal ? " Your macro is closed too." : ""}`,
+        detail: `${safe ? `Safe mode: closes Roblox, then opens the link${where}.` : `Opens the link${where} without closing Roblox.`}${settings.store.sendKillProcessSignal ? " Your macro is closed too." : ""}`,
     });
 
     after();

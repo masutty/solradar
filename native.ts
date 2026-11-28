@@ -19,12 +19,13 @@
 import { DATA_DIR } from "@main/utils/constants";
 import { Logger } from "@utils/Logger";
 import { ChildProcessWithoutNullStreams, exec as execCb, execFile as execFileCb, spawn } from "child_process";
-import { app, BrowserWindow, dialog, IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, IpcMainInvokeEvent, shell } from "electron";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { promisify } from "util";
 
+import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
 import { buildRecoveryScript } from "./services/recoveryScript";
 
@@ -283,9 +284,9 @@ async function spawnHandler(uri: string): Promise<string> {
 }
 
 /**
- * Opens a `roblox://` or `roblox-player:` deeplink. Windows only.
+ * Opens a `roblox://` or `roblox-player:` deeplink, or an external http(s) link. Windows only.
  * "direct" starts customExe, or the registered handler exe, itself; "shell" uses `start ""` (cmd.exe + ShellExecute).
- * Other schemes (Joinguard https links) always use the shell. "direct" falls back to the shell on failure.
+ * http(s) links always open in the browser through Electron, with no shell command. "direct" falls back to the shell on failure.
  */
 export async function openUri(_: IpcMainInvokeEvent, uri: string, method: LaunchMethod = "shell", customExe?: string): Promise<OpenUriResult> {
     if (process.platform !== "win32") {
@@ -293,6 +294,10 @@ export async function openUri(_: IpcMainInvokeEvent, uri: string, method: Launch
     }
     if (!uri || typeof uri !== "string") {
         throw new Error("Invalid argument: uri must be a non-empty string.");
+    }
+    if (isExternalUri(uri)) {
+        await shell.openExternal(uri);
+        return { method: "shell" };
     }
 
     let fallbackReason: string | undefined;
