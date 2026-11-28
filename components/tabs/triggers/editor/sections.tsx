@@ -8,16 +8,17 @@ import "../../../ui/choice.css";
 
 import { Button } from "@components/Button";
 import { copyToClipboard } from "@utils/clipboard";
-import { React, showToast, TextInput, Tooltip, useEffect, useState } from "@webpack/common";
+import { React, Select, showToast, TextInput, Tooltip, useEffect, useState } from "@webpack/common";
 
 import { settings } from "../../../../settings";
 import { isLocalIcon, resolveIcon, saveIconFile } from "../../../../stores/IconStore";
-import { DEFAULT_BIOME, getFolder, hasBiomeCheck, hasBiomeStatus, locksUntilBiomeEnds, Trigger, TriggerType, TYPE_COLORS } from "../../../../stores/TriggerStore";
+import { DEFAULT_BIOME, effectiveLockMode, getFolder, hasBiomeCheck, JoinLockUntil, lockModeBlockedReason, Trigger, TriggerType, TYPE_COLORS } from "../../../../stores/TriggerStore";
 import { TourAnchor, tourAnchor } from "../../../tour/TourAnchor";
 import { IdChipInput } from "../../../ui/IdChipInput";
 import { KeywordsInput } from "../../../ui/KeywordsInput";
 import { Note } from "../../../ui/Note";
 import { descriptionText, labelText } from "../../../ui/styles";
+import { HelpTip } from "../../settings/Setting";
 import { BYPASSES } from "./bypasses";
 import { AudioField, NumberField, RoleChipInput, rowStacked, sectionHeading, SwitchRow, TextAreaField, TextField } from "./fields";
 import { AccentField, FloatingPreview, FormatFields, MatchTimingField, ShowFields } from "./forwardEditor";
@@ -259,10 +260,22 @@ export function EssentialsSection({ draft, patch }: { draft: Draft; patch: Patch
 
 // --- Optional sections ---
 
+const LOCK_UNTIL_OPTIONS: { label: string; value: JoinLockUntil; }[] = [
+    { label: "fixed time passes", value: "time" },
+    { label: "leave game", value: "leave" },
+    { label: "biome ends", value: "biomeEnd" },
+];
+
 function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
     const patchState = (p: Partial<Draft["state"]>) => patch({ state: { ...draft.state, ...p } });
     const { detectorEnabled, detectorAccounts } = settings.use(["detectorEnabled", "detectorAccounts"]);
-    const untilBiomeEnds = locksUntilBiomeEnds(draft, { enabled: detectorEnabled, accounts: detectorAccounts });
+    const detector = { enabled: detectorEnabled, accounts: detectorAccounts };
+    const mode = effectiveLockMode(draft, detector);
+    const storedBlocked = lockModeBlockedReason(draft, draft.state.joinlockUntil, detector);
+    const blockedTips = LOCK_UNTIL_OPTIONS
+        .map(o => { const reason = lockModeBlockedReason(draft, o.value, detector); return reason && `${o.label}: ${reason}`; })
+        .filter(Boolean)
+        .join("\n");
     return (
         <>
             <SwitchRow
@@ -280,14 +293,35 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                     value={draft.state.priority}
                     onChange={v => patchState({ priority: v })}
                 />
-                <NumberField
-                    label="Lock for"
-                    hint="How long other triggers stay blocked after this one joins"
-                    unit="seconds"
-                    disabledReason={untilBiomeEnds ?'Not used while "Lock until biome ends" is on. Change it in the Biome check section.' : undefined}
-                    value={draft.state.joinlockDuration}
-                    onChange={v => patchState({ joinlockDuration: v })}
-                />
+                <div style={rowStacked}>
+                    <span style={{ ...labelText, display: "flex", alignItems: "center", gap: 6 }}>
+                        Join lock until
+                        {blockedTips && <HelpTip text={blockedTips} />}
+                    </span>
+                    <Select
+                        options={LOCK_UNTIL_OPTIONS.map(o => ({ ...o, disabled: Boolean(lockModeBlockedReason(draft, o.value, detector)) }))}
+                        maxVisibleItems={3}
+                        closeOnSelect={true}
+                        select={(v: JoinLockUntil) => patchState({ joinlockUntil: v })}
+                        isSelected={(v: JoinLockUntil) => v === draft.state.joinlockUntil}
+                        serialize={(v: JoinLockUntil) => v}
+                    />
+                </div>
+                {storedBlocked && <Note variant="warning">{storedBlocked} The lock lasts the fixed time instead.</Note>}
+                {mode !== "time" && (
+                    <Note variant="warning">
+                        Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account the biome is never detected, so the lock is released after the detection timeout instead of lasting the whole biome.
+                    </Note>
+                )}
+                {mode === "time" && (
+                    <NumberField
+                        label="Lock for"
+                        hint="How long other triggers stay blocked after this one joins"
+                        unit="seconds"
+                        value={draft.state.joinlockDuration}
+                        onChange={v => patchState({ joinlockDuration: v })}
+                    />
+                )}
             </>}
         </>
     );
@@ -328,25 +362,6 @@ function BiomeSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                     <Note variant="warning">Custom triggers are often named after something that isn't a biome, like a boss. Type the biome it shows up in, or every join will look fake.</Note>
                 )}
                 <SwitchRow label="Skip if already there" hint="If you're already in this biome, don't join again. Still notifies." value={biome.skipRedundantJoin} onChange={v => patchBiome({ skipRedundantJoin: v })} />
-                <SwitchRow
-                    label="Lock until biome ends"
-                    hint="Keep the join lock until the biome is over, instead of a fixed time."
-                    tooltip="The lock lasts until the biome changes, you disconnect, or the Roblox log goes quiet for 5 minutes, and it replaces the lock duration. It needs biome detection with a Roblox account set up in the plugin settings, otherwise the lock lasts the fixed time."
-                    disabledReason={!draft.state.joinlock ? "Turn on Join lock first." : undefined}
-                    value={biome.lockUntilEnd}
-                    onChange={v => patchBiome({ lockUntilEnd: v })}
-                />
-                {biome.lockUntilEnd && draft.state.joinlock && (
-                    !detectorEnabled || !detectorAccounts.trim() ? (
-                        <Note variant="warning">
-                            {!detectorEnabled ? "Biome detection is off" : "No Roblox account is set up for biome detection"}, so "Lock until biome ends" won't be used. The lock lasts the fixed time from the Join lock section instead.
-                        </Note>
-                    ) : (
-                        <Note variant="warning">
-                            Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account the biome is never detected, so the lock is released after the detection timeout instead of lasting the whole biome.
-                        </Note>
-                    )
-                )}
             </>}
         </TourAnchor>
     );
@@ -440,7 +455,7 @@ export const SECTIONS: EditorSection[] = [
     { id: "essentials", label: "Essentials", group: "required", visible: () => true, summary: () => null, Component: EssentialsSection },
     {
         id: "lock", label: "Join lock", group: "optional", visible: () => true,
-        summary: d => d.state.joinlock ? `Priority ${d.state.priority}, locks ${hasBiomeStatus(d) && d.biome?.lockUntilEnd ? "until the biome ends" : `for ${d.state.joinlockDuration}s`}` : null,
+        summary: d => d.state.joinlock ? `Priority ${d.state.priority}, locks ${d.state.joinlockUntil === "leave" ? "until you leave the game" : d.state.joinlockUntil === "biomeEnd" ? "until the biome ends" : `for ${d.state.joinlockDuration}s`}` : null,
         Component: JoinLockSection,
     },
     { id: "sound", label: "Sound", group: "optional", visible: d => d.state.notify, summary: d => d.state.notificationSound ? "Plays a custom sound" : null, Component: SoundSection },

@@ -26,11 +26,32 @@ export const hasBiomeCheck = (type: TriggerType) => type !== "MERCHANT";
 export const hasBiomeStatus = (t: { type: TriggerType; biome?: { detectionEnabled: boolean; }; }) =>
     hasBiomeCheck(t.type) && Boolean(t.biome?.detectionEnabled);
 
-/** Whether the join lock for this trigger lasts until its biome ends. Needs a working detector, since nothing else could release it. */
-export const locksUntilBiomeEnds = (
-    t: { type: TriggerType; biome?: { detectionEnabled: boolean; lockUntilEnd: boolean; }; },
-    detector: { enabled: boolean; accounts: string; },
-) => detector.enabled && Boolean(detector.accounts.trim()) && hasBiomeStatus(t) && Boolean(t.biome?.lockUntilEnd);
+/** What ends a trigger's join lock: a fixed time, leaving the game, or the biome ending */
+export type JoinLockUntil = "time" | "leave" | "biomeEnd";
+
+type LockDetector = { enabled: boolean; accounts: string; };
+
+/** Why a lock mode can't run for this trigger, or undefined when it can. Open-ended modes need a working detector, since nothing else could release them. */
+export function lockModeBlockedReason(
+    t: { type: TriggerType; biome?: { detectionEnabled: boolean; }; },
+    mode: JoinLockUntil,
+    detector: LockDetector,
+): string | undefined {
+    if (mode === "time") return undefined;
+    if (mode === "biomeEnd") {
+        if (!hasBiomeCheck(t.type)) return "This trigger type has no biome to watch.";
+        if (!t.biome?.detectionEnabled) return 'Turn on "Confirm the biome" in the Biome check section first.';
+    }
+    if (!detector.enabled) return "Biome detection is off in the plugin settings.";
+    if (!detector.accounts.trim()) return "No Roblox account is set up for biome detection in the plugin settings.";
+    return undefined;
+}
+
+/** The lock mode that actually applies: the chosen one, or a fixed time when the chosen one is blocked. */
+export const effectiveLockMode = (
+    t: { type: TriggerType; biome?: { detectionEnabled: boolean; }; state: { joinlockUntil: JoinLockUntil; }; },
+    detector: LockDetector,
+): JoinLockUntil => lockModeBlockedReason(t, t.state.joinlockUntil, detector) ? "time" : t.state.joinlockUntil;
 
 /** The biomes a trigger accepts: the comma-separated keyword, or the trigger name when the keyword is empty. */
 export function expectedBiomes(t: { name: string; biome?: { detectionKeyword: string; }; }): string[] {
@@ -46,6 +67,7 @@ export interface TriggerState {
     notify: boolean;
     joinlock: boolean;
     joinlockDuration: number; // seconds
+    joinlockUntil: JoinLockUntil;
     /**
      * 1 is the highest. While a join lock is active, only triggers with a lower number than
      * the one that set it can still join. A lock from priority 3 lets 1 and 2 through.
@@ -116,8 +138,6 @@ export interface TriggerBiome {
     detectionEnabled: boolean;
     detectionKeyword: string;
     skipRedundantJoin: boolean;
-    /** Keeps the join lock until the biome ends, instead of for joinlockDuration */
-    lockUntilEnd: boolean;
 }
 
 /** Message formats a forward can use: a classic embed, or a Components V2 card */
@@ -219,6 +239,7 @@ export const DEFAULT_TRIGGER_STATE: TriggerState = {
     notify: true,
     joinlock: false,
     joinlockDuration: 0,
+    joinlockUntil: "time",
     priority: 10,
 };
 
@@ -250,7 +271,6 @@ export const DEFAULT_BIOME: TriggerBiome = {
     detectionEnabled: true,
     detectionKeyword: "",
     skipRedundantJoin: true,
-    lockUntilEnd: false,
 };
 
 export const DEFAULT_FORWARD_SHOW: ForwardShow = {
@@ -318,7 +338,6 @@ function migrateTrigger(raw: any, adoptIcons = true): Trigger {
             detectionEnabled: raw.biome?.detectionEnabled ?? DEFAULT_BIOME.detectionEnabled,
             detectionKeyword: raw.biome?.detectionKeyword ?? DEFAULT_BIOME.detectionKeyword,
             skipRedundantJoin: raw.biome?.skipRedundantJoin ?? DEFAULT_BIOME.skipRedundantJoin,
-            lockUntilEnd: raw.biome?.lockUntilEnd ?? DEFAULT_BIOME.lockUntilEnd,
         },
         conditions: {
             keywords: {
@@ -349,6 +368,7 @@ function migrateTrigger(raw: any, adoptIcons = true): Trigger {
             notify: raw.state?.notify ?? DEFAULT_TRIGGER_STATE.notify,
             joinlock: raw.state?.joinlock ?? DEFAULT_TRIGGER_STATE.joinlock,
             joinlockDuration: raw.state?.joinlockDuration ?? DEFAULT_TRIGGER_STATE.joinlockDuration,
+            joinlockUntil: raw.state?.joinlockUntil ?? (raw.biome?.lockUntilEnd ? "biomeEnd" : "time"),
             priority: raw.state?.priority ?? DEFAULT_TRIGGER_STATE.priority,
             notificationSound: raw.state?.notificationSound ?? "",
             notificationSoundVolume: raw.state?.notificationSoundVolume ?? 100,

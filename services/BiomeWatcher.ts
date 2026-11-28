@@ -11,7 +11,7 @@ import { settings } from "../settings";
 import { resolveIcon } from "../stores/IconStore";
 import { JoinLockStore } from "../stores/JoinLockStore";
 import { SnipeStore } from "../stores/SnipeStore";
-import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
+import { effectiveLockMode, expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
 import { formatElapsedTime, Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
@@ -60,7 +60,9 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
         const formattedDuration = formatElapsedTime(duration);
         snipe.setBiomeDuration(duration);
         snipe.logInfo(`Biome ended (${reason}) - duration: ${formattedDuration}${to ? ` (now "${to?.toUpperCase()}")` : ""}.`);
-        JoinLockStore.release();
+        if (effectiveLockMode(snipe.trigger, { enabled: settings.store.detectorEnabled, accounts: settings.store.detectorAccounts }) === "biomeEnd") {
+            releaseOpenEndedLock(snipe, reason);
+        }
         unsubscribeAll();
         scheduleCancelableAction({
             action: settings.store.onBiomeEnd,

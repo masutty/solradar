@@ -10,7 +10,7 @@ import { Logger } from "../logger";
 import { Snipe } from "../models/Snipe";
 import { settings } from "../settings";
 import { JoinLockStore } from "../stores/JoinLockStore";
-import { expectedBiomes, locksUntilBiomeEnds } from "../stores/TriggerStore";
+import { effectiveLockMode, expectedBiomes } from "../stores/TriggerStore";
 import { SnipableLink, SnipeMetrics, Trigger } from "../types";
 import { getEffectiveKillTargets, Native, parseCsv } from "../utils";
 import { executeAction } from "./ActionExecutor";
@@ -45,19 +45,20 @@ function activateJoinLock(snipe: Snipe): boolean {
     const { trigger } = snipe;
     if (!trigger.state.joinlock) return false;
 
-    const untilBiomeEnds = locksUntilBiomeEnds(trigger, { enabled: settings.store.detectorEnabled, accounts: settings.store.detectorAccounts });
-    if (!untilBiomeEnds && trigger.state.joinlockDuration <= 0) return false;
+    const mode = effectiveLockMode(trigger, { enabled: settings.store.detectorEnabled, accounts: settings.store.detectorAccounts });
+    if (mode === "time" && trigger.state.joinlockDuration <= 0) return false;
 
     // The time on an external site's page must not eat into the lock
     const duration = trigger.state.joinlockDuration + (snipe.link.type === "external" ? snipe.link.extraSec : 0);
     const activated = JoinLockStore.activate(
         trigger.state.priority,
-        untilBiomeEnds ? Infinity : duration,
+        mode === "time" ? duration : Infinity,
         trigger.name,
     );
 
     if (activated) {
-        snipe.logInfo(`Join lock activated: priority ${trigger.state.priority}, ${untilBiomeEnds ? "until the biome ends" : `duration ${duration}s`}.`);
+        const lasts = mode === "leave" ? "until you leave the game" : mode === "biomeEnd" ? "until the biome ends" : `duration ${duration}s`;
+        snipe.logInfo(`Join lock activated: priority ${trigger.state.priority}, ${lasts}.`);
     } else {
         snipe.logInfo("Join lock not updated: existing lock has higher priority.");
     }
