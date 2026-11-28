@@ -271,7 +271,6 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
     const { detectorEnabled, detectorAccounts } = settings.use(["detectorEnabled", "detectorAccounts"]);
     const detector = { enabled: detectorEnabled, accounts: detectorAccounts };
     const mode = effectiveLockMode(draft, detector);
-    const storedBlocked = lockModeBlockedReason(draft, draft.state.joinlockUntil, detector);
     const blockedTips = LOCK_UNTIL_OPTIONS
         .map(o => { const reason = lockModeBlockedReason(draft, o.value, detector); return reason && `${o.label}: ${reason}`; })
         .filter(Boolean)
@@ -312,11 +311,11 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                                 maxVisibleItems={3}
                                 closeOnSelect={true}
                                 select={(v: JoinLockUntil) => patchState({ joinlockUntil: v })}
-                                isSelected={(v: JoinLockUntil) => v === draft.state.joinlockUntil}
+                                isSelected={(v: JoinLockUntil) => v === mode}
                                 serialize={(v: JoinLockUntil) => v}
                                 renderOptionLabel={(o: { label: string; value: JoinLockUntil; }) => {
                                     const tag = blockedTag(o.value);
-                                    return tag ? <>{o.label} <span style={{ opacity: 0.6 }}>({tag})</span></> : o.label;
+                                    return tag ? <span style={{ whiteSpace: "nowrap" }}>{o.label} <span style={{ opacity: 0.6 }}>({tag})</span></span> : o.label;
                                 }}
                             />
                         </div>
@@ -328,7 +327,6 @@ function JoinLockSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
                         </>}
                     </div>
                 </div>
-                {storedBlocked && <Note variant="warning">{storedBlocked} {draft.state.joinlockDuration > 0 ? "It uses the timer instead." : "There is no lock."}</Note>}
                 {mode !== "time" && (
                     <Note variant="warning">
                         Make sure the Roblox account in the plugin settings is the one that actually joins. With the wrong account nothing is detected, so the lock is released after the detection timeout.
@@ -360,7 +358,11 @@ function BiomeSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
         <TourAnchor id="editor.biome">
             {!detectorEnabled && <Note variant="warning">Biome detection is off in the plugin settings, so this check won't run until you turn it on there.</Note>}
             {detectorEnabled && !detectorAccounts && <Note variant="warning">No Roblox accounts are set up for biome detection. Add one in the plugin settings.</Note>}
-            <SwitchRow label="Confirm the biome" hint="After joining, read the Roblox logs to check the biome is real." value={biome.detectionEnabled} onChange={v => patchBiome({ detectionEnabled: v })} />
+            <SwitchRow label="Confirm the biome" hint="After joining, read the Roblox logs to check the biome is real." value={biome.detectionEnabled} onChange={v => patch({
+                biome: { ...biome, detectionEnabled: v },
+                // "the biome ends" needs this check, so turning it off falls back to the timer
+                ...(!v && draft.state.joinlockUntil === "biomeEnd" && { state: { ...draft.state, joinlockUntil: "time" } }),
+            })} />
             {biome.detectionEnabled && <>
                 <TextField
                     label="Biome name in the logs"
