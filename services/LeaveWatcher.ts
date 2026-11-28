@@ -25,7 +25,7 @@ export function stopLeaveWatch(reason: string): void {
     releaseLeaveLock(snipe, reason);
 }
 
-const baseName = (p: string) => p.split(/[\/]/).pop();
+const baseName = (p: string) => p.split(/[\\/]/).pop();
 
 function releaseLeaveLock(snipe: Snipe, why: string): void {
     if (!JoinLockStore.isOpenEndedFor(snipe.trigger.name, "leave")) return;
