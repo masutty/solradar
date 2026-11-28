@@ -51,7 +51,7 @@ export function scheduleTimelineCapture(id: number): void {
 // One ordered list of steps from the message to the game server, used by the snipe menu,
 // the log waterfall, the Developer stats and the CSV, so they always agree.
 
-export type StepCat = "plugin" | "hw" | "net" | "queue";
+export type StepCat = "plugin" | "hw" | "net" | "queue" | "browser";
 export type JoinStepKey = "read" | "close" | "open" | "startup" | "helper" | "loading" | "resolve" | "prepare" | "server" | "queue" | "connect";
 
 /**
@@ -65,6 +65,7 @@ export const STEP_CATS: Record<StepCat, { name: string; color: string; tip: stri
     hw: { name: "Hardware", color: "var(--vc-sora-hw)", tip: "Roblox starting and loading on your PC." },
     net: { name: "Network", color: "var(--vc-sora-net)", tip: "Roblox talking to its servers." },
     queue: { name: "Queue", color: "var(--text-muted)", tip: "You waiting in line because the server was full." },
+    browser: { name: "Browser", color: "var(--text-muted)", tip: "Your browser opening the link." },
 };
 
 export const JOIN_STEPS: Record<JoinStepKey, { name: string; cat: StepCat; tip: string; }> = {
@@ -80,6 +81,12 @@ export const JOIN_STEPS: Record<JoinStepKey, { name: string; cat: StepCat; tip: 
     queue: { name: "Queue", cat: "queue", tip: "The server was full, so you waited in line to get in." },
     connect: { name: "Connect", cat: "net", tip: "Connecting to the server after it let you in." },
 };
+
+/** A step as this join shows it: an external join opens the browser, not Roblox. */
+export const stepInfo = (key: JoinStepKey, situation: JoinSituation): typeof JOIN_STEPS[JoinStepKey] =>
+    situation === "external" && key === "open"
+        ? { name: "Open browser", cat: "browser", tip: STEP_CATS.browser.tip }
+        : JOIN_STEPS[key];
 
 /**
  * When the server answered the request to let you in, not counting a queue.
@@ -146,8 +153,8 @@ export function joinBreakdown(entry: SnipeEntry, now = Date.now()): JoinBreakdow
     const openEnd = t;
 
     const result = (situation: JoinSituation, spot: number | null = null, connected: number | null = null): JoinBreakdown => {
-        const totals: Record<StepCat, number> = { plugin: 0, hw: 0, net: 0, queue: 0 };
-        for (const s of steps) if (s.end !== null && s.key !== "connect") totals[JOIN_STEPS[s.key].cat] += s.end - s.start;
+        const totals: Record<StepCat, number> = { plugin: 0, hw: 0, net: 0, queue: 0, browser: 0 };
+        for (const s of steps) if (s.end !== null && s.key !== "connect") totals[stepInfo(s.key, situation).cat] += s.end - s.start;
         return { situation, steps, spot, connected, totals, linkWait: waited };
     };
 

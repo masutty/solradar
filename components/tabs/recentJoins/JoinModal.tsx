@@ -62,14 +62,15 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function joinContextRows(entry: SnipeEntry): [string, string][] {
     const m = entry.metrics;
     if (!m?.launchedAt) return [];
-    const launch = isExternalUri(entry.joinUri) ? "Browser launch"
+    const external = isExternalUri(entry.joinUri);
+    const launch = external ? "Browser launch"
         : m.launchMethod ? `${capitalize(m.launchMethod)} launch${m.launchFallback ? " (direct failed)" : ""}` : "Unknown launch";
     const mode = m.joinMode ? capitalize(m.joinMode) : "Unknown mode";
     const roblox = entry.robloxTimeline ? (entry.robloxTimeline.mode === "warm" ? "Already open" : "Started from closed") : "Unknown";
     const discord = m.discordFocused == null ? "Unknown" : m.discordFocused ? "Focused" : "In the background";
     // Keep the version folder: after a Roblox update it shows whether the new exe was used
     const exe = m.launchExe?.split(/[\\/]/).slice(-2).join("\\");
-    return [["Join", `${mode} · ${launch}`], ...(exe ? [["Ran", exe] as [string, string]] : []), ["Roblox", roblox], ["Discord", discord]];
+    return [["Join", `${mode} · ${launch}`], ...(exe ? [["Ran", exe] as [string, string]] : []), ...(external ? [] : [["Roblox", roblox] as [string, string]]), ["Discord", discord]];
 }
 
 // --- Sections ---

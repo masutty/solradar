@@ -10,7 +10,7 @@
 import { Button } from "@components/Button";
 import { React, Tooltip } from "@webpack/common";
 
-import { captureRobloxTimeline, isTimelineComplete, JOIN_STEPS, JoinBreakdown, joinBreakdown, reachedAt, STEP_CATS, StepCat } from "../../../services/JoinTimeline";
+import { captureRobloxTimeline, isTimelineComplete, JoinBreakdown, joinBreakdown, reachedAt, STEP_CATS, StepCat, stepInfo } from "../../../services/JoinTimeline";
 import { SnipeEntry } from "../../../stores/SnipeStore";
 import { formatElapsedTime } from "../../../utils";
 import { Bar, Redactable, Redaction } from "../../ui/Redactable";
@@ -70,10 +70,12 @@ function Summary({ entry, b, reading, onRead, hover, setHover }: {
     hover: StepCat | null; setHover: (c: StepCat | null) => void;
 }) {
     // Always the same measure: the time until you reached the server. What came after shows below.
-    const reached = reachedAt(b);
-    const hasRoblox = b.totals.hw > 0 || b.totals.net > 0;
+    // A browser join never reaches a server, so it shows the reaction time and only the plugin's part
+    const external = b.situation === "external";
+    const reached = external ? b.steps[b.steps.length - 1].end : reachedAt(b);
+    const hasRoblox = !external && (b.totals.hw > 0 || b.totals.net > 0);
     const open = b.steps.find(s => s.end === null);
-    const cats = catsOf(b);
+    const cats: StepCat[] = external ? ["plugin"] : catsOf(b);
     const parts = cats.filter(k => b.totals[k] > 0);
     const barTotal = parts.reduce((a, k) => a + b.totals[k], 0);
     const note = noteFor(entry, b, reading);
@@ -83,7 +85,7 @@ function Summary({ entry, b, reading, onRead, hover, setHover }: {
         <div className="vc-sora-tm-card">
             <div className="vc-sora-tm-headline">
                 {reached !== null
-                    ? <><span className="vc-sora-tm-big">{formatSecs(reached)}</span><span>until server slot request</span></>
+                    ? <><span className="vc-sora-tm-big">{formatSecs(reached)}</span><span>{external ? "Reaction time" : "until server slot request"}</span></>
                     : <span className="vc-sora-tm-big" style={{ color: COLORS.muted }}>No Roblox data</span>}
             </div>
 
@@ -174,7 +176,7 @@ function Steps({ b }: { b: JoinBreakdown; }) {
                 <span />
             </div>
             {b.steps.map(s => {
-                const info = JOIN_STEPS[s.key];
+                const info = stepInfo(s.key, b.situation);
                 const dur = s.end === null ? null : s.end - s.start;
                 return (
                     <Tooltip key={s.key} text={info.tip}>
@@ -219,7 +221,7 @@ function Grid({ b }: { b: JoinBreakdown; }) {
         <div className="vc-sora-tm-card">
             <div className="vc-sora-tm-grid-boxes">
                 {b.steps.map(s => {
-                    const info = JOIN_STEPS[s.key];
+                    const info = stepInfo(s.key, b.situation);
                     return (
                         <Tooltip key={s.key} text={info.tip}>
                             {props => (
@@ -232,18 +234,20 @@ function Grid({ b }: { b: JoinBreakdown; }) {
                     );
                 })}
             </div>
-            <div className="vc-sora-tm-grid-boxes totals">
-                {totals.filter(([, v]) => v !== null).map(([label, v, tip]) => (
-                    <Tooltip key={label} text={tip}>
-                        {props => (
-                            <div {...props} className="vc-sora-tm-cell">
-                                <b>{formatSecs(v!)}</b>
-                                <span>{label}</span>
-                            </div>
-                        )}
-                    </Tooltip>
-                ))}
-            </div>
+            {b.situation !== "external" && (
+                <div className="vc-sora-tm-grid-boxes totals">
+                    {totals.filter(([, v]) => v !== null).map(([label, v, tip]) => (
+                        <Tooltip key={label} text={tip}>
+                            {props => (
+                                <div {...props} className="vc-sora-tm-cell">
+                                    <b>{formatSecs(v!)}</b>
+                                    <span>{label}</span>
+                                </div>
+                            )}
+                        </Tooltip>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }

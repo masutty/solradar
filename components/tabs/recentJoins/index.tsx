@@ -10,6 +10,7 @@ import { DeleteIcon, StarFilled } from "@components/Icons";
 import { Paragraph } from "@components/Paragraph";
 import { Alerts, ContextMenuApi, Menu, React, ScrollerThin, Tooltip, useState } from "@webpack/common";
 
+import { isExternalUri } from "../../../services/externalLinks";
 import { BOLT_PRESETS, boltSum, JOIN_STEPS, sameSteps } from "../../../services/JoinTimeline";
 import { settings } from "../../../settings";
 import { SnipeEntry, SnipeStore, useSnipeHistory } from "../../../stores/SnipeStore";
@@ -222,9 +223,11 @@ function SnipeCard({ entry, index, shiftHeld }: { entry: SnipeEntry; index: numb
     const showBolt = !!entry.metrics && historyBoltSteps.length > 0;
     const boltMs = showBolt ? boltSum(entry, historyBoltSteps) : null;
     const boltPreset = BOLT_PRESETS.find(p => sameSteps(p.steps, historyBoltSteps));
-    const boltTip = boltPreset
-        ? `${boltPreset.label}: ${boltPreset.tip}`
-        : `Sum of ${historyBoltSteps.filter(k => k in JOIN_STEPS).map(k => JOIN_STEPS[k as keyof typeof JOIN_STEPS].name).join(", ")}. Change it in Settings, under Interface.`;
+    const boltTip = isExternalUri(entry.joinUri)
+        ? "Reaction time: from the message until the link opened"
+        : boltPreset
+            ? `${boltPreset.label}: ${boltPreset.tip}`
+            : `Sum of ${historyBoltSteps.filter(k => k in JOIN_STEPS).map(k => JOIN_STEPS[k as keyof typeof JOIN_STEPS].name).join(", ")}. Change it in Settings, under Interface.`;
     const status = getSnipeStatus(entry);
     const isReal = entry.tags.includes("biome-verified-real");
 
