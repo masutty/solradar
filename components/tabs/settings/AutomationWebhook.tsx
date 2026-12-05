@@ -19,7 +19,7 @@ const EVENTS: { key: AutomationEvent; label: string; }[] = [
     { key: "checkFailed", label: "A check fails" },
     { key: "userBack", label: "You come back" },
     { key: "itemUsed", label: "Each time an item is used" },
-    { key: "purchaseBlocked", label: "A purchase window opens (always sent)" },
+    { key: "purchaseBlocked", label: "A purchase window opens" },
 ];
 
 // Sent whatever the toggles say, because it guards real money
@@ -41,7 +41,9 @@ export function AutomationWebhookEvents() {
                         onChange={(_, v) => { settings.store.automationWebhookEvents = { ...events, [key]: v }; }}
                         size={20}
                     >
-                        <span style={{ color: COLORS.text, fontSize: 14 }}>{label}</span>
+                        {ALWAYS_ON.includes(key)
+                            ? <Tooltip text="Always sent, because it guards real money">{props => <span {...props} style={{ color: COLORS.text, fontSize: 14 }}>{label}</span>}</Tooltip>
+                            : <span style={{ color: COLORS.text, fontSize: 14 }}>{label}</span>}
                     </Checkbox>
                 ))}
             </div>
