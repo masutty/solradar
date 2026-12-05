@@ -109,17 +109,17 @@ function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
     });
 }
 
-// The test caps every start amount and limit at 2, and a once test ends after the first use of each line
+// The test caps every amount at 2 and ends after its first use: a start item first, else the first line that is not already on
 function confirmTest(plan: Plan, nameOf: (id: string) => string, onConfirm: () => void): void {
     const may = [
-        ...plan.startWith.map(s => `${nameOf(s.itemId)}: at most ${Math.min(s.perUse, 2)}, once`),
-        ...plan.lines.flatMap(l => l.items.slice(0, 1).map(i => `${nameOf(i.itemId)}: at most ${i.perUse}, once`)),
+        ...plan.startWith.slice(0, 1).map(s => `${nameOf(s.itemId)}: at most ${Math.min(s.perUse, 2)}`),
+        ...plan.lines.flatMap(l => l.items.slice(0, 1).map(i => `${nameOf(i.itemId)}: at most ${Math.min(i.perUse, 2)}`)),
     ];
     Alerts.show({
         title: "Run a test",
         body: (
             <>
-                <Paragraph>It clicks in Roblox and may use these test items:</Paragraph>
+                <Paragraph>It clicks in Roblox and uses one of these test items, then stops:</Paragraph>
                 <ul style={{ margin: "8px 0", paddingLeft: 20 }}>{may.map(text => <li key={text}><Paragraph>{text}</Paragraph></li>)}</ul>
                 <Paragraph>Do not touch the mouse or keyboard while it runs, or it stops.</Paragraph>
             </>
