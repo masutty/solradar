@@ -31,6 +31,18 @@ export function describeMatches(reads: string[], expected: string): boolean {
     return reads.some(read => normalizeDescribe(read) === want);
 }
 
+/** The number most OCR variants agree on, such as 105025 from "x105025", or null when none reads one. */
+export function readCount(reads: string[]): number | null {
+    const tally = new Map<number, number>();
+    for (const read of reads) {
+        const digits = read.replace(/[,.\s]/g, "").match(/\d+/);
+        if (digits) tally.set(Number(digits[0]), (tally.get(Number(digits[0])) ?? 0) + 1);
+    }
+    let best: number | null = null, votes = 0;
+    for (const [n, v] of tally) if (v > votes) { best = n; votes = v; }
+    return best;
+}
+
 export function amountMatches(reads: string[], n: number): boolean {
     if (n < 10) return false;
     return reads.some(read => read.replace(/\s+/g, "") === String(n));

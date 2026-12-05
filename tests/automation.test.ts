@@ -2,7 +2,7 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { amountMatches, atSlot, colorNear, describeMatches, digitWins, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, settleGone, singleDigitAmounts, sizeMismatch } from "../services/automation/match.ts";
+import { amountMatches, atSlot, colorNear, describeMatches, digitWins, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, readCount, settleGone, singleDigitAmounts, sizeMismatch } from "../services/automation/match.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -85,4 +85,10 @@ test("a longer description is not a substring match", () => assert.ok(!describeM
 test("an empty expected description never matches", () => {
     assert.ok(!describeMatches([""], ""));
     assert.ok(!describeMatches(["Gives you 1 minute of [Lucky]"], ""));
+});
+
+test("readCount takes the number most reads agree on", () => {
+    assert.equal(readCount(["x105025A", "x105025", "x105025A"]), 105025);
+    assert.equal(readCount(["x1,234", "x1234", "x12"]), 1234);
+    assert.equal(readCount(["", "abc"]), null);
 });
