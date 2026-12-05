@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 3;
+export const TEMPLATE_REV = 4;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -22,6 +22,7 @@ const SLOT_PITCH = 5.31;
 // Only the white count text of the slot is compared, not the see-through tile
 const SLOT_COUNT: Area = { x: 43.9, y: 45.6, w: 2.6, h: 2.2, slot: true };
 export const AMOUNT_CLICK: Spot = { x: 29.48, y: 53.72 };
+export const SELECTED_INFO: Area = { x: 25.5, y: 57.4, w: 14.1, h: 1.9 };
 export const AMOUNT_AREA: Area = { x: 27.08, y: 51.93, w: 4.95, h: 3.77 };
 const USE: Spot = { x: 35.52, y: 53.81 };
 const ROLL_AREA: Area = { x: 47.66, y: 89.49, w: 4.69, h: 3.77 };
@@ -43,7 +44,7 @@ export function solsRngPopTemplate(): Routine {
         name: "Pop potion (Sol's RNG)",
         pickedAt: { w: 1920, h: 1009 },
         rev: TEMPLATE_REV,
-        // Left unset on purpose: the user picks where the details panel shows the selected item name
+        selectedInfo: SELECTED_INFO,
         before: [
             { kind: "clickIfSeen", area: DAILY_REWARDS_WINDOW, image: { templateId: "daily-rewards-x" }, minScore: 0.8, noSpend: true },
             { kind: "click", spot: INVENTORY_BUTTON, afterMs: 600, noSpend: true, when: { area: INVENTORY_TITLE, text: { literal: "Inventory" }, present: false } },

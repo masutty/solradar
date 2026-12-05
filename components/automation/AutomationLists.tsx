@@ -160,7 +160,7 @@ export function ItemsList() {
                             {item.testItem && <span style={tag}>Test item</span>}
                         </span>
                     }
-                    description={`Searches "${item.search}", reads "${item.readName}"`}
+                    description={<>{`Searches "${item.search}", reads "${item.readName}"`}{!item.describe && <span style={{ color: COLORS.warning }}> · Needs a description</span>}</>}
                 >
                     <Button size="small" variant="secondary" onClick={() => openItemEditor(item)}>Edit</Button>
                     <Button size="small" variant="dangerSecondary" onClick={() => confirmDeleteItem(item)}>Delete</Button>
@@ -181,7 +181,7 @@ export function RoutinesList() {
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {routines.map(r => {
                 const steps = allSteps(r);
-                const missing = steps.filter(needsPicture).length + (r.selectedName ? 0 : 1);
+                const missing = steps.filter(needsPicture).length + (r.selectedInfo ? 0 : 1);
                 return (
                     <Row
                         key={r.id}

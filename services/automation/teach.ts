@@ -11,7 +11,7 @@ import { armDisengage } from "./disengage";
 import { call, isStop } from "./helper";
 import { isTestItemName, NAME_VARIANTS, nameMatches, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
-import { AMOUNT_AREA, AMOUNT_CLICK, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
+import { AMOUNT_AREA, AMOUNT_CLICK, SELECTED_INFO, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
 
 const DIGITS: Digit[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const SETTLE_MS = 300;
@@ -27,12 +27,33 @@ function templateParts() {
     return {
         amountArea: check?.kind === "checkText" ? check.area : AMOUNT_AREA,
         amountClick: before?.kind === "click" ? before.spot : AMOUNT_CLICK,
+        selectedInfo: stored?.selectedInfo ?? SELECTED_INFO,
         slotName: find?.kind === "findSlot" ? find.nameArea : SLOT_NAME,
         pickedAt: stored?.pickedAt ?? solsRngPopTemplate().pickedAt,
     };
 }
 
 const quiet = { logInfo() { }, logWarn() { } };
+
+/** Reads the first line of the details panel once, for the item editor. Never clicks, focuses or arms. Returns the text, or an error message. */
+export async function readSelectedInfo(): Promise<{ text: string; } | { error: string; }> {
+    try {
+        if (routineRun.get().status === "running") return { error: "A routine is running, stop it first." };
+        const { selectedInfo, pickedAt } = templateParts();
+        const pid = await findRobloxWindow("", quiet);
+        if (pid === null) return { error: "Roblox is not running." };
+
+        const size = await call<{ w: number; h: number; }>({ op: "info", pid });
+        if (sizeMismatch(size, pickedAt)) return { error: `Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.` };
+
+        await call({ op: "snapshot", pid });
+        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [selectedInfo], variants: NAME_VARIANTS });
+        const text = texts[0]?.map(t => t.trim()).find(Boolean);
+        return text ? { text } : { error: "Nothing was read. Open the inventory with the item selected." };
+    } catch (err) {
+        return { error: isStop(err) ? err.stop : String(err) };
+    }
+}
 
 /**
  * Types 1 to 9 into the amount box and stores each crop of the whole amount area, the same area the runner compares.

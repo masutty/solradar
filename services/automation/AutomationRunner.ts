@@ -13,7 +13,7 @@ import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
-import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { amountMatches, atSlot, colorNear, describeMatches, digitWins, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
@@ -51,8 +51,8 @@ interface Ctx {
     amount: number;
     slot: { index: number; pitchX: number; nameArea: Area; } | null;
     amountArea: Area | null;
-    // Where the details panel shows the selected item's name
-    selectedName: Area | null;
+    // Where the details panel shows the first line of the selected item's description
+    selectedInfo: Area | null;
     // Set once a step that may spend the item passed the Use gate in this item pass
     spent: boolean;
     // Set once any step passed the Use gate in this run, after which an input with no item checked is refused
@@ -317,18 +317,19 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
     }
 }
 
-// The last gate before an item is spent: one fresh frame, with the slot tile, the selected item's name and the amount box read from it
+// The last gate before an item is spent: one fresh frame, with the slot tile, the selected item's description and the amount box read from it
 async function checkBeforeUse(ctx: Ctx): Promise<void> {
-    const { item, slot, amountArea, selectedName } = ctx;
+    const { item, slot, amountArea, selectedInfo } = ctx;
     if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
-    if (!selectedName) refuse(ctx, "Refused to use: where the selected item name shows is not set");
+    if (!selectedInfo) refuse(ctx, "Refused to use: where the selected item description shows is not set");
+    if (item && !item.describe) refuse(ctx, `Refused to use: the description of ${item.name} is not set`);
     if (!amountArea) refuse(ctx, "Refused to use: the amount was never checked");
 
     await snap(ctx);
-    const [tile, panel, amount] = await readAreas(ctx, [slot.nameArea, selectedName, amountArea]);
+    const [tile, panel, amount] = await readAreas(ctx, [slot.nameArea, selectedInfo, amountArea]);
     if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
-    // Use acts on the selected item, which can differ from the tile that was clicked
-    if (!nameMatches(panel, item.readName)) throw stopFail(`Refused to use: the selected item is not ${item.readName}`);
+    // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
+    if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
     if (!await amountHolds(ctx, amountArea, amount)) throw stopFail(`Refused to use: the amount box does not show ${ctx.amount}`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
@@ -551,6 +552,9 @@ function isGated(step: Step): boolean {
 function problem(routine: Routine, entries: Entry[], test: boolean): string | null {
     if (!entries.length) return "the trigger has no items";
     for (const { item } of entries) {
+        if (!item.describe) return `Set the description of ${item.name} first`;
+    }
+    for (const { item } of entries) {
         if (test) break;
         if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of a round cannot be seen`;
         if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
@@ -566,7 +570,7 @@ function problem(routine: Routine, entries: Entry[], test: boolean): string | nu
 /** The part of the validity check that needs no trigger, so the editor can show the same message. */
 export function routineProblem(routine: Routine): string | null {
     if (!routine.loop) return "the routine has no loop";
-    if (!routine.selectedName) return "Pick where the selected item name shows first";
+    if (!routine.selectedInfo) return "Pick where the selected item's description shows first";
     const steps = routine.loop.perItem;
     const found = steps.findIndex(step => step.kind === "findSlot");
     if (found < 0 || !steps.slice(found + 1).some(isGated)) return "This routine has no Use step after the item check";
@@ -671,7 +675,7 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
     const { routine, entries, uri, say, test } = opts;
     const ctx: Ctx = {
         token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
-        selectedName: routine.selectedName ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
+        selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
         usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
     };
     routineRun.update({ totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])) });

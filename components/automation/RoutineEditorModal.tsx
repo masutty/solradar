@@ -211,10 +211,10 @@ function RoutineEditor({ modalProps, routine }: { modalProps: ModalProps; routin
                 <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "12px 0" }}>
                     <TextInput value={draft.name} placeholder="Routine name" onChange={name => setDraft(d => ({ ...d, name }))} />
                     <PickAreaField
-                        label="Selected item name"
-                        hint="Where the details panel shows the name of the selected item. Nothing is used unless it reads the item's name, so the routine will not run until you pick it."
-                        area={draft.selectedName}
-                        onChange={selectedName => setDraft(d => ({ ...d, selectedName }))}
+                        label="Selected item description"
+                        hint="Where the details panel shows the first line of the selected item's description. Nothing is used unless it reads the item's description."
+                        area={draft.selectedInfo}
+                        onChange={selectedInfo => setDraft(d => ({ ...d, selectedInfo }))}
                     />
 
                     <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>

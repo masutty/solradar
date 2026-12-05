@@ -2,7 +2,7 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, settleGone, singleDigitAmounts, sizeMismatch } from "../services/automation/match.ts";
+import { amountMatches, atSlot, colorNear, describeMatches, digitWins, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, settleGone, singleDigitAmounts, sizeMismatch } from "../services/automation/match.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -67,4 +67,22 @@ test("single digit amounts a plan types", () => {
     assert.deepEqual(singleDigitAmounts(25, 4), [1, 4]);
     assert.deepEqual(singleDigitAmounts(100, 50), []);
     assert.deepEqual(singleDigitAmounts(3, 1), [1]);
+});
+
+const LUCKY_1 = "Gives you 1 minute of [Lucky]";
+const LUCKY_5 = "Gives you 5 minutes of [Lucky]";
+const LUCKY_10 = "Gives you 10 minutes of [Lucky]";
+test("a ] read as ) still matches the description", () => assert.ok(describeMatches(["Gives you 1 minute of [Lucky)"], LUCKY_1)));
+test("the 5 and 10 minute lines never match the 1 minute line", () => {
+    assert.ok(!describeMatches([LUCKY_5], LUCKY_1));
+    assert.ok(!describeMatches([LUCKY_10], LUCKY_1));
+});
+test("the three Lucky descriptions never cross-match", () => {
+    const all = [LUCKY_1, LUCKY_5, LUCKY_10];
+    for (const a of all) for (const b of all) assert.equal(describeMatches([a], b), a === b);
+});
+test("a longer description is not a substring match", () => assert.ok(!describeMatches(["Gives you 1 minute of [Lucky] [Lucky]: +25% Luck"], LUCKY_1)));
+test("an empty expected description never matches", () => {
+    assert.ok(!describeMatches([""], ""));
+    assert.ok(!describeMatches(["Gives you 1 minute of [Lucky]"], ""));
 });

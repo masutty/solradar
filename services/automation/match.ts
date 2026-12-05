@@ -20,6 +20,17 @@ export function nameMatches(reads: string[], expected: string): boolean {
     return reads.some(read => normalizeName(read) === want);
 }
 
+function normalizeDescribe(s: string): string {
+    return s.toLowerCase().replace(/[l1|]/g, "i").replace(/[^a-z0-9]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** True when some read equals the expected description after folding OCR look-alikes. No substring match, so "5 minutes" never passes for "1 minute". */
+export function describeMatches(reads: string[], expected: string): boolean {
+    const want = normalizeDescribe(expected);
+    if (!want) return false;
+    return reads.some(read => normalizeDescribe(read) === want);
+}
+
 export function amountMatches(reads: string[], n: number): boolean {
     if (n < 10) return false;
     return reads.some(read => read.replace(/\s+/g, "") === String(n));

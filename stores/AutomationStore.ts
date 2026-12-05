@@ -63,8 +63,8 @@ export interface Routine {
     rev?: number;
     /** Set when the user saved the routine, so a newer template does not replace it. */
     edited?: true;
-    /** Where the details panel shows the name of the selected item. Unset until the user picks it, and nothing runs without it. */
-    selectedName?: Area;
+    /** Where the details panel shows the first line of the selected item's description. Nothing is used unless it reads the item's description. */
+    selectedInfo?: Area;
     /** Once per run. */
     before: Step[];
     loop?: {
@@ -88,7 +88,7 @@ export interface Item {
     lasts: "roll" | "timer";
     /** Timer items: how long one lasts. */
     durationSec?: number;
-    /** Optional second check on the description panel. */
+    /** The first line of the item's description in the details panel, such as "Gives you 1 minute of [Lucky]". Every Use first checks the panel shows it. */
     describe?: string;
     testItem: boolean;
 }

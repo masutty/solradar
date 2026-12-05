@@ -12,6 +12,8 @@ import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
 import { isTestItemName, TEST_ITEMS_NOTE } from "../../services/automation/match";
+import { readSelectedInfo } from "../../services/automation/teach";
+import { settings } from "../../settings";
 import { AutomationStore, Item } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
@@ -47,6 +49,14 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         const res = await openPicker({ mode: "area", title: "Pick the item name" });
         const read = res && "reads" in res ? res.reads?.map(r => r.trim()).find(Boolean) : undefined;
         if (read) setReadName(read);
+    };
+
+    const readDescription = async () => {
+        if (!settings.store.inputAutomationEnabled) return setError("Turn on Input automation first.");
+        setError(null);
+        const res = await readSelectedInfo();
+        if ("error" in res) return setError(res.error);
+        setDescribe(res.text);
     };
 
     const mayTest = isTestItemName(readName.trim() || name.trim());
@@ -92,8 +102,11 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                             <Button size="small" variant="secondary" onClick={pickName}>Pick on screen</Button>
                         </div>
                     </Field>
-                    <Field label="Description text (optional)" hint="A second check on the description panel.">
-                        <TextInput value={describe} onChange={setDescribe} />
+                    <Field label="Description (first line)" hint="As the details panel shows it with this item selected, such as Gives you 1 minute of [Lucky]. Every Use first checks it.">
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <div style={{ flex: 1 }}><TextInput value={describe} placeholder="Gives you 1 minute of [Lucky]" onChange={setDescribe} /></div>
+                            <Button size="small" variant="secondary" onClick={readDescription}>Read from game</Button>
+                        </div>
                     </Field>
                     <Field label="Buff icon" hint="The icon the effect shows in the buff bar. It tells when a round is over.">
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
