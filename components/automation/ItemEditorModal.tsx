@@ -7,33 +7,60 @@
 import "../ui/modal.css";
 
 import { Button } from "@components/Button";
-import { FormSwitch } from "@components/FormSwitch";
 import { Heading } from "@components/Heading";
-import { React, TextInput } from "@webpack/common";
+import { Paragraph } from "@components/Paragraph";
+import { Alerts, React, TextInput } from "@webpack/common";
 
 import { isTestItemName, normalizeDescribe, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { readSelectedInfo } from "../../services/automation/teach";
 import { settings } from "../../settings";
 import { AutomationStore, Item } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
-import { COLORS, descriptionText, labelText } from "../ui/styles";
+import { badge, COLORS, descriptionText } from "../ui/styles";
 import { openBuffPicker } from "./BuffPickerModal";
 import { openPicker } from "./PickerModal";
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode; }) {
+function Step({ n, done, title, children }: { n: number; done: boolean; title: string; children: React.ReactNode; }) {
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span style={labelText}>{label}</span>
-            {children}
-            {hint && <span style={descriptionText}>{hint}</span>}
+        <div style={{ display: "flex", gap: 14 }}>
+            <span style={badge(done)}>{done ? "✓" : n}</span>
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={{ color: COLORS.text, fontSize: 15, fontWeight: 600 }}>{title}</span>
+                {children}
+            </div>
         </div>
     );
 }
 
+function confirmDeleteItem(item: Item, onDeleted: () => void): void {
+    const triggers = AutomationStore.triggersUsing("item", item.id);
+    const plans = AutomationStore.plansUsing(item.id);
+    Alerts.show({
+        title: "Delete item",
+        body: (
+            <Paragraph>
+                Delete "{item.name}"?
+                {plans.length > 0 && ` It is used by the routines ${plans.map(p => `"${p.name}"`).join(", ")}, which will not run until the item is replaced.`}
+                {triggers.length > 0 && ` Triggers that run them: ${triggers.map(t => `"${t.name}"`).join(", ")}.`}
+            </Paragraph>
+        ),
+        confirmText: "Delete",
+        cancelText: "Cancel",
+        onConfirm: () => {
+            AutomationStore.deleteItem(item.id);
+            onDeleted();
+        },
+    });
+}
+
+// The search text and the name to read are the name, unless the item says otherwise
+const differing = (value: string | undefined, name: string | undefined) => value && value !== name ? value : "";
+
 function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item; }) {
     const [name, setName] = React.useState(item?.name ?? "");
-    const [search, setSearch] = React.useState(item?.search ?? "");
-    const [readName, setReadName] = React.useState(item?.readName ?? "");
+    const [search, setSearch] = React.useState(differing(item?.search, item?.name));
+    const [readName, setReadName] = React.useState(differing(item?.readName, item?.name));
+    const [advanced, setAdvanced] = React.useState(!!(search || readName));
     const [describe, setDescribe] = React.useState(item?.describe ?? "");
     const [icon, setIcon] = React.useState(item?.icon);
     const [lasts, setLasts] = React.useState<Item["lasts"]>(item?.lasts ?? "roll");
@@ -67,13 +94,12 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         setJustRead(true);
     };
 
-    const mayTest = isTestItemName(readName.trim() || name.trim());
+    const shownName = name.trim();
+    const mayTest = isTestItemName(readName.trim() || shownName);
+    const durationSec = Number(duration);
 
     const save = () => {
-        const durationSec = Number(duration);
-        if (!name.trim()) return setError("Give the item a name.");
-        if (!search.trim()) return setError("Enter the text to search for in the inventory.");
-        if (!(readName.trim() || name.trim())) return setError("Enter the name to read.");
+        if (!shownName) return setError("Give the item a name.");
         if (lasts === "timer" && !(durationSec > 0)) return setError("Enter how many seconds one lasts.");
 
         const wanted = normalizeDescribe(describe);
@@ -82,9 +108,9 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
 
         AutomationStore.saveItem({
             id: item?.id ?? crypto.randomUUID(),
-            name: name.trim(),
-            search: search.trim(),
-            readName: readName.trim() || name.trim(),
+            name: shownName,
+            search: search.trim() || shownName,
+            readName: readName.trim() || shownName,
             icon,
             lasts,
             durationSec: lasts === "timer" ? durationSec : undefined,
@@ -97,48 +123,58 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     return (
         <ModalRoot {...modalProps} size={ModalSize.MEDIUM}>
             <ModalHeader className="vc-sora-modal-header vc-sora-modal-header-tall">
-                <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0, flex: 1 }}>{item ? "Edit item" : "New item"}</Heading>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0 }}>{item ? "Edit item" : "Add item"}</Heading>
+                    <span style={descriptionText}>Teach the routine one potion. Have Roblox open on your inventory.</span>
+                </div>
             </ModalHeader>
 
             <ModalContent>
-                <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "12px 0" }}>
-                    <Field label="Name">
+                <div style={{ display: "flex", flexDirection: "column", gap: 18, padding: "12px 0" }}>
+                    <Step n={1} done={!!shownName} title="Its name in the game">
                         <TextInput value={name} placeholder="Heavenly Potion" onChange={setName} />
-                    </Field>
-                    <Field label="Search text" hint="Typed in the inventory search box to find the item.">
-                        <TextInput value={search} placeholder="Heavenly" onChange={setSearch} />
-                    </Field>
-                    <Field label="Name to read" hint="The whole name the game shows for the selected item. It must match, or nothing is used. Leave it empty to use the name.">
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <div style={{ flex: 1 }}><TextInput value={readName} placeholder={name || "Heavenly Potion"} onChange={setReadName} /></div>
-                            <Button size="small" variant="secondary" onClick={pickName}>Pick on screen</Button>
+                        <span style={descriptionText}>The routine searches this and checks the slot shows it.</span>
+                        <div>
+                            <Button size="small" variant="secondary" onClick={() => setAdvanced(a => !a)}>
+                                {advanced ? "Hide advanced" : "Advanced"}
+                            </Button>
                         </div>
-                    </Field>
-                    <Field label="Description (first line)" hint="As the details panel shows it with this item selected, such as Gives you 1 minute of [Lucky]. Every Use first checks it.">
+                        {advanced && (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                <span style={descriptionText}>Search text: typed in the inventory search box to find the item. Empty uses the name.</span>
+                                <TextInput value={search} placeholder={shownName || "Heavenly"} onChange={setSearch} />
+                                <span style={descriptionText}>Name to read: the whole name the game shows for the selected item. It must match, or nothing is used. Empty uses the name.</span>
+                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                    <div style={{ flex: 1 }}><TextInput value={readName} placeholder={shownName || "Heavenly Potion"} onChange={setReadName} /></div>
+                                    <Button size="small" variant="secondary" onClick={pickName}>Pick on screen</Button>
+                                </div>
+                            </div>
+                        )}
+                    </Step>
+
+                    <Step n={2} done={!!describe.trim()} title="Its description">
+                        <span style={descriptionText}>Click the item in Roblox, then press Read. It tells this potion apart from look-alikes such as Warp Potion II.</span>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                             <div style={{ flex: 1 }}><TextInput value={describe} placeholder="Gives you 1 minute of [Lucky]" onChange={v => { setDescribe(v); setJustRead(false); }} /></div>
-                            <Button size="small" variant="secondary" onClick={readDescription}>Read from game</Button>
+                            <Button size="small" variant="secondary" onClick={readDescription}>{describe.trim() ? "Read again" : "Read from game"}</Button>
                         </div>
-                    </Field>
-                    {justRead && <span style={descriptionText}>Check that this is the line of {name.trim() || "this item"}, selected in the game.</span>}
-                    <Field label="Buff icon" hint="The icon the effect shows in the buff bar. It tells when a round is over.">
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            {icon && <img src={`data:image/png;base64,${icon}`} style={{ height: 28, imageRendering: "pixelated", borderRadius: 4 }} />}
-                            <Button size="small" variant="secondary" onClick={pickIconFromBar}>Pick from buff bar</Button>
+                        {justRead && <span style={descriptionText}>Check that this is the line of {shownName || "this item"}, selected in the game.</span>}
+                    </Step>
+
+                    <Step n={3} done={!!icon} title="Its buff icon">
+                        <span style={descriptionText}>Use one in the game, then pick its icon from the buff bar. It tells when the effect is over.</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44 }}>
+                            {icon && <img src={`data:image/png;base64,${icon}`} style={{ height: 44, imageRendering: "pixelated", borderRadius: 6 }} />}
+                            <Button size="small" variant="secondary" onClick={pickIconFromBar}>{icon ? "Pick again" : "Pick from buff bar"}</Button>
                             <Button size="small" variant="secondary" onClick={pickIcon}>Pick by hand</Button>
                             {icon && <Button size="small" variant="secondary" onClick={() => setIcon(undefined)}>Remove</Button>}
                         </div>
-                    </Field>
-                    <Field label="How long it lasts">
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <select
-                                value={lasts}
-                                onChange={e => setLasts(e.target.value as Item["lasts"])}
-                                style={{ background: "var(--background-mod-subtle)", color: COLORS.label, border: "1px solid var(--background-mod-normal)", borderRadius: 4, padding: "6px 8px", fontSize: 13 }}
-                            >
-                                <option value="roll">One roll</option>
-                                <option value="timer">A timer</option>
-                            </select>
+                    </Step>
+
+                    <Step n={4} done={lasts === "roll" || durationSec > 0} title="How long it lasts">
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 32 }}>
+                            <Button size="small" variant={lasts === "roll" ? "primary" : "secondary"} onClick={() => setLasts("roll")}>Until its icon goes</Button>
+                            <Button size="small" variant={lasts === "timer" ? "primary" : "secondary"} onClick={() => setLasts("timer")}>A set time</Button>
                             {lasts === "timer" && (
                                 <>
                                     <div style={{ width: 90 }}><TextInput value={duration} placeholder="300" onChange={setDuration} /></div>
@@ -146,25 +182,38 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                                 </>
                             )}
                         </div>
-                    </Field>
-                    <FormSwitch
-                        title="Test item"
-                        description={mayTest
-                            ? "Safe to use up while testing. Test runs only accept test items."
-                            : `${TEST_ITEMS_NOTE}.`}
-                        disabled={!mayTest}
-                        value={testItem && mayTest}
-                        onChange={setTestItem}
-                        hideBorder
-                    />
-                    {error && <span style={{ color: COLORS.danger, fontSize: 13 }}>{error}</span>}
+                        <span style={descriptionText}>
+                            {lasts === "roll"
+                                ? "Best for roll potions like Warp. The routine waits until the icon leaves the buff bar."
+                                : "The routine waits this long after each use."}
+                        </span>
+                    </Step>
+
+                    <label style={{ display: "flex", gap: 10, alignItems: "center", paddingLeft: 40, color: COLORS.text, fontSize: 14, opacity: mayTest ? 1 : 0.6 }}>
+                        <input
+                            type="checkbox"
+                            disabled={!mayTest}
+                            checked={testItem && mayTest}
+                            onChange={e => setTestItem(e.target.checked)}
+                            style={{ width: 18, height: 18, flexShrink: 0 }}
+                        />
+                        <span>
+                            Test item <span style={descriptionText}>{mayTest ? "Safe to use up while testing. Test runs only accept test items." : `${TEST_ITEMS_NOTE}.`}</span>
+                        </span>
+                    </label>
+
+                    <div style={{ minHeight: 18 }}>
+                        {error && <span style={{ color: COLORS.danger, fontSize: 13 }}>{error}</span>}
+                    </div>
                 </div>
             </ModalContent>
 
             <ModalFooter className="vc-sora-modal-footer">
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+                    {item && <Button size="small" variant="dangerSecondary" onClick={() => confirmDeleteItem(item, modalProps.onClose)}>Delete</Button>}
+                    <span style={{ flex: 1 }} />
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
-                    <Button size="small" variant="primary" onClick={save}>Save</Button>
+                    <Button size="small" variant="primary" onClick={save}>Save item</Button>
                 </div>
             </ModalFooter>
         </ModalRoot>

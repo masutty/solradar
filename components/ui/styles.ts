@@ -54,6 +54,32 @@ export const descriptionText: CSSProperties = {
     lineHeight: 1.4,
 };
 
+/** A round numbered badge. `done` turns it green. */
+export const badge = (done = false): CSSProperties => ({
+    width: 26,
+    height: 26,
+    borderRadius: "50%",
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 13,
+    fontWeight: 700,
+    color: "white",
+    background: done ? COLORS.positive : "var(--brand-500)",
+});
+
+/** A small rounded label. `color` is the text color. */
+export const chip = (color: string): CSSProperties => ({
+    fontSize: 11,
+    fontWeight: 600,
+    color,
+    background: "var(--background-mod-strong)",
+    borderRadius: 999,
+    padding: "2px 8px",
+    whiteSpace: "nowrap",
+});
+
 export const tabColumn: CSSProperties = {
     display: "flex",
     flexDirection: "column",
