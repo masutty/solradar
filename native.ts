@@ -2275,10 +2275,12 @@ function Handle($c) {
   $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
   if (-not $look -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
   # Next to the UserBack refusal, so no op that sends input to the game can skip it
-  if (-not $look -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) {
+  if (-not $look -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type')) {
     $g = PurchaseGuard $c.pid
     if ($g) { return $g }
   }
+  # A snapshot only focuses and parks the cursor, so it runs no purchase check, but once a purchase window was seen it is refused like any input
+  if (-not $look -and $c.op -eq 'snapshot' -and [W]::PurchaseSeen) { return @{ ok = $true; purchase = $true; detail = 'a purchase window was seen earlier in this run' } }
   if (-not $look -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
   if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
