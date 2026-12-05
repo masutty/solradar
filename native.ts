@@ -1638,10 +1638,11 @@ public static class W {
   public static int TypeText(IntPtr win, string text, bool clear, bool enter) {
     if (clear) {
       if (GetForegroundWindow() != win) return 2;
+      // Roblox reads keys once per frame, so a Ctrl+A with no hold can be missed and leave the old text
       Key(0x11, false);
-      try { Key(0x41, false); Key(0x41, true); } finally { Key(0x11, true); }
+      try { Thread.Sleep(30); Key(0x41, false); Thread.Sleep(30); Key(0x41, true); Thread.Sleep(30); } finally { Key(0x11, true); }
       Thread.Sleep(60);
-      for (int i = 0; i < 20; i++) { if (UserBack) return 1; if (!Tap(win, 0x08, 5)) return 2; }
+      for (int i = 0; i < 20; i++) { if (UserBack) return 1; if (!Tap(win, 0x08, 20)) return 2; }
     }
     foreach (char ch in text) {
       if (UserBack) return 1;
