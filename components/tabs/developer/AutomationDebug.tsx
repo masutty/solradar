@@ -13,6 +13,7 @@ import { call, isStop } from "../../../services/automation/helper";
 import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
 import { AutomationStore, Item } from "../../../stores/AutomationStore";
 import { Native } from "../../../utils";
+import { openPicker } from "../../automation/PickerModal";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
 
 interface IdleInfo { lastRealInputAt: number; userBack: boolean; hookAlive: boolean; }
@@ -202,6 +203,36 @@ function RoutineDebug() {
     );
 }
 
+/** Opens the picker in each mode and shows what it returns. */
+function PickerDebug() {
+    const [mode, setMode] = React.useState<"spot" | "area" | "picture" | "color">("area");
+    const [result, setResult] = React.useState("Nothing picked yet");
+
+    const open = async () => {
+        const res = await openPicker({ mode, title: `Pick: ${mode}` });
+        // The picture PNG is long, so only its size is shown
+        setResult(res ? JSON.stringify(res, (k, v) => k === "png" ? `${String(v).length} base64 chars` : v) : "Cancelled");
+    };
+
+    return (
+        <div style={rowCard}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                <span style={labelText}>Picker</span>
+                <span style={{ ...descriptionText, wordBreak: "break-all" }}>{result}</span>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+                    <option value="spot">Spot</option>
+                    <option value="area">Area to read</option>
+                    <option value="picture">Picture</option>
+                    <option value="color">Color</option>
+                </select>
+                <Button size="small" variant="secondary" onClick={open}>Open</Button>
+            </div>
+        </div>
+    );
+}
+
 /** Shows what the input hook sees, to check that real input is detected and injected input is not. */
 export function AutomationDebug() {
     const [watching, setWatching] = React.useState(false);
@@ -240,6 +271,7 @@ export function AutomationDebug() {
                     </Button>
                 </div>
             </div>
+            <PickerDebug />
             <RoutineDebug />
             <CaptureDebug />
         </>
