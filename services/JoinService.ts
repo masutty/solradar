@@ -10,7 +10,7 @@ import { Logger } from "../logger";
 import { Snipe } from "../models/Snipe";
 import { settings } from "../settings";
 import { JoinLockStore } from "../stores/JoinLockStore";
-import { effectiveLockMode, expectedBiomes } from "../stores/TriggerStore";
+import { effectiveLockMode, expectedBiomes, hasBiomeCheck } from "../stores/TriggerStore";
 import { SnipableLink, SnipeMetrics, Trigger } from "../types";
 import { getEffectiveKillTargets, Native, parseCsv } from "../utils";
 import { executeAction } from "./ActionExecutor";
@@ -260,6 +260,12 @@ const toWall = (t: number) => Math.round(Date.now() - (performance.now() - t));
 
 // --- Join execution ---
 
+// A routine only starts after the biome is confirmed, so it needs the watch to stay on until then
+function routineMayStart(snipe: Snipe): boolean {
+    const { trigger } = snipe;
+    return !!trigger.automation?.enabled && hasBiomeCheck(trigger.type) && !!trigger.biome?.detectionEnabled && settings.store.detectorEnabled;
+}
+
 async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> {
     const tJoinStart = performance.now();
 
@@ -303,7 +309,7 @@ async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> 
 
     // Not awaited: it waits for Roblox's log to show a connection, then clicks Play
     if (snipe.link.type !== "external" && settings.store.inputAutomationEnabled && settings.store.winAutoPlay) {
-        startWindowsAutoPlay({ launchedAt: toWall(tOpenStart), uri, say: snipe }).catch(err =>
+        startWindowsAutoPlay({ launchedAt: toWall(tOpenStart), uri, say: snipe, routineFollows: routineMayStart(snipe) }).catch(err =>
             logger.error("Windows auto play crashed unexpectedly:", err)
         );
     }

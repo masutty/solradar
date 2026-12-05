@@ -13,7 +13,7 @@ import { RunHistoryStore } from "../../stores/RunHistoryStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/TriggerStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
-import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
+import { armDisengage, disarmDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
@@ -199,7 +199,13 @@ function end(reason: string, warn: boolean): void {
     }
     announceEnd(reason);
     void setRun(0);
+    void disarmDisengage();
     (warn ? currentSay.logWarn : currentSay.logInfo).call(currentSay, `Routine: stopped, ${reason}`);
+}
+
+/** Stops watching the user unless a routine run or the Play click still needs it. */
+export function disarmWhenIdle(): void {
+    if (routineRun.get().status === "idle" && windowsAutoPlay.get().status === "idle") void disarmDisengage();
 }
 
 /** Stops the routine run and any click it still has queued. Does nothing when no run is going. */
@@ -878,14 +884,18 @@ export function startRoutineRun(snipe: Snipe): void {
     const auto = snipe.trigger.automation;
     if (!settings.store.inputAutomationEnabled || !auto?.enabled) return;
 
-    if (!settings.store.winAutoPlay) return snipe.logWarn("Routine: not started, Click Play is off, and a routine needs it to get into the game");
-    if (!hasEnterGame(AutomationStore.enterGame())) return snipe.logWarn(`Routine: not started, ${NEEDS_ENTER_GAME}`);
+    const refuse = (why: string) => {
+        snipe.logWarn(`Routine: not started, ${why}`);
+        disarmWhenIdle();
+    };
+    if (!settings.store.winAutoPlay) return refuse("Click Play is off, and a routine needs it to get into the game");
+    if (!hasEnterGame(AutomationStore.enterGame())) return refuse(NEEDS_ENTER_GAME);
 
     const plan = AutomationStore.plan(auto.planId);
     const found = plan ? lookup(plan) : "the routine no longer exists";
-    if (typeof found === "string") return snipe.logWarn(`Routine: not started, ${found}`);
+    if (typeof found === "string") return refuse(found);
     const reason = problem(found.routine, found.plan, [...found.items.values()], false);
-    if (reason) return snipe.logWarn(`Routine: not started, ${reason}`);
+    if (reason) return refuse(reason);
 
     const { token, rec, say } = open(found.plan.name, snipe.id, snipe, { snipe, entries: found.entries }, found.entries, false);
     void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say, rec, test: false });

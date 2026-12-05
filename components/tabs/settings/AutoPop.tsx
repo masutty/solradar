@@ -46,17 +46,20 @@ function SectionHeader({ title, description, children }: { title: string; descri
     );
 }
 
-// Polls only while the panel is mounted, which is only while the block is open
+const WATCH_IDLE = "Watching starts after a snipe or a test";
+
+// Polls only while the panel is mounted, and only when the helper already runs: asking must never start it
 function useInputWatch(): string {
-    const [info, setInfo] = React.useState<{ lastRealInputAt: number; hookAlive: boolean; } | null>(null);
+    const [info, setInfo] = React.useState<{ lastRealInputAt: number; hookAlive: boolean; armed: boolean; } | null | "idle">(null);
     const [, tick] = React.useState(0);
 
     React.useEffect(() => {
         let stopped = false;
         const poll = async () => {
-            const res = await Native.winInput({ op: "idleInfo" });
+            const running = await Native.inputHelperRunning().catch(() => false);
+            const res = running ? await Native.winInput({ op: "idleInfo" }) : null;
             if (stopped) return;
-            setInfo(res.ok ? res : null);
+            setInfo(!running ? "idle" : res?.ok ? res : null);
             tick(n => n + 1);
         };
         void poll();
@@ -65,6 +68,7 @@ function useInputWatch(): string {
     }, []);
 
     if (!info) return "Checking…";
+    if (info === "idle" || !info.armed) return WATCH_IDLE;
     const lastInput = info.lastRealInputAt ? `${Math.round((Date.now() - info.lastRealInputAt) / 1000)} s ago` : "none yet";
     return `${info.hookAlive ? "Watching your input" : "Not watching your input"} · last input: ${lastInput}`;
 }

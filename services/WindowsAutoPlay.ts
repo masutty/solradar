@@ -9,7 +9,7 @@ import { settings } from "../settings";
 import { AutomationStore, EnterGame } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
-import { USER_BACK, USER_MOVED } from "./automation/disengage";
+import { disarmDisengage, USER_BACK, USER_MOVED } from "./automation/disengage";
 import { hasEnterGame, readEnterGame, seesPixels } from "./automation/enterGame";
 import { call, isStop } from "./automation/helper";
 import { sizeMismatch } from "./automation/match";
@@ -95,8 +95,9 @@ export async function findRobloxWindow(uri: string, say: Say): Promise<number | 
 /**
  * After a snipe launches Roblox on this PC: waits for the log to show a connection, maximizes the window,
  * then clicks the Play button for a while. Stopped by a new snipe, Stop or Force kill.
+ * When it ends by itself it stops watching the user, unless `routineFollows`: a routine run still needs the watch.
  */
-export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedAt: number; uri: string; say: Say; }): Promise<void> {
+export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollows = false }: { launchedAt: number; uri: string; say: Say; routineFollows?: boolean; }): Promise<void> {
     const s = settings.store;
     if (!s.inputAutomationEnabled || !s.winAutoPlay) return;
 
@@ -107,10 +108,14 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
 
     const mine = windowsAutoPlay.begin("Waiting for Roblox to connect");
     const current = () => windowsAutoPlay.isCurrent(mine);
+    const finish = (reason: string) => {
+        stopWindowsAutoPlay(reason);
+        if (!routineFollows) void disarmDisengage();
+    };
     const fail = (reason: string) => {
         say.logWarn(`Windows auto play stopped: ${reason}`);
         windowsAutoPlay.update({ entered: false });
-        stopWindowsAutoPlay(reason);
+        finish(reason);
     };
 
     if (!await waitForConnected(launchedAt, current)) {
@@ -142,7 +147,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
     await AutomationStore.load();
     if (!current()) return;
     const enter = AutomationStore.enterGame();
-    if (hasEnterGame(enter)) return enterTheGame({ pid, enter, say, current, fail });
+    if (hasEnterGame(enter)) return enterTheGame({ pid, enter, say, current, fail, finish });
 
     windowsAutoPlay.update({ note: `Waiting ${s.winPlayDelayMs}ms for the title screen` });
     await sleep(s.winPlayDelayMs);
@@ -175,14 +180,14 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
     }
 
     say.logInfo(`Windows auto play done after ${windowsAutoPlay.get().taps} clicks.`);
-    stopWindowsAutoPlay("duration reached");
+    finish("duration reached");
 }
 
 // Looks at the window with pixels only, and clicks Play when the title screen shows. The only clicks are
 // the Play click after a look that matched Play, and a blind click after a look that matched neither.
 // Each click follows a fresh look that did not match the game, and the first look that does ends it.
-async function enterTheGame({ pid, enter, say, current, fail }: {
-    pid: number; enter: EnterGame; say: Say; current: () => boolean; fail: (reason: string) => void;
+async function enterTheGame({ pid, enter, say, current, fail, finish }: {
+    pid: number; enter: EnterGame; say: Say; current: () => boolean; fail: (reason: string) => void; finish: (reason: string) => void;
 }): Promise<void> {
     const s = settings.store;
     let unfocused = 0;
@@ -229,7 +234,7 @@ async function enterTheGame({ pid, enter, say, current, fail }: {
                 if (seesPixels(reads.inGame, enter.inGame)) {
                     say.logInfo(`In the game after ${windowsAutoPlay.get().taps} clicks.`);
                     windowsAutoPlay.update({ entered: true, enteredAt: Date.now() });
-                    return stopWindowsAutoPlay("In the game");
+                    return finish("In the game");
                 }
 
                 if (seesPixels(reads.play, enter.play)) {

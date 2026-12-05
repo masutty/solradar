@@ -14,7 +14,7 @@ import { SnipeStore } from "../stores/SnipeStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
 import { formatElapsedTime, Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
-import { startRoutineRun, stopRoutineRun } from "./automation/AutomationRunner";
+import { disarmWhenIdle, startRoutineRun, stopRoutineRun } from "./automation/AutomationRunner";
 import { BiomeDetector } from "./BiomeDetector";
 import { forwardSnipe } from "./ForwardingService";
 import { linkWaitMs } from "./JoinTimeline";
@@ -162,6 +162,7 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
             }
         } else {
             snipe.markAsBiomeBait();
+            disarmWhenIdle();
             snipe.logWarn(`Biome bait - got "${detected}" instead of "${expectedText}" (${elapsed}ms).`);
             unsubChange();
             if (JoinLockStore.isLocked) {
@@ -230,6 +231,7 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
         detecting = false;
         _unsubscribeBiomeDetection = null;
         snipe.markAsBiomeTimeout();
+        disarmWhenIdle();
         snipe.logWarn(`Biome detection timed out after ${timeoutMs / 1000}s.`);
         if (JoinLockStore.isLocked) JoinLockStore.release();
         if (settings.store.onBiomeTimeout !== "nothing") {

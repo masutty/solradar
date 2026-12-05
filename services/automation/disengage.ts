@@ -19,6 +19,12 @@ export async function armDisengage(): Promise<void> {
     if (!res.ok) logger.warn(`Could not arm: ${res.error}`);
 }
 
+/** Stops watching and removes the hooks. A later arm starts them again. */
+export async function disarmDisengage(): Promise<void> {
+    const res = await Native.winInput({ op: "disarm" });
+    if (!res.ok) logger.warn(`Could not disarm: ${res.error}`);
+}
+
 /**
  * Why input automation must stop right now, or null when it may go on. Fails closed: a helper that errors counts as a reason.
  * `strict` also demands an armed helper with a working hook, which a helper that was restarted mid-run is not.

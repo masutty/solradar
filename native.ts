@@ -919,7 +919,7 @@ export type Grid = { first: Spot; pitchX: number; cells: number; };
 export type OcrVariant = { prep: "none" | "invert" | "stretch"; scale: number; };
 
 export type WinInputCommand =
-    | { op: "reset" | "arm" | "idleInfo"; }
+    | { op: "reset" | "arm" | "disarm" | "idleInfo"; }
     | { op: "info" | "focus" | "maximize"; pid: number; runId?: number; }
     | { op: "click"; pid: number; fx: number; fy: number; runId?: number; }
     | { op: "capture"; pid: number; timeoutMs: number; }
@@ -1006,6 +1006,8 @@ export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Pro
     if (process.platform !== "win32") return { ok: false, error: "Windows only." };
 
     const run = async () => {
+        // Nothing to turn off when no helper runs, and disarming must not start one
+        if (cmd.op === "disarm" && !inputHost) return JSON.stringify({ ok: true });
         await ensureInputHost();
         const runId = "runId" in cmd ? cmd.runId : undefined;
         if (runId !== undefined && runId !== currentRunId) {
@@ -1031,6 +1033,11 @@ export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Pro
     } catch (err: any) {
         return { ok: false, error: err.message };
     }
+}
+
+/** Whether the input helper process exists. Looking never starts it. */
+export async function inputHelperRunning(): Promise<boolean> {
+    return inputHost !== null;
 }
 
 export async function stopWinInput(): Promise<void> {
@@ -1597,10 +1604,11 @@ public static class W {
     HookSeen++;
     if (injected) return;
     LastRealMs = NowMs();
-    if (Armed) UserBack = true;
+    if (Armed) { UserBack = true; StopHook(); }
   }
 
   public static void StartHook() {
+    if (HookInstalled) return;
     ManualResetEvent ready = new ManualResetEvent(false);
     Thread t = new Thread(delegate() {
       hookTid = GetCurrentThreadId();
@@ -1632,7 +1640,11 @@ public static class W {
     ready.WaitOne(5000);
   }
 
-  public static void StopHook() { PostThreadMessage(hookTid, 0x12, IntPtr.Zero, IntPtr.Zero); }
+  // Only posts the quit, so it is safe inside a hook callback. The thread removes the hooks itself.
+  public static void StopHook() {
+    HookInstalled = false;
+    PostThreadMessage(hookTid, 0x12, IntPtr.Zero, IntPtr.Zero);
+  }
 
   // --- Keys ---
   // Scan codes matter: Roblox ignores keys sent with a zero scan code.
@@ -1907,7 +1919,6 @@ public static class W {
 }
 '@
 [W]::SetProcessDPIAware() | Out-Null
-[W]::StartHook()
 
 # --- Windows OCR ---
 # Loaded once, and allowed to fail: without WinRT or an OCR language the helper still serves clicks and images, and readText reports why.
@@ -2079,6 +2090,8 @@ $script:seenCount = -1
 $script:seenAt = [DateTime]::UtcNow
 
 function HookAlive() {
+  # Without an armed watch there is nothing to check, and a nudge would only move the user's mouse
+  if (-not [W]::Armed -or [W]::UserBack) { return [W]::HookInstalled }
   $now = [DateTime]::UtcNow
   if ([W]::HookSeen -ne $script:seenCount) { $script:seenCount = [W]::HookSeen; $script:seenAt = $now; return $true }
   if (($now - $script:seenAt).TotalSeconds -lt 30) { return $true }
@@ -2151,7 +2164,14 @@ function Memory($c) {
 
 function Handle($c) {
   if ($c.op -eq 'reset') { $script:last = $null; return @{ ok = $true } }
-  if ($c.op -eq 'arm') { [W]::UserBack = $false; [W]::Armed = $true; $script:last = $null; return @{ ok = $true } }
+  if ($c.op -eq 'arm') {
+    # The hooks only exist from here on, so input before this point never counts
+    [W]::StartHook()
+    [W]::UserBack = $false; [W]::Armed = $true; $script:last = $null
+    $script:seenCount = -1; $script:seenAt = [DateTime]::UtcNow
+    return @{ ok = $true }
+  }
+  if ($c.op -eq 'disarm') { [W]::Armed = $false; [W]::StopHook(); return @{ ok = $true } }
   if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; armed = [W]::Armed; hookAlive = (HookAlive) } }
   $mem = Memory $c
   if ($null -ne $mem) { return $mem }
