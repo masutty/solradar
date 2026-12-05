@@ -954,7 +954,7 @@ export function startRoutineRun(snipe: Snipe): void {
     void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say, rec, test: false });
 }
 
-/** Runs a routine as a test with only test items, every limit capped at 2. With `once` it ends after the first use, with no wait. Not tied to a snipe, so it sends no webhook. Returns why it refused, or null once it ran. */
+/** Runs a routine as a test with only test items, every limit and start amount capped at 2. With `once` it ends after the first use, with no wait. Not tied to a snipe, so it sends no webhook. Returns why it refused, or null once it ran. */
 export function testPlan(planId: string, once: boolean): Promise<string | null> {
     const plan = AutomationStore.plan(planId);
     return testRun(TEMPLATE_ROUTINE_ID, plan, once);
@@ -979,7 +979,11 @@ async function testRun(routineId: string, stored: Plan | undefined, once: boolea
         return why;
     };
     if (!stored) return refuseTest("the routine no longer exists");
-    const plan: Plan = { ...stored, lines: stored.lines.map(l => ({ items: l.items.map(i => ({ ...i, limit: Math.min(i.limit ?? 2, 2) })) })) };
+    const plan: Plan = {
+        ...stored,
+        startWith: stored.startWith.map(s => ({ ...s, perUse: Math.min(s.perUse, 2) })),
+        lines: stored.lines.map(l => ({ items: l.items.map(i => ({ ...i, limit: Math.min(i.limit ?? 2, 2) })) })),
+    };
     const found = lookup(plan, routineId);
     if (typeof found === "string") return refuseTest(found);
     for (const item of found.items.values()) {
