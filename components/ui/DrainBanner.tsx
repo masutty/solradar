@@ -27,12 +27,14 @@ export interface DrainBannerProps {
     /** Only the action runs onClick, not the whole banner */
     buttonOnly?: boolean;
     onClick: () => void;
+    /** Shown between the text and the end, like a small link. It must stop its own click from reaching the banner. */
+    extra?: React.ReactNode;
     style?: React.CSSProperties;
     className?: string;
 }
 
 /** A banner whose tinted background is the time left. Clicking anywhere on it runs the action. Sized like a trigger card. */
-export function DrainBanner({ accent, icon, title, subtitle, time, action, tooltip, fraction, openEnded, buttonOnly, onClick, style, className }: DrainBannerProps) {
+export function DrainBanner({ accent, icon, title, subtitle, time, action, tooltip, fraction, openEnded, buttonOnly, onClick, extra, style, className }: DrainBannerProps) {
     const width = openEnded ? 1 : Math.min(1, Math.max(0, fraction));
 
     return (
@@ -51,6 +53,7 @@ export function DrainBanner({ accent, icon, title, subtitle, time, action, toolt
                         <div className="vc-sora-drain-title">{title}</div>
                         <div className="vc-sora-drain-sub">{subtitle}</div>
                     </div>
+                    {extra}
                     <span
                         className="vc-sora-drain-end"
                         role={buttonOnly ? "button" : undefined}

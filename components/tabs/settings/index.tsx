@@ -18,6 +18,7 @@ import { useTourAction } from "../../../stores/TourStore";
 import { UIState } from "../../../stores/UIStateStore";
 import { getEffectiveKillTargets, isDeveloper } from "../../../utils";
 import { ItemsList, OcrStatusRow, RoutinesList } from "../../automation/AutomationLists";
+import { RunHistoryList } from "../../automation/RunHistoryList";
 import { TourAnchor } from "../../tour/TourAnchor";
 import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
@@ -636,6 +637,14 @@ function useInputAutomationGroups(): GroupEntry[] {
                     { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
                     { key: "automationItems", search: "items potion search name buff icon test item", node: <ItemsList /> },
                     { key: "automationRoutines", search: "routines steps needs picture", node: <RoutinesList /> },
+                ],
+            },
+            {
+                key: "automationHistory",
+                title: "Run history",
+                subtitle: "What each routine run did, with pictures",
+                entries: [
+                    { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
                 ],
             },
             {

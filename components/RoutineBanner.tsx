@@ -7,15 +7,14 @@
 import { React, useEffect, useReducer, useState } from "@webpack/common";
 
 import { stopRoutineRun, useRoutineRun } from "../services/automation/AutomationRunner";
+import { clock } from "../services/automation/history";
+import { useRunHistory } from "../stores/RunHistoryStore";
+import { openRunDetail } from "./automation/RunDetailModal";
 import { TimerIcon } from "./icons/BannerIcons";
 import { DrainBanner } from "./ui/DrainBanner";
+import { COLORS } from "./ui/styles";
 
 const SHOW_ENDED_MS = 30_000;
-
-function clock(ms: number): string {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-}
 
 export interface RoutineBannerProps {
     style?: React.CSSProperties;
@@ -38,6 +37,18 @@ export function RoutineBanner({ style, className }: RoutineBannerProps) {
         return () => clearInterval(id);
     }, [running, recent]);
 
+    // The run that is going, or the last one when idle
+    const lastId = useRunHistory().at(-1)?.id;
+    const seeLog = lastId && (
+        <span
+            role="button"
+            onClick={e => { e.stopPropagation(); openRunDetail(lastId); }}
+            style={{ fontSize: 12, fontWeight: 600, color: COLORS.brand, cursor: "pointer", flexShrink: 0 }}
+        >
+            See log
+        </span>
+    );
+
     if (running) {
         const used = Object.entries(run.used).map(([name, amount]) => `${name} ${amount}${run.totals[name] ? `/${run.totals[name]}` : ""}`).join(", ");
         return (
@@ -54,6 +65,7 @@ Click Stop to end the routine.`}
                 openEnded
                 buttonOnly
                 onClick={() => stopRoutineRun("stopped by you")}
+                extra={seeLog}
                 style={style}
                 className={className}
             />
@@ -73,6 +85,7 @@ Click Stop to end the routine.`}
             tooltip="Click anywhere to hide this."
             fraction={1 - (Date.now() - run.endedAt!) / SHOW_ENDED_MS}
             onClick={() => setDismissed(run.endedAt)}
+            extra={seeLog}
             style={style}
             className={className}
         />
