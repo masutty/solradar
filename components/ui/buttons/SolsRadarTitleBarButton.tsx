@@ -15,9 +15,6 @@ import { openSolsRadarModal } from "../../SolsRadarModal";
 
 const HeaderBarIcon = findComponentByCodeLazy(".HEADER_BAR_BADGE_BOTTOM,", 'position:"bottom"');
 
-setTimeout(() => console.log("[SolRadar] HeaderBarIcon:", HeaderBarIcon), 5000);
-
-
 const STATE_COLORS = {
     ACTIVE: "#43a25a",
     INACTIVE: "#f04747",

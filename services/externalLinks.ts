@@ -77,7 +77,7 @@ export function matchExternalLink(text: string, sites: ExternalSite[]) {
 // Removes every URL of these hosts, query included.
 export function stripExternalLinks(text: string, hosts: string[]): string {
     // The lookahead keeps look-alikes such as host.evil.net or host@evil.net
-    return hosts.reduce((result, host) => result.replace(new RegExp(`${hostPattern(host)}(?![\\w.:@-])\\S*`, "gi"), ""), text);
+    return hosts.reduce((result, host) => result.replace(new RegExp(`${hostPattern(host)}(?![\\w.:@-])\\S*`, "gi"), " "), text);
 }
 
 export function isExternalUri(uri: string | undefined): boolean {

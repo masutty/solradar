@@ -21,8 +21,11 @@ const logger = new Logger("SolRadar.MessageProcessor");
 
 // Every Roblox link format the plugin knows. Also used to strip links before keyword
 // matching, so URL slugs like "Cyberspace" or "Blood-Rain" don't fire triggers.
-const ROBLOX_LINK_PATTERN = /https?:\/\/(?:www\.)?roblox\.com\/(?:share\?code=[a-f0-9]+(?:&[^\s]*)?|games\/\d+(?:\/[^\s?]*)?(?:\?[^\s]*)?)/gi;
-const SHARE_LINK_RE = /https?:\/\/(?:www\.)?roblox\.com\/share\?code=([a-f0-9]+)/i;
+// Share codes are always 32 hex chars and share links stop at "&type=Server", so a keyword glued
+// to either end ("...0177dreamspace", "&type=Serverdreamspace") survives.
+// Links are replaced with a space so words glued on both sides don't merge into one.
+const ROBLOX_LINK_PATTERN = /https?:\/\/(?:www\.)?roblox\.com\/(?:share\?code=[a-f0-9]{32}(?:&type=Server)?|games\/\d+(?:\/[^\s?]*)?(?:\?[^\s]*)?)/gi;
+const SHARE_LINK_RE = /https?:\/\/(?:www\.)?roblox\.com\/share\?code=([a-f0-9]{32})/i;
 const PRIVATE_SERVER_RE = /https?:\/\/(?:www\.)?roblox\.com\/games\/(\d+)(?:\/[^?]*)?\?privateserverlinkcode=([a-f0-9]+)/i;
 
 export function getSnipableLink(content: string): SnipableLink | null {
@@ -59,7 +62,7 @@ export function getSnipableLink(content: string): SnipableLink | null {
 
 export function stripSnipableLinks(content: string): string {
     // External links are stripped even when turned off
-    return stripExternalLinks(content.replace(ROBLOX_LINK_PATTERN, ""), allHosts(settings.store.externalSites))
+    return stripExternalLinks(content.replace(ROBLOX_LINK_PATTERN, " "), allHosts(settings.store.externalSites))
         .replace(/\s{2,}/g, " ")
         .trim();
 }
