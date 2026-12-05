@@ -5,12 +5,11 @@
  */
 
 import { Button } from "@components/Button";
-import { FormSwitch } from "@components/FormSwitch";
-import { React, showToast } from "@webpack/common";
+import { Checkbox, React, showToast } from "@webpack/common";
 
 import { AUTOMATION_WEBHOOK_EVENTS, AutomationEvent, settings } from "../../../settings";
 import { automationWebhookUrl, sendAutomationEvent } from "../../../services/automation/webhook";
-import { descriptionText, labelText, rowCard } from "../../ui/styles";
+import { COLORS, descriptionText, labelText, rowCard } from "../../ui/styles";
 
 const EVENTS: { key: AutomationEvent; label: string; }[] = [
     { key: "started", label: "The routine starts" },
@@ -29,15 +28,18 @@ export function AutomationWebhookEvents() {
     return (
         <div style={{ ...rowCard, flexDirection: "column", alignItems: "stretch" }}>
             <span style={labelText}>Send a message when</span>
-            {EVENTS.map(({ key, label }) => (
-                <FormSwitch
-                    key={key}
-                    title={label}
-                    value={!!events[key]}
-                    onChange={v => { settings.store.automationWebhookEvents = { ...events, [key]: v }; }}
-                    hideBorder
-                />
-            ))}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "10px 16px", paddingTop: 4 }}>
+                {EVENTS.map(({ key, label }) => (
+                    <Checkbox
+                        key={key}
+                        value={!!events[key]}
+                        onChange={(_, v) => { settings.store.automationWebhookEvents = { ...events, [key]: v }; }}
+                        size={20}
+                    >
+                        <span style={{ color: COLORS.text, fontSize: 14 }}>{label}</span>
+                    </Checkbox>
+                ))}
+            </div>
         </div>
     );
 }

@@ -69,24 +69,30 @@ function useInputWatch(): string {
     return `${info.hookAlive ? "Watching your input" : "Not watching your input"} · last input: ${lastInput}`;
 }
 
-export function StatusCard() {
+type Fix = { problem: string; label: string; run: () => void; };
+
+/** Shows whether Auto Pop can run. When it cannot, one line says why and one button goes where it is fixed. */
+export function StatusCard({ go }: { go?: (page: string) => void; }) {
     const { inputAutomationEnabled } = settings.use(["inputAutomationEnabled"]);
-    const { status, checking, check } = useOcrStatus();
+    const { status } = useOcrStatus();
+    const enter = useEnterStep();
     const watching = useInputWatch();
 
-    const problem = !inputAutomationEnabled
-        ? "Input automation is off, so nothing runs"
-        : status && !status.ready ? "Windows cannot read text yet. Open Windows to fix it" : null;
-    const color = problem ? COLORS.warning : status ? COLORS.positive : COLORS.muted;
+    let fix: Fix | null = null;
+    if (!inputAutomationEnabled) fix = { problem: "Input automation is off, so nothing runs", label: "Turn on", run: () => { settings.store.inputAutomationEnabled = true; } };
+    else if (status && !status.ready) fix = { problem: "Windows cannot read text yet", label: "Language settings", run: () => void Native.openUri("ms-settings:regionlanguage", "shell") };
+    else if (!enter.done) fix = { problem: `Enter the game is not set up: ${lowerFirst(enter.text)}`, label: "Set it up", run: () => go?.("enter") };
+
+    const color = fix ? COLORS.warning : status ? COLORS.positive : COLORS.muted;
 
     return (
-        <div style={{ ...card, display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ ...card, display: "flex", alignItems: "center", gap: 14, minHeight: 56 }}>
             <span style={{ width: 10, height: 10, borderRadius: "50%", background: color, flexShrink: 0 }} />
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={strong}>{problem ?? (status ? "Ready" : "Checking…")}</span>
+                <span style={strong}>{fix?.problem ?? (status ? "Ready" : "Checking…")}</span>
                 <span style={descriptionText}>Any mouse move or key press stops everything until the next snipe. {watching}</span>
             </div>
-            <Button size="small" variant="secondary" disabled={checking} onClick={check}>Check</Button>
+            {fix && (fix.label !== "Set it up" || go) && <Button size="small" variant="secondary" onClick={fix.run}>{fix.label}</Button>}
         </div>
     );
 }
@@ -242,7 +248,7 @@ export function WindowsOverview() {
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-            <StatusCard />
+            <StatusCard go={go} />
             <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>Setup</Heading>
                 <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 0" }}>
