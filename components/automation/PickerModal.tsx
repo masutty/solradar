@@ -48,8 +48,6 @@ const grow = (a: Area, by: number): Area => {
     return { x, y, w: Math.min(100, a.x + a.w + by) - x, h: Math.min(100, a.y + a.h + by) - y };
 };
 
-
-
 function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts: Opts; done: (r: PickResult | null) => void; }) {
     const { mode } = opts;
     const isArea = mode !== "spot" && mode !== "color";
@@ -76,6 +74,8 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
         setError(null);
         setLive(null);
         try {
+            // Dragging in the picker is real input, so the latch is reset before focus and snapshot, which it refuses once tripped
+            await armDisengage();
             const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } });
             if (pid === null) throw { stop: "Roblox is not running" };
             await call({ op: "focus", pid });
@@ -83,8 +83,6 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
                 setBusy(`Taking the snapshot in ${n}. Do not touch the mouse.`);
                 await new Promise(r => setTimeout(r, 1000));
             }
-            // A fresh latch, so an older run that ended on "user is back" does not refuse this snapshot
-            await armDisengage();
             const res = await call<Frame & { frameId: number; }>({ op: "snapshot", pid, save: true });
             setFrame({ w: res.w, h: res.h, png: res.png });
             setView({ zoom: 1, x: 0, y: 0 });
@@ -205,7 +203,10 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
                 if (mine === seq.current) fail(err);
             }
         }, 300);
-        return () => clearTimeout(timer);
+        return () => {
+            clearTimeout(timer);
+            seq.current++;
+        };
     }, [frame, area, spot, mode]);
 
     const confirm = async () => {

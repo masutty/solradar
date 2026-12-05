@@ -16,11 +16,12 @@ interface DragHandleProps {
     onPointerDownHandle: (e: React.PointerEvent<HTMLDivElement>) => void;
     onMoveUp: () => void;
     onMoveDown: () => void;
+    label?: string;
 }
 
 // Hover-revealed handle for dragging a trigger. Arrow keys also work, for keyboard users.
 // The drag itself runs on pointer events in TriggersTab.
-export function DragHandle({ visible, onPointerDownHandle, onMoveUp, onMoveDown }: DragHandleProps) {
+export function DragHandle({ visible, onPointerDownHandle, onMoveUp, onMoveDown, label = "Reorder trigger" }: DragHandleProps) {
     return (
         <div
             className={`vc-sora-orderslot vc-sora-draghandle${visible ? " visible" : ""}`}
@@ -34,7 +35,7 @@ export function DragHandle({ visible, onPointerDownHandle, onMoveUp, onMoveDown 
             onContextMenu={e => e.stopPropagation()}
             tabIndex={0}
             role="button"
-            aria-label="Reorder trigger"
+            aria-label={label}
             title="Drag to reorder · ↑/↓ to move"
             onKeyDown={e => {
                 if (e.key === "ArrowUp") { e.preventDefault(); onMoveUp(); }

@@ -42,6 +42,12 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         if (res && "png" in res) setIcon(res.png);
     };
 
+    const pickName = async () => {
+        const res = await openPicker({ mode: "area", title: "Pick the item name" });
+        const read = res && "reads" in res ? res.reads?.map(r => r.trim()).find(Boolean) : undefined;
+        if (read) setReadName(read);
+    };
+
     const save = () => {
         const durationSec = Number(duration);
         if (!name.trim()) return setError("Give the item a name.");
@@ -78,7 +84,10 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                         <TextInput value={search} placeholder="Heavenly" onChange={setSearch} />
                     </Field>
                     <Field label="Name to read" hint="The whole name the game shows for the selected item. It must match, or nothing is used. Leave it empty to use the name.">
-                        <TextInput value={readName} placeholder={name || "Heavenly Potion"} onChange={setReadName} />
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <div style={{ flex: 1 }}><TextInput value={readName} placeholder={name || "Heavenly Potion"} onChange={setReadName} /></div>
+                            <Button size="small" variant="secondary" onClick={pickName}>Pick on screen</Button>
+                        </div>
                     </Field>
                     <Field label="Description text (optional)" hint="A second check on the description panel.">
                         <TextInput value={describe} onChange={setDescribe} />

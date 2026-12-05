@@ -593,18 +593,23 @@ export function startRoutineRun(snipe: Snipe): void {
     void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false });
 }
 
-/** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. */
-export async function testRoutineOnce(routineId: string, itemId: string): Promise<void> {
+/** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
+export async function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {
     const say: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
+    const refuse = (why: string) => {
+        say.logWarn(`Routine: test refused, ${why}`);
+        return why;
+    };
     const found = lookup(routineId, [{ itemId, total: 1, perUse: 1 }]);
-    if (typeof found === "string") return say.logWarn(`Routine: test refused, ${found}`);
-    if (!found.entries[0].item.testItem) return say.logWarn(`Routine: test refused, ${found.entries[0].item.name} is not marked as a test item`);
-    if (!settings.store.inputAutomationEnabled) return say.logWarn("Routine: test refused, input automation is off");
+    if (typeof found === "string") return refuse(found);
+    if (!found.entries[0].item.testItem) return refuse(`${found.entries[0].item.name} is not marked as a test item`);
+    if (!settings.store.inputAutomationEnabled) return refuse("input automation is off");
     const reason = problem(found.routine, found.entries, true);
-    if (reason) return say.logWarn(`Routine: test refused, ${reason}`);
+    if (reason) return refuse(reason);
 
     const token = open(found.routine, null, say);
     // The click on the test button must not count as the user coming back
     await armDisengage();
     await run(token, { ...found, uri: "", say, test: true });
+    return null;
 }

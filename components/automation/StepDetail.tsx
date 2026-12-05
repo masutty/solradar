@@ -45,12 +45,12 @@ function ColorField({ step, onChange }: { step: Extract<Step, { kind: "checkColo
     );
 }
 
-function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
+function Body({ step, slots, onChange }: { step: Step; slots: boolean; onChange: Patch; }) {
     switch (step.kind) {
         case "click":
             return (
                 <>
-                    <SpotField label="Where to click" spot={step.spot} onChange={spot => onChange({ spot })} />
+                    <SpotField label="Where to click" canSlot={slots} spot={step.spot} onChange={spot => onChange({ spot })} />
                     <NumberField label="Wait after" value={step.afterMs} unit="ms" onChange={afterMs => onChange({ afterMs })} />
                     <NoSpend step={step} onChange={onChange} />
                 </>
@@ -58,7 +58,7 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
         case "clickIfSeen":
             return (
                 <>
-                    <AreaField label="Look here" area={step.area} onChange={area => onChange({ area })} />
+                    <AreaField label="Look here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
                     <ImageRefField label="Picture to click" value={step.image} onChange={image => onChange({ image })} />
                     <NumberField label="Match" hint="0 to 1. Higher is stricter." value={step.minScore} onChange={minScore => onChange({ minScore })} />
                 </>
@@ -68,7 +68,7 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
                 <>
                     <TextRefField label="Text to type" value={step.text} onChange={text => onChange({ text })} />
                     <FormSwitch title="Clear the box first" value={step.clearFirst} onChange={clearFirst => onChange({ clearFirst })} hideBorder />
-                    <FormSwitch title="Press Enter after" value={step.enterAfter} onChange={enterAfter => onChange({ enterAfter })} hideBorder />
+                    <FormSwitch title="Press Enter after" value={step.enterAfter} onChange={enterAfter => onChange(enterAfter ? { enterAfter } : { enterAfter, noSpend: undefined })} hideBorder />
                     {step.enterAfter && <NoSpend step={step} onChange={onChange} />}
                 </>
             );
@@ -86,7 +86,7 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
         case "waitText":
             return (
                 <>
-                    <AreaField label="Read here" area={step.area} onChange={area => onChange({ area })} />
+                    <AreaField label="Read here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
                     <TextRefField label="Wait for text" value={step.text} onChange={text => onChange({ text })} />
                     <NumberField label="Give up after" value={step.timeoutMs} unit="ms" onChange={timeoutMs => onChange({ timeoutMs })} />
                     <OnFailField value={step.onFail} onChange={onFail => onChange({ onFail })} />
@@ -95,18 +95,18 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
         case "checkText":
             return (
                 <>
-                    <AreaField label="Read here" area={step.area} onChange={area => onChange({ area })} />
+                    <AreaField label="Read here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
                     <TextRefField label="Must read" value={step.text} onChange={text => onChange({ text })} />
                     <FormSwitch
                         title="Click to fix it"
                         description="Clicks this spot once, then reads again, before the failure applies."
                         value={!!step.fixBySpot}
-                        onChange={on => onChange({ fixBySpot: on ? { x: 50, y: 50 } : undefined })}
+                        onChange={on => onChange(on ? { fixBySpot: { x: 50, y: 50 } } : { fixBySpot: undefined, noSpend: undefined })}
                         hideBorder
                     />
                     {step.fixBySpot && (
                         <>
-                            <SpotField label="Where to click" spot={step.fixBySpot} onChange={fixBySpot => onChange({ fixBySpot })} />
+                            <SpotField label="Where to click" canSlot={slots} spot={step.fixBySpot} onChange={fixBySpot => onChange({ fixBySpot })} />
                             <NoSpend step={step} onChange={onChange} />
                         </>
                     )}
@@ -124,7 +124,7 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
         case "waitImage":
             return (
                 <>
-                    <AreaField label="Look here" area={step.area} onChange={area => onChange({ area })} />
+                    <AreaField label="Look here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
                     <ImageRefField label="Picture" value={step.image} onChange={image => onChange({ image })} />
                     <Field label="Wait until it is">
                         <Select<"seen" | "gone"> value={step.until} options={[["seen", "Seen"], ["gone", "Gone"]]} onChange={until => onChange({ until })} />
@@ -151,7 +151,7 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
         case "waitChange":
             return (
                 <>
-                    <AreaField label="Watch here" area={step.area} onChange={area => onChange({ area })} />
+                    <AreaField label="Watch here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
                     <NumberField label="Give up after" value={step.timeoutMs} unit="ms" onChange={timeoutMs => onChange({ timeoutMs })} />
                     <OnFailField value={step.onFail} onChange={onFail => onChange({ onFail })} />
                 </>
@@ -171,7 +171,7 @@ function Body({ step, onChange }: { step: Step; onChange: Patch; }) {
     }
 }
 
-export function StepDetail({ step, onChange }: { step: Step; onChange: (step: Step) => void; }) {
+export function StepDetail({ step, slots, onChange }: { step: Step; slots: boolean; onChange: (step: Step) => void; }) {
     const patch: Patch = p => {
         const next = { ...step, ...p } as Step;
         // An undefined value means the field is off, so it must not stay in the stored step
@@ -185,7 +185,7 @@ export function StepDetail({ step, onChange }: { step: Step; onChange: (step: St
                 <span style={{ fontSize: 16, fontWeight: 600, color: COLORS.text }}>{KIND_LABEL[step.kind]}</span>
                 {needsPicture(step) && <span style={{ color: COLORS.warning, fontSize: 13 }}>Needs picture</span>}
             </div>
-            <Body step={step} onChange={patch} />
+            <Body step={step} slots={slots} onChange={patch} />
             <ConditionField value={step.when} onChange={when => patch({ when })} />
         </div>
     );

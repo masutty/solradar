@@ -11,6 +11,7 @@ import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
 import { routineProblem, stopRoutineRun, testRoutineOnce, useRoutineRun } from "../../services/automation/AutomationRunner";
+import { settings } from "../../settings";
 import { AutomationStore, Routine, Step, useAutomation } from "../../stores/AutomationStore";
 import { DragHandle } from "../ui/DragHandle";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
@@ -27,6 +28,12 @@ const getList = (r: Routine, block: Block): Step[] => block === "before" ? r.bef
 
 const withList = (r: Routine, block: Block, list: Step[]): Routine =>
     block === "before" ? { ...r, before: list } : { ...r, loop: { ...(r.loop ?? EMPTY_LOOP), [block]: list } as Loop };
+
+// The same check for Save and Test once
+function validate(r: Routine): string | null {
+    if (!r.name.trim()) return "Give the routine a name.";
+    return routineProblem(r);
+}
 
 function AddStep({ block, onAdd }: { block: Block; onAdd: (kind: Kind) => void; }) {
     return (
@@ -56,7 +63,7 @@ function StepRow({ step, block, index, selected, onSelect, onDragStart, onMove }
                 background: selected ? "var(--background-mod-strong)" : "var(--background-mod-subtle)",
             }}
         >
-            <DragHandle visible onPointerDownHandle={onDragStart} onMoveUp={() => onMove(-1)} onMoveDown={() => onMove(1)} />
+            <DragHandle label="Reorder step" visible onPointerDownHandle={onDragStart} onMoveUp={() => onMove(-1)} onMoveDown={() => onMove(1)} />
             <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
                 <span style={{ ...labelText, fontSize: 13 }}>{KIND_LABEL[step.kind]}{step.when && <span style={descriptionText}> (only if)</span>}</span>
                 <span style={{ ...descriptionText, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{describeStep(step)}</span>
@@ -75,14 +82,19 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
     const chosen = tests.find(i => i.id === pick) ?? tests[0];
     const running = run.status === "running";
 
-    const test = () => {
+    const test = async () => {
         if (!chosen) return;
-        const reason = routineProblem(routine);
+        const reason = validate(routine) ?? (settings.store.inputAutomationEnabled ? null : "Turn on Input automation first.");
         if (reason) return setError(reason);
         setError(null);
         // The runner reads the stored routine, so unsaved changes are saved first
-        if (dirty) AutomationStore.saveRoutine(routine);
-        void testRoutineOnce(routine.id, chosen.id);
+        if (dirty) AutomationStore.saveRoutine({ ...routine, name: routine.name.trim() });
+        try {
+            const refused = await testRoutineOnce(routine.id, chosen.id);
+            if (refused) setError(`Test refused: ${refused}`);
+        } catch (err) {
+            setError(`Test failed: ${(err as Error)?.message ?? String(err)}`);
+        }
     };
 
     return (
@@ -181,8 +193,7 @@ function RoutineEditor({ modalProps, routine }: { modalProps: ModalProps; routin
     };
 
     const save = () => {
-        if (!draft.name.trim()) return setError("Give the routine a name.");
-        const reason = routineProblem(draft);
+        const reason = validate(draft);
         if (reason) return setError(reason);
         AutomationStore.saveRoutine({ ...draft, name: draft.name.trim() });
         modalProps.onClose();
@@ -233,7 +244,7 @@ function RoutineEditor({ modalProps, routine }: { modalProps: ModalProps; routin
                             {step
                                 ? (
                                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                                        <StepDetail step={step} onChange={setStep} />
+                                        <StepDetail step={step} slots={selected?.block === "perItem"} onChange={setStep} />
                                         <div><Button size="small" variant="dangerSecondary" onClick={remove}>Remove step</Button></div>
                                     </div>
                                 )

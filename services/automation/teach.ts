@@ -4,16 +4,23 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { Digit, Item, AutomationStore } from "../../stores/AutomationStore";
+import { AutomationStore, Digit, Item } from "../../stores/AutomationStore";
 import { findRobloxWindow } from "../WindowsAutoPlay";
 import { cropPng } from "./crop";
 import { armDisengage } from "./disengage";
 import { call, isStop } from "./helper";
 import { NAME_VARIANTS, nameMatches, sizeMismatch } from "./match";
-import { AMOUNT_AREA, AMOUNT_CLICK, SLOT_NAME, solsRngPopTemplate } from "./template";
+import { AMOUNT_AREA, AMOUNT_CLICK, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
 
 const DIGITS: Digit[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const SETTLE_MS = 300;
+
+// The area the runner compares, from the stored template, so an edited template teaches the same box
+function amountArea() {
+    const check = AutomationStore.routine(TEMPLATE_ROUTINE_ID)?.loop?.perItem.find(s => s.kind === "checkText" && "item" in s.text && s.text.item === "amount");
+    return check?.kind === "checkText" ? check.area : AMOUNT_AREA;
+}
+
 const quiet = { logInfo() { }, logWarn() { } };
 
 /**
@@ -36,6 +43,7 @@ export async function teachDigits(item: Item, onProgress: (done: number) => void
         const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [SLOT_NAME], variants: NAME_VARIANTS });
         if (!nameMatches(texts[0], item.readName)) return `Slot 1 does not show ${item.readName}. Open the inventory with it selected in the first slot.`;
 
+        const area = amountArea();
         for (const [i, digit] of DIGITS.entries()) {
             onProgress(i);
             const click = await call<{ clicked?: boolean; }>({ op: "click", pid, fx: AMOUNT_CLICK.x, fy: AMOUNT_CLICK.y });
@@ -43,7 +51,7 @@ export async function teachDigits(item: Item, onProgress: (done: number) => void
             await call({ op: "type", pid, text: digit, clear: true, enter: false });
             await new Promise(r => setTimeout(r, SETTLE_MS));
             const frame = await call<{ w: number; h: number; png: string; }>({ op: "snapshot", pid, save: true });
-            AutomationStore.setDigit(digit, await cropPng(frame, AMOUNT_AREA));
+            AutomationStore.setDigit(digit, await cropPng(frame, area));
         }
 
         await call({ op: "type", pid, text: "1", clear: true, enter: false });
