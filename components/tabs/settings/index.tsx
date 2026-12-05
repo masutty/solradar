@@ -676,6 +676,23 @@ function GroupModal({ modalProps, groupKey }: { modalProps: ModalProps; groupKey
     );
 }
 
+function GroupRow({ group }: { group: GroupEntry; }) {
+    const open = () => openGroup(group.key as GroupKey);
+
+    return (
+        <div
+            role="button"
+            tabIndex={0}
+            onClick={open}
+            onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } }}
+            style={{ ...groupBox, display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", cursor: "pointer" }}
+        >
+            <GroupTitle group={group} />
+            <Button size="small" variant="secondary" onClick={e => { e.stopPropagation(); open(); }}>Open</Button>
+        </div>
+    );
+}
+
 // While searching, matching group entries show inline so the search still finds them
 function GroupInline({ group }: { group: GroupEntry; }) {
     return (
@@ -992,9 +1009,8 @@ export function SettingsTab() {
         })
         .filter(b => !q || b.title.toLowerCase().includes(q) || b.entries.length > 0);
 
-    // The groups open from the Auto Pop panel, so they show here only while searching
     const renderEntry = (e: Entry): React.ReactNode => isGroup(e)
-        ? q ? <GroupInline key={e.key} group={e} /> : null
+        ? q ? <GroupInline key={e.key} group={e} /> : <GroupRow key={e.key} group={e} />
         : renderLeaf(e);
 
     return (
