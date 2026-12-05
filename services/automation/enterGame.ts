@@ -9,7 +9,7 @@ import { AutomationStore, EnterGame, PixelCheck } from "../../stores/AutomationS
 import type { WinInputCommand } from "./helper";
 import { PIXEL_TOLERANCE, pixelsMatch } from "./match";
 
-export const NEEDS_ENTER_GAME = "Pick the Play button and something in the game first (Windows, 1. Enter the game)";
+export const NEEDS_ENTER_GAME = "Pick the Play button and something in the game first (Windows, Enter the game)";
 
 type Send = (cmd: WinInputCommand) => Promise<any>;
 

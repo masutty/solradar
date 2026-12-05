@@ -26,6 +26,20 @@
     flex-shrink: 0;
 }
 
+/* Not clickable: names the pages below it, like the groups of Discord's settings menu */
+.vc-sora-editor-navgroup {
+    margin-top: 12px;
+    padding: 4px 10px 2px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    flex-shrink: 0;
+    cursor: default;
+    user-select: none;
+}
+
 .vc-sora-textarea {
     width: 100%;
     min-height: 72px;
@@ -253,7 +267,8 @@
         scrollbar-width: none;
     }
 
-    .vc-sora-editor-navsep {
+    .vc-sora-editor-navsep,
+    .vc-sora-editor-navgroup {
         display: none;
     }
 

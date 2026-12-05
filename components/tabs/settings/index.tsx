@@ -491,7 +491,7 @@ type CustomEntry = {
 };
 
 // A foldable sub-section of entries inside a block.
-type GroupSection = { id: string; label: string; tech?: boolean; /** Starts the setup part of the menu */ setup?: true; entries: Entry[]; };
+type GroupSection = { id: string; label: string; tech?: boolean; /** Small label above this page in the side menu, shown when it differs from the page before */ group?: string; entries: Entry[]; };
 
 type GroupEntry = {
     key: string;
@@ -547,20 +547,20 @@ function useInputAutomationGroups(): GroupEntry[] {
                 { id: "overview", label: "Overview", entries: [
                     { key: "winOverview", search: "overview status steps next step setup last run", node: <WindowsOverview /> },
                 ] },
-                { id: "enter", label: "1. Enter the game", entries: [
+                { id: "enter", label: "Enter the game", group: "Setup", entries: [
                     { id: "winAutoPlay", label: "Click Play after a snipe joins", description: "Waits for Roblox to connect, then looks at the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
                     { key: "winEnterGame", search: "enter the game pick the play button something in the game roll check now pixels color", node: <EnterGameSetup /> },
                 ] },
-                { id: "items", label: "2. Items", entries: [
+                { id: "items", label: "Items", group: "Setup", entries: [
                     { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },
                 ] },
-                { id: "routines", label: "3. Routines", entries: [
+                { id: "routines", label: "Routines", group: "Setup", entries: [
                     { key: "winRoutines", search: "auto pop routines new routine potions keep active", node: <Routines /> },
                 ] },
-                { id: "history", label: "Run history", entries: [
+                { id: "history", label: "Run history", group: "Activity", entries: [
                     { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
                 ] },
-                { id: "advanced", label: "Advanced", tech: true, setup: true, entries: [
+                { id: "advanced", label: "Advanced", tech: true, group: "Other", entries: [
                     { id: "winMaximize", label: "Maximize the window", description: "Maximizes the Roblox window before looking and clicking, so everything is always in the same place." },
                     { id: "winPlayDelayMs", label: "Blind click: delay before the first click (ms)", description: "Only used when no pixels are picked. Wait after Roblox connects for the title screen to load.", tech: true },
                     { id: "winPlayIntervalMs", label: "Blind click: time between clicks (ms)", description: "Only used when no pixels are picked.", tech: true },
@@ -623,9 +623,9 @@ function SectionPages({ sections }: { sections: GroupSection[]; }) {
             <ModalContent style={{ padding: 0, overflow: "hidden" }}>
                 <div className="vc-sora-editor-body">
                     <nav className="vc-sora-editor-nav vc-sora-thin-scroll">
-                        {sections.map(sec => (
+                        {sections.map((sec, i) => (
                             <React.Fragment key={sec.id}>
-                                {sec.setup && <div className="vc-sora-editor-navsep" role="separator" />}
+                                {sec.group && sec.group !== sections[i - 1]?.group && <div className="vc-sora-editor-navgroup">{sec.group}</div>}
                                 <button type="button" className={`vc-sora-editor-navbtn${sec.id === active.id ? " active" : ""}`} onClick={() => setActiveId(sec.id)} aria-current={sec.id === active.id}>
                                     <span className="label">{sec.label}</span>
                                 </button>
