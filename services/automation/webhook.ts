@@ -19,13 +19,14 @@ const COLORS: Record<AutomationEvent, number> = {
     userBack: 0xEB459E,
     itemUsed: 0x4F545C,
     purchaseBlocked: 0xED4245,
+    screenshot: 0x4F545C,
 };
 
 // A picture of the game only helps when something went wrong
-const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", "outOfItem", "purchaseBlocked"]);
+const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", "outOfItem", "purchaseBlocked", "screenshot"]);
 
-// Sent whenever a webhook URL is set, even when the webhook or the event is off, and always with the picture
-const ALWAYS_SENT = new Set<AutomationEvent>(["purchaseBlocked"]);
+// Sent whenever a webhook URL is set, even when the webhook or the event is off, and always with the picture. A screenshot step is its own opt-in.
+const ALWAYS_SENT = new Set<AutomationEvent>(["purchaseBlocked", "screenshot"]);
 
 const SCREENSHOT_FILE = "screenshot.png";
 
@@ -43,16 +44,19 @@ function factLine(line: string): string | null {
 function card(kind: AutomationEvent, title: string, lines: string[], picture: boolean): object {
     const facts: string[] = [];
     const counts: string[] = [];
+    const notes: string[] = [];
     let reason = "";
     for (const line of lines) {
         const fact = factLine(line);
-        if (line.startsWith("Reason: ")) reason = line.slice("Reason: ".length);
+        if (kind === "screenshot" && !fact) notes.push(escapeMd(line));
+        else if (line.startsWith("Reason: ")) reason = line.slice("Reason: ".length);
         else if (fact) facts.push(fact);
         else counts.push(`- ${escapeMd(line)}`);
     }
 
     const parts: object[] = [text(`### ${escapeMd(title)}`)];
     if (facts.length) parts.push(separator(), text(facts.join("\n")));
+    if (notes.length) parts.push(separator(), text(notes.join("\n")));
     if (counts.length) parts.push(separator(), text(["**Items**", ...counts].join("\n")));
     if (reason) parts.push(separator(), text(`**Why**\n> ${escapeMd(reason)}`));
     if (picture) parts.push(separator(), mediaGallery(`attachment://${SCREENSHOT_FILE}`));

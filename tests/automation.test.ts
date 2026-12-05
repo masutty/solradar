@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
-import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, waitNeed } from "../services/automation/plan.ts";
+import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -97,7 +97,10 @@ test("used summary shows items with no total", () => assert.equal(
 
 const NAMES = { w: "Warp Potion", t: "Transcendent Potion", l: "Lucky Potion", h: "Heavenly Potion", r: "Rune of Wind" };
 const nameOf = id => NAMES[id];
-const st = (itemId, mode = "spam", count = null) => ({ itemId, mode, count });
+const st = (itemId, mode = "spam", count = null) => ({ kind: "item", itemId, mode, count });
+const wait = seconds => ({ kind: "wait", seconds });
+const waitEnd = itemId => ({ kind: "waitEnd", itemId });
+const shot = (note = "") => ({ kind: "screenshot", note });
 const plan = (...steps) => ({ id: "p", name: "Plan", triggerIds: [], steps });
 const stock = ids => ids.map(id => ({ id, name: NAMES[id] ?? id, lasts: "roll", icon: "x" }));
 
@@ -152,6 +155,45 @@ test("a test caps every count at 2 and leaves a once step as one use", () => {
     const capped = capForTest(plan(st("r", "once"), st("l", "spam", 10), st("h", "spam", null), st("w", "wait", 1)));
     assert.deepEqual(capped.steps, [st("r", "once"), st("l", "spam", 2), st("h", "spam", 2), st("w", "wait", 1)]);
     assert.deepEqual([...planTotals(capped)], [["r", 1], ["l", 2], ["h", 2], ["w", 1]]);
+});
+
+test("wait, wait until and screenshot steps read in order with Then", () => {
+    assert.equal(describePlan(plan(wait(30), st("w", "wait", 1), waitEnd("w"), shot(), shot("after the warps")), nameOf),
+        "Wait 30 seconds. Then use 1 Warp Potion, waiting for each to end. Then wait until Warp Potion ends. Then take a screenshot. Then take a screenshot (\"after the warps\"). Then stop.");
+    assert.equal(describePlan(plan(waitEnd("w"), wait(1)), nameOf), "Wait until Warp Potion ends. Then wait 1 second. Then stop.");
+    assert.equal(describePlan(plan(shot("  x ")), nameOf), "Take a screenshot (\"x\"). Then stop.");
+});
+test("only item steps count in the totals, and a waited item counts as used by the plan", () => {
+    const p = plan(wait(5), st("l", "spam", 3), waitEnd("w"), shot());
+    assert.deepEqual([...planTotals(p)], [["l", 3]]);
+    assert.ok(planUses(p, "w") && planUses(p, "l") && !planUses(p, "t"));
+    assert.deepEqual(usedItemIds(p), ["l"]);
+});
+test("a test caps a wait at 10 seconds and leaves the other new steps alone", () => {
+    const capped = capForTest(plan(wait(600), wait(4), waitEnd("w"), shot("a")));
+    assert.deepEqual(capped.steps, [wait(10), wait(4), waitEnd("w"), shot("a")]);
+});
+test("a wait needs 1 to 3600 whole seconds and a wait until needs the icon", () => {
+    const bare = [{ id: "w", name: "Warp", lasts: "roll" }];
+    assert.equal(planProblem(plan(wait(3600), shot()), bare), null);
+    assert.match(planProblem(plan(wait(0)), bare), /Step 1: the wait/);
+    assert.match(planProblem(plan(wait(3601)), bare), /Step 1: the wait/);
+    assert.match(planProblem(plan(st("w", "once"), wait(1.5)), bare), /Step 2: the wait/);
+    assert.equal(planProblem(plan(waitEnd("w")), bare), "Step 1 waits for Warp, which has no buff icon");
+    assert.equal(planProblem(plan(waitEnd("w")), bare, false), null);
+    assert.equal(planProblem(plan(waitEnd("w")), [{ ...bare[0], icon: "x" }]), null);
+    assert.match(planProblem(plan(wait(2), waitEnd("x")), bare), /Step 2 uses an item that no longer exists/);
+    assert.deepEqual(waitNeed(plan(waitEnd("w")), bare), { item: bare[0], need: "icon" });
+    assert.ok(isWaitedFor([plan(waitEnd("w"))], "w"));
+});
+test("new steps load, a step with no kind is an item step, bad ones are dropped", () => {
+    const result = cleanPlan({ id: "p", name: "X", steps: [
+        { itemId: "l", mode: "spam", count: 2 }, { kind: "item", itemId: "w", mode: "once", count: null },
+        { kind: "wait", seconds: 30 }, { kind: "wait", seconds: 0 }, { kind: "wait", seconds: 3601 }, { kind: "wait", seconds: "5" },
+        { kind: "waitEnd", itemId: "w" }, { kind: "waitEnd" },
+        { kind: "screenshot", note: "x".repeat(100) }, { kind: "screenshot" }, { kind: "other" },
+    ] });
+    assert.deepEqual(result.steps, [st("l", "spam", 2), st("w", "once"), wait(30), waitEnd("w"), shot("x".repeat(80)), shot()]);
 });
 
 test("a routine of lines becomes steps: start items first, then each line in order", () => {

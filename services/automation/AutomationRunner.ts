@@ -19,7 +19,7 @@ import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { layoutProblem } from "./layout";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
-import { capForTest, planProblem, planTotals } from "./plan";
+import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { planForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
@@ -634,16 +634,19 @@ function iconStepOf(routine: Routine): IconStep | null {
 function problem(routine: Routine, plan: Plan, items: Item[], once: boolean): string | null {
     const invalid = planProblem(plan, items, false);
     if (invalid) return invalid;
-    for (const item of items) {
+    // An item that is only waited for is never used, so it needs no description
+    const used = usedItemIds(plan);
+    for (const item of items.filter(i => used.includes(i.id))) {
         if (!item.describe) return `Set the description of ${item.name} first`;
     }
     // Only a potion the routine waits for needs its icon or its duration
     const needs = once ? null : planProblem(plan, items);
     if (needs) return needs;
     if (!once && !iconStepOf(routine)) {
-        const waited = plan.steps.find(s => s.mode === "wait" && items.find(i => i.id === s.itemId)?.lasts === "roll");
-        if (waited) return `${items.find(i => i.id === waited.itemId)!.name} lasts for rolls, but the click path has no step that waits for the buff icon`;
+        const waited = plan.steps.find(s => s.kind === "item" && s.mode === "wait" && items.find(i => i.id === s.itemId)?.lasts === "roll");
+        if (waited?.kind === "item") return `${items.find(i => i.id === waited.itemId)!.name} lasts for rolls, but the click path has no step that waits for the buff icon`;
     }
+    if (!once && !iconStepOf(routine) && plan.steps.some(s => s.kind === "waitEnd")) return "A step waits for a buff to end, but the click path has no step that waits for the buff icon";
     return routineProblem(routine);
 }
 
@@ -755,15 +758,38 @@ async function waitIconGone(ctx: Ctx, routine: Routine, item: Item): Promise<voi
     }
 }
 
-async function waitTimer(ctx: Ctx, routine: Routine, item: Item): Promise<void> {
-    const until = Date.now() + (item.durationSec ?? 0) * 1000;
-    routineRun.update({ step: `Waiting for ${item.name} to end` });
+async function waitSeconds(ctx: Ctx, routine: Routine, seconds: number): Promise<void> {
+    const until = Date.now() + seconds * 1000;
     ctx.recheck = () => runGuards(ctx, routine);
     try {
         await waitUntil(ctx, 0, async () => Date.now() >= until);
     } finally {
         ctx.recheck = null;
     }
+}
+
+async function waitTimer(ctx: Ctx, routine: Routine, item: Item): Promise<void> {
+    routineRun.update({ step: `Waiting for ${item.name} to end` });
+    await waitSeconds(ctx, routine, item.durationSec ?? 0);
+}
+
+// A look only, so it never focuses Roblox or moves the mouse. A picture that cannot be taken is a warning, and the run goes on.
+async function takeScreenshot(ctx: Ctx, note: string): Promise<void> {
+    let png: string | undefined;
+    try {
+        const look = await send<{ visible?: boolean; png?: string; }>(ctx, { op: "snapshot", pid: ctx.pid, save: true, look: true });
+        if (!look.visible) throw new Error("Roblox is not visible");
+        png = look.png;
+    } catch (err) {
+        if (isStop(err)) throw err;
+        ctx.say.logWarn(`Routine: could not take the screenshot, going on: ${(err as Error).message}`);
+        return;
+    }
+    await recordShot(ctx, note ? `Screenshot: ${note}` : "Screenshot");
+    if (!hook || !png || !eventEnabled("screenshot")) return;
+    const lines = [`Routine: ${routineRun.get().routineName}`, ...note ? [note] : []];
+    void sendAutomationEvent("screenshot", { snipe: hook.snipe ?? undefined, title: "Screenshot", lines, png })
+        .catch(err => logger.warn(`Webhook failed: ${(err as Error).message}`));
 }
 
 // Runs the steps top to bottom. Every pop is one use of one item.
@@ -779,7 +805,23 @@ async function playSteps(ctx: Ctx, routine: Routine, plan: Plan, items: Map<stri
     await runSteps(ctx, routine.before);
 
     for (const [i, step] of plan.steps.entries()) {
+        if (step.kind === "wait") {
+            routineRun.update({ step: `Step ${i + 1}: waiting ${step.seconds} s` });
+            await waitSeconds(ctx, routine, step.seconds);
+            continue;
+        }
+        if (step.kind === "screenshot") {
+            routineRun.update({ step: `Step ${i + 1}: screenshot` });
+            await takeScreenshot(ctx, step.note.trim());
+            continue;
+        }
         const item = items.get(step.itemId)!;
+        if (step.kind === "waitEnd") {
+            routineRun.update({ step: `Step ${i + 1}: wait until ${item.name} ends` });
+            if (await iconShows(ctx, item)) await waitIconGone(ctx, routine, item);
+            else ctx.say.logInfo(`Routine: ${item.name} is not on, going on`);
+            continue;
+        }
         routineRun.update({ step: `Step ${i + 1}: ${item.name}` });
 
         if (step.mode === "once") {
@@ -899,7 +941,8 @@ function lookup(plan: Plan, routineId = TEMPLATE_ROUTINE_ID) {
     const routine = AutomationStore.routine(routineId);
     if (!routine) return "the click path no longer exists";
     const items = new Map<string, Item>();
-    for (const { itemId } of plan.steps) {
+    for (const itemId of new Set(plan.steps.map(stepItemId))) {
+        if (itemId === null) continue;
         const item = AutomationStore.item(itemId);
         if (!item) return "an item no longer exists";
         items.set(itemId, item);
@@ -935,7 +978,7 @@ export function testPlan(planId: string, once: boolean): Promise<string | null> 
     return testRun(TEMPLATE_ROUTINE_ID, plan, once);
 }
 
-const onePotion = (itemId: string, count: number): Plan => ({ id: "test", name: "Test", triggerIds: [], steps: [{ itemId, mode: "wait", count }] });
+const onePotion = (itemId: string, count: number): Plan => ({ id: "test", name: "Test", triggerIds: [], steps: [{ kind: "item", itemId, mode: "wait", count }] });
 
 /** Runs the click path once with a test item and amount 1, with no wait after it. Not tied to a snipe. Returns why it refused, or null once it ran. */
 export function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {
@@ -957,7 +1000,8 @@ async function testRun(routineId: string, stored: Plan | undefined, once: boolea
     const plan = capForTest(stored);
     const found = lookup(plan, routineId);
     if (typeof found === "string") return refuseTest(found);
-    for (const item of found.items.values()) {
+    const used = usedItemIds(plan);
+    for (const item of [...found.items.values()].filter(i => used.includes(i.id))) {
         if (!item.testItem) return refuseTest(`${item.name} is not marked as a test item`);
         if (!isTestItemName(item.readName)) return refuseTest(TEST_ITEMS_NOTE);
     }

@@ -23,7 +23,7 @@ export const ACTION_OPTIONS = [
 const actionOptions = (defaultValue: string) =>
     ACTION_OPTIONS.map(o => ({ ...o, default: o.value === defaultValue }));
 
-export const AUTOMATION_WEBHOOK_EVENTS = { started: true, finished: true, storageFull: true, outOfItem: true, checkFailed: true, userBack: true, itemUsed: false, purchaseBlocked: true };
+export const AUTOMATION_WEBHOOK_EVENTS = { started: true, finished: true, storageFull: true, outOfItem: true, checkFailed: true, userBack: true, itemUsed: false, purchaseBlocked: true, screenshot: true };
 export type AutomationEvent = keyof typeof AUTOMATION_WEBHOOK_EVENTS;
 
 // Known macros and how to find their process.

@@ -100,12 +100,23 @@ export interface Item {
 /** once: 1 use, skipped when missing. spam: one after another with no waiting. wait: use the next one when the effect of the last ends. */
 export type StepMode = "once" | "spam" | "wait";
 
-export interface PlanStep {
+export interface ItemStep {
+    kind: "item";
     itemId: string;
     mode: StepMode;
     /** Uses of the item, 1 each. null: as many as the game has. Not used by "once", which is always 1. */
     count: number | null;
 }
+
+/** One step of a routine. A step stored without `kind` is an item step. */
+export type PlanStep =
+    | ItemStep
+    // 1 to 3600 seconds
+    | { kind: "wait"; seconds: number; }
+    // Until the buff icon of the item is gone
+    | { kind: "waitEnd"; itemId: string; }
+    // A picture of the game for the run history and the webhook. `note` is at most 80 characters.
+    | { kind: "screenshot"; note: string; };
 
 /** What the user calls a routine: steps that run from top to bottom, then stop. */
 export interface Plan {

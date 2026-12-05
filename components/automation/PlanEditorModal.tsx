@@ -12,9 +12,9 @@ import { Paragraph } from "@components/Paragraph";
 import { Alerts, React, TextInput, Tooltip } from "@webpack/common";
 
 import { stopRoutineRun, testPlan, useRoutineRun } from "../../services/automation/AutomationRunner";
-import { describePlan, planProblem } from "../../services/automation/plan";
+import { describePlan, isItemStep, NOTE_MAX, planProblem, TEST_WAIT_SECONDS } from "../../services/automation/plan";
 import { takenTriggers, tickOf, toggleTriggerIds } from "../../services/automation/runsOn";
-import { AutomationStore, Plan, PlanStep, StepMode, useAutomation } from "../../stores/AutomationStore";
+import { AutomationStore, Item, ItemStep, Plan, PlanStep, StepMode, useAutomation } from "../../stores/AutomationStore";
 import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
 import { TriggerIcon } from "../tabs/stats/parts";
 import { DragHandle } from "../ui/DragHandle";
@@ -29,6 +29,10 @@ import { itemsOf } from "./planStatus";
 
 const DEFAULT_COUNT = 10;
 const NEW_ITEM = "__new";
+const ADD_WAIT = "__wait";
+const ADD_WAIT_END = "__waitEnd";
+const ADD_SCREENSHOT = "__screenshot";
+const DEFAULT_WAIT_SECONDS = 30;
 
 const heading: React.CSSProperties = { margin: 0, color: COLORS.text, fontSize: 15, fontWeight: 600 };
 
@@ -74,6 +78,19 @@ function NumberField({ value, label, onChange }: { value: number; label: string;
     );
 }
 
+const glyph = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+
+// Stands in for the item icon on a step that has no item
+function GlyphTile({ kind }: { kind: "clock" | "camera"; }) {
+    return (
+        <span style={{ width: 32, height: 32, borderRadius: 8, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--background-mod-strong)", color: COLORS.muted }}>
+            {kind === "clock"
+                ? <svg {...glyph}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                : <svg {...glyph}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>}
+        </span>
+    );
+}
+
 function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
     const triggers = AutomationStore.triggersUsing("plan", plan.id);
     Alerts.show({
@@ -95,15 +112,17 @@ function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
 
 // The test caps every count at 2 and ends after its first use. A "once" step with no item in the game is skipped, so the next step is tried.
 function confirmTest(plan: Plan, nameOf: (id: string) => string, onConfirm: () => void): void {
-    const firstReal = plan.steps.findIndex(s => s.mode !== "once");
+    const firstReal = plan.steps.findIndex(s => isItemStep(s) && s.mode !== "once");
     const tried = plan.steps.slice(0, firstReal < 0 ? undefined : firstReal + 1);
-    const names = [...new Set(tried.map(s => nameOf(s.itemId)))];
+    const names = [...new Set(tried.filter(isItemStep).map(s => nameOf(s.itemId)))];
+    const longWait = tried.some(s => s.kind === "wait" && s.seconds > TEST_WAIT_SECONDS);
     Alerts.show({
         title: "Run a test",
         body: (
             <>
                 <Paragraph>It clicks in Roblox and uses one of these test items, then stops:</Paragraph>
                 <ul style={{ margin: "8px 0", paddingLeft: 20 }}>{names.map(text => <li key={text}><Paragraph>{text}</Paragraph></li>)}</ul>
+                {longWait && <Paragraph>A test cuts every wait step to {TEST_WAIT_SECONDS} seconds.</Paragraph>}
                 <Paragraph>Do not touch the mouse or keyboard while it runs, or it stops.</Paragraph>
             </>
         ),
@@ -136,6 +155,69 @@ function RunsOnMenu({ initial, taken, onChange, onClose }: { initial: string[]; 
     );
 }
 
+const stepLabel: React.CSSProperties = { ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+
+// The cells of one row after the number badge. They fill grid columns 3 to 6.
+function StepFields({ step, items, onChange, setMode }: { step: PlanStep; items: Item[]; onChange: (step: PlanStep) => void; setMode: (mode: StepMode) => void; }) {
+    const itemOf = (id: string) => items.find(i => i.id === id);
+    const title = (icon: React.ReactNode, text: string) => (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            {icon}
+            <span style={stepLabel}>{text}</span>
+        </div>
+    );
+
+    switch (step.kind) {
+        case "wait":
+            return (
+                <>
+                    {title(<GlyphTile kind="clock" />, "Wait")}
+                    <div style={{ gridColumn: "span 3", display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{ width: 90 }}><NumberField value={step.seconds} label="Seconds to wait" onChange={seconds => onChange({ ...step, seconds })} /></div>
+                        <span style={descriptionText}>seconds</span>
+                    </div>
+                </>
+            );
+        case "waitEnd":
+            return (
+                <>
+                    {title(<ItemIcon item={itemOf(step.itemId)} />, "Wait until it ends")}
+                    <DropSelect value={step.itemId} options={items.map(i => ({ value: i.id, label: i.name }))} onChange={itemId => onChange({ ...step, itemId })} />
+                    <span style={{ gridColumn: "span 2" }} />
+                </>
+            );
+        case "screenshot":
+            return (
+                <>
+                    {title(<GlyphTile kind="camera" />, "Screenshot")}
+                    <div style={{ gridColumn: "span 3" }}>
+                        <TextInput aria-label="Screenshot note" placeholder="Note (optional)" maxLength={NOTE_MAX} value={step.note} onChange={note => onChange({ ...step, note: note.slice(0, NOTE_MAX) })} />
+                    </div>
+                </>
+            );
+    }
+
+    const name = itemOf(step.itemId)?.name ?? "a missing item";
+    return (
+        <>
+            {title(<ItemIcon item={itemOf(step.itemId)} />, name)}
+            <DropSelect<StepMode> value={step.mode} options={MODE_OPTIONS} onChange={setMode} />
+            <div>
+                {step.mode !== "once" && (
+                    <DropSelect<"all" | "some">
+                        value={step.count === null ? "all" : "some"}
+                        options={[{ value: "all", label: "All I have" }, { value: "some", label: "A number" }]}
+                        onChange={v => onChange({ ...step, count: v === "all" ? null : DEFAULT_COUNT })}
+                    />
+                )}
+            </div>
+            <div>
+                {step.mode !== "once" && step.count !== null && <NumberField value={step.count} label={`Number of ${name}`} onChange={count => onChange({ ...step, count })} />}
+            </div>
+        </>
+    );
+}
+
 function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; plan?: Plan; onSaved?: (plan: Plan) => void; }) {
     const { items } = useAutomation();
     const run = useRoutineRun();
@@ -164,15 +246,25 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
             ? `Running "${run.routineName}": ${run.step || "working"}. Do not touch the mouse.`
             : run.endedBecause && run.routineName === stored?.name ? `Test ended: ${run.endedBecause}` : null);
 
-    const setStep = (index: number, patch: Partial<PlanStep>) =>
-        setDraft(d => ({ ...d, steps: d.steps.map((st, i) => i === index ? { ...st, ...patch } : st) }));
+    const setStep = (index: number, next: PlanStep) =>
+        setDraft(d => ({ ...d, steps: d.steps.map((st, i) => i === index ? next : st) }));
 
-    const setMode = (index: number, mode: StepMode) => setStep(index, mode === "once" ? { mode, count: null } : { mode });
+    const setMode = (step: ItemStep, index: number, mode: StepMode) => setStep(index, mode === "once" ? { ...step, mode, count: null } : { ...step, mode });
 
-    const addStep = (itemId: string) => {
-        if (itemId === NEW_ITEM) return openItemEditor();
-        setDraft(d => ({ ...d, steps: [...d.steps, { itemId, mode: "spam", count: null }] }));
+    const pushStep = (step: PlanStep) => setDraft(d => ({ ...d, steps: [...d.steps, step] }));
+
+    const addStep = (choice: string) => {
+        if (choice === NEW_ITEM) return openItemEditor();
+        if (choice === ADD_WAIT) return pushStep({ kind: "wait", seconds: DEFAULT_WAIT_SECONDS });
+        if (choice === ADD_SCREENSHOT) return pushStep({ kind: "screenshot", note: "" });
+        if (choice === ADD_WAIT_END) {
+            const item = items.find(i => i.icon) ?? items[0];
+            return item ? pushStep({ kind: "waitEnd", itemId: item.id }) : openItemEditor();
+        }
+        pushStep({ kind: "item", itemId: choice, mode: "spam", count: null });
     };
+
+    const removeStep = (index: number) => setDraft(d => ({ ...d, steps: d.steps.filter((_, i) => i !== index) }));
 
     const move = (from: number, to: number) => setDraft(d => ({ ...d, steps: reorder(d.steps, from, to) }));
 
@@ -279,30 +371,20 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                 >
                                     <DragHandle label="Reorder step" visible onPointerDownHandle={startDrag(si)} onMoveUp={() => move(si, si - 1)} onMoveDown={() => move(si, si + 1)} />
                                     <span style={badge()}>{si + 1}</span>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                                        <ItemIcon item={items.find(i => i.id === step.itemId)} />
-                                        <span style={{ ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(step.itemId)}</span>
-                                    </div>
-                                    <DropSelect<StepMode> value={step.mode} options={MODE_OPTIONS} onChange={mode => setMode(si, mode)} />
-                                    <div>
-                                        {step.mode !== "once" && (
-                                            <DropSelect<"all" | "some">
-                                                value={step.count === null ? "all" : "some"}
-                                                options={[{ value: "all", label: "All I have" }, { value: "some", label: "A number" }]}
-                                                onChange={v => setStep(si, { count: v === "all" ? null : DEFAULT_COUNT })}
-                                            />
-                                        )}
-                                    </div>
-                                    <div>
-                                        {step.mode !== "once" && step.count !== null && <NumberField value={step.count} label={`Number of ${nameOf(step.itemId)}`} onChange={count => setStep(si, { count })} />}
-                                    </div>
-                                    <SmallIconButton danger tooltip={`Remove step ${si + 1}`} onClick={() => setDraft(d => ({ ...d, steps: d.steps.filter((_, i) => i !== si) }))}><CloseGlyph /></SmallIconButton>
+                                    <StepFields step={step} items={items} onChange={next => setStep(si, next)} setMode={mode => step.kind === "item" && setMode(step, si, mode)} />
+                                    <SmallIconButton danger tooltip={`Remove step ${si + 1}`} onClick={() => removeStep(si)}><CloseGlyph /></SmallIconButton>
                                 </div>
                             ))}
                             <div style={{ width: 240, ...(draft.steps.length > 0 && { marginTop: 4 }) }}>
                                 <DropSelect
                                     placeholder="+ Add step"
-                                    options={[...items.map(i => ({ value: i.id, label: i.name })), { value: NEW_ITEM, label: "New item…" }]}
+                                    options={[
+                                        ...items.map(i => ({ value: i.id, label: i.name })),
+                                        { value: ADD_WAIT, label: "Wait…" },
+                                        { value: ADD_WAIT_END, label: "Wait until a buff ends…" },
+                                        { value: ADD_SCREENSHOT, label: "Take a screenshot" },
+                                        { value: NEW_ITEM, label: "New item…" },
+                                    ]}
                                     onChange={addStep}
                                 />
                             </div>

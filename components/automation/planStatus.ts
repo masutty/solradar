@@ -5,7 +5,7 @@
  */
 
 import { routineProblem } from "../../services/automation/AutomationRunner";
-import { planProblem, waitNeed } from "../../services/automation/plan";
+import { planProblem, usedItemIds, waitNeed } from "../../services/automation/plan";
 import { TEMPLATE_ROUTINE_ID } from "../../services/automation/template";
 import { AutomationStore, Item, Plan } from "../../stores/AutomationStore";
 
@@ -17,7 +17,7 @@ export function planIssue(plan: Plan, items: Item[]): PlanIssue | null {
     const invalid = planProblem(plan, items, false);
     if (invalid) return { message: invalid };
 
-    for (const { itemId } of plan.steps) {
+    for (const itemId of usedItemIds(plan)) {
         const item = items.find(i => i.id === itemId)!;
         if (!item.describe) return { message: `${item.name} has no description yet, so this routine cannot run.`, itemId };
     }
@@ -33,8 +33,8 @@ export function planIssue(plan: Plan, items: Item[]): PlanIssue | null {
 
 // Each item once, in the order of its first step
 export const itemsOf = (plan: Plan, items: Item[]): Item[] =>
-    [...new Set(plan.steps.map(s => s.itemId))].map(id => items.find(x => x.id === id)).filter((i): i is Item => !!i);
+    usedItemIds(plan).map(id => items.find(x => x.id === id)).filter((i): i is Item => !!i);
 
 // "Lucky Potion, Heavenly Potion": the items of the steps, each once
 export const planItemNames = (plan: Plan, items: Item[]): string =>
-    [...new Set(plan.steps.map(s => items.find(i => i.id === s.itemId)?.name ?? "a missing item"))].join(", ");
+    usedItemIds(plan).map(id => items.find(i => i.id === id)?.name ?? "a missing item").join(", ");

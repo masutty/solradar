@@ -5,19 +5,34 @@
  */
 
 // No Vencord imports here, so the node tests can load this file
-import type { Item, Plan, PlanStep, StepMode } from "../../stores/AutomationStore";
+import type { Item, ItemStep, Plan, PlanStep, StepMode } from "../../stores/AutomationStore";
 
 const MODES: StepMode[] = ["once", "spam", "wait"];
 
-const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+export const WAIT_MAX_SECONDS = 3600;
+export const NOTE_MAX = 80;
+/** A test never waits longer than this on a wait step. */
+export const TEST_WAIT_SECONDS = 10;
 
-/** True when the plan uses this item in a step. */
-export const planUses = (plan: Plan, itemId: string): boolean => plan.steps.some(s => s.itemId === itemId);
+const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+const isSeconds = (n: unknown): n is number => isCount(n) && n <= WAIT_MAX_SECONDS;
+
+export const isItemStep = (s: PlanStep): s is ItemStep => s.kind === "item";
+
+/** The id of the item a step names, or null for a step with no item. */
+export const stepItemId = (s: PlanStep): string | null => s.kind === "item" || s.kind === "waitEnd" ? s.itemId : null;
+
+/** True when the plan names this item in a step, to use it or to wait for it to end. */
+export const planUses = (plan: Plan, itemId: string): boolean => plan.steps.some(s => stepItemId(s) === itemId);
+
+/** The ids of the items the plan uses, once each, in order. An item that is only waited for is not used. */
+export const usedItemIds = (plan: Plan): string[] => [...new Set(plan.steps.filter(isItemStep).map(s => s.itemId))];
 
 /** How many uses of one item the plan makes, in the order the items first appear. Null when some step of the item has no limit. */
 export function planTotals(plan: Plan): Map<string, number | null> {
     const totals = new Map<string, number | null>();
     for (const s of plan.steps) {
+        if (!isItemStep(s)) continue;
         const uses = s.mode === "once" ? 1 : s.count;
         const before = totals.get(s.itemId);
         totals.set(s.itemId, before === null || uses === null ? null : (before ?? 0) + uses);
@@ -25,17 +40,34 @@ export function planTotals(plan: Plan): Map<string, number | null> {
     return totals;
 }
 
-/** The plan a test runs: every count is at most 2, and "all I have" is 2. A "once" step stays one use. */
+/** The plan a test runs: every count is at most 2, and "all I have" is 2. A "once" step stays one use. A wait step is at most 10 seconds. */
 export const capForTest = (plan: Plan): Plan => ({
     ...plan,
-    steps: plan.steps.map(s => s.mode === "once" ? s : { ...s, count: Math.min(s.count ?? 2, 2) }),
+    steps: plan.steps.map((s): PlanStep => {
+        if (s.kind === "wait") return { ...s, seconds: Math.min(s.seconds, TEST_WAIT_SECONDS) };
+        if (s.kind !== "item" || s.mode === "once") return s;
+        return { ...s, count: Math.min(s.count ?? 2, 2) };
+    }),
 });
 
 function cleanStep(raw: any): PlanStep | null {
+    switch (raw?.kind) {
+        case "wait":
+            return isSeconds(raw.seconds) ? { kind: "wait", seconds: raw.seconds } : null;
+        case "waitEnd":
+            return typeof raw.itemId === "string" ? { kind: "waitEnd", itemId: raw.itemId } : null;
+        case "screenshot":
+            return { kind: "screenshot", note: typeof raw.note === "string" ? raw.note.slice(0, NOTE_MAX) : "" };
+        case undefined:
+        case "item":
+            break;
+        default:
+            return null;
+    }
     if (typeof raw?.itemId !== "string" || !MODES.includes(raw.mode)) return null;
-    if (raw.mode === "once") return { itemId: raw.itemId, mode: "once", count: null };
+    if (raw.mode === "once") return { kind: "item", itemId: raw.itemId, mode: "once", count: null };
     if (raw.count !== null && !isCount(raw.count)) return null;
-    return { itemId: raw.itemId, mode: raw.mode, count: raw.count };
+    return { kind: "item", itemId: raw.itemId, mode: raw.mode, count: raw.count };
 }
 
 // A routine of the lines model: its start items, then each line in order, each item in order
@@ -71,10 +103,15 @@ export function cleanPlan(raw: any, onMigrated?: (name: string) => void): Plan |
     return { id: raw.id, name: raw.name, triggerIds, steps };
 }
 
-/** The first item that a routine waits for whose effect cannot be watched: it has no icon (roll) or no duration (timer). */
+/** The first item that a routine waits for whose effect cannot be watched: it has no icon (roll) or no duration (timer). A "wait until it ends" step always needs the icon. */
 export function waitNeed(plan: Plan, items: Item[]): { item: Item; need: "icon" | "duration"; } | null {
     for (const step of plan.steps) {
-        if (step.mode !== "wait") continue;
+        if (step.kind === "waitEnd") {
+            const item = items.find(i => i.id === step.itemId);
+            if (item && !item.icon) return { item, need: "icon" };
+            continue;
+        }
+        if (step.kind !== "item" || step.mode !== "wait") continue;
         const item = items.find(i => i.id === step.itemId);
         if (!item) continue;
         if (item.lasts === "roll" && !item.icon) return { item, need: "icon" };
@@ -87,8 +124,17 @@ export function waitNeed(plan: Plan, items: Item[]): { item: Item; need: "icon" 
 export function planProblem(plan: Plan, items: Item[], waits = true): string | null {
     if (!plan.steps.length) return "The routine has no steps";
     for (const [n, step] of plan.steps.entries()) {
+        if (step.kind === "wait") {
+            if (!isSeconds(step.seconds)) return `Step ${n + 1}: the wait must be a whole number of seconds from 1 to ${WAIT_MAX_SECONDS}`;
+            continue;
+        }
+        if (step.kind === "screenshot") continue;
         const item = items.find(i => i.id === step.itemId);
         if (!item) return `Step ${n + 1} uses an item that no longer exists`;
+        if (step.kind === "waitEnd") {
+            if (waits && !item.icon) return `Step ${n + 1} waits for ${item.name}, which has no buff icon`;
+            continue;
+        }
         if (step.mode !== "once" && step.count !== null && !isCount(step.count)) return `${item.name}: the number must be a whole number above 0`;
     }
     const needs = waits ? waitNeed(plan, items) : null;
@@ -98,13 +144,19 @@ export function planProblem(plan: Plan, items: Item[], waits = true): string | n
 
 /** True when some routine waits for this item to end, so it needs its icon or its duration. */
 export const isWaitedFor = (plans: Plan[], itemId: string): boolean =>
-    plans.some(p => p.steps.some(s => s.mode === "wait" && s.itemId === itemId));
+    plans.some(p => p.steps.some(s => (s.kind === "waitEnd" || (s.kind === "item" && s.mode === "wait")) && s.itemId === itemId));
 
 // Only the word Potion takes an s: "Heavenly Potion II" reads "Heavenly Potions II", other names stay as they are
 const plural = (name: string, count: number | null): string => count === 1 ? name : name.replace(/\bPotion\b/, "Potions");
 
-function sentence(step: PlanStep, name: string, first: boolean): string {
+function sentence(step: PlanStep, nameOf: (itemId: string) => string, first: boolean): string {
     const use = first ? "Use" : "Then use";
+    switch (step.kind) {
+        case "wait": return `${first ? "Wait" : "Then wait"} ${step.seconds} ${step.seconds === 1 ? "second" : "seconds"}.`;
+        case "waitEnd": return `${first ? "Wait" : "Then wait"} until ${nameOf(step.itemId)} ends.`;
+        case "screenshot": return `${first ? "Take" : "Then take"} a screenshot${step.note.trim() ? ` ("${step.note.trim()}")` : ""}.`;
+    }
+    const name = nameOf(step.itemId);
     if (step.mode === "once") return `${use} 1 ${name} if you have it.`;
     const what = step.count === null ? `all your ${plural(name, null)}` : `${step.count} ${plural(name, step.count)}`;
     return `${use} ${what}, ${step.mode === "spam" ? "one after another" : "waiting for each to end"}.`;
@@ -113,5 +165,5 @@ function sentence(step: PlanStep, name: string, first: boolean): string {
 /** The "In short" sentence of a plan. */
 export function describePlan(plan: Plan, nameOf: (itemId: string) => string): string {
     if (!plan.steps.length) return "Add a step to see what this routine does.";
-    return [...plan.steps.map((s, i) => sentence(s, nameOf(s.itemId), i === 0)), "Then stop."].join(" ");
+    return [...plan.steps.map((s, i) => sentence(s, nameOf, i === 0)), "Then stop."].join(" ");
 }
