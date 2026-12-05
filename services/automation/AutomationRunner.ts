@@ -19,6 +19,7 @@ import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { LineState, nextInLine, planProblem, startLines, waitNeed } from "./plan";
+import { planForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
@@ -901,10 +902,10 @@ function lookup(plan: Plan, routineId = TEMPLATE_ROUTINE_ID) {
     return { routine, plan, items, entries };
 }
 
-/** Runs the trigger's routine on the Roblox window of this snipe. Does nothing unless every start rule holds. */
+/** Runs the routine that lists this snipe's trigger on the Roblox window of this snipe. Does nothing unless every start rule holds. */
 export function startRoutineRun(snipe: Snipe): void {
-    const auto = snipe.trigger.automation;
-    if (!settings.store.inputAutomationEnabled || !auto?.enabled) return;
+    const planOfTrigger = planForTrigger(AutomationStore.get().plans, snipe.trigger.id);
+    if (!settings.store.inputAutomationEnabled || !planOfTrigger) return;
 
     const refuse = (why: string) => {
         snipe.logWarn(`Routine: not started, ${why}`);
@@ -913,8 +914,7 @@ export function startRoutineRun(snipe: Snipe): void {
     if (!settings.store.winAutoPlay) return refuse("Click Play is off, and a routine needs it to get into the game");
     if (!hasEnterGame(AutomationStore.enterGame())) return refuse(NEEDS_ENTER_GAME);
 
-    const plan = AutomationStore.plan(auto.planId);
-    const found = plan ? lookup(plan) : "the routine no longer exists";
+    const found = lookup(planOfTrigger);
     if (typeof found === "string") return refuse(found);
     const reason = problem(found.routine, found.plan, [...found.items.values()], false);
     if (reason) return refuse(reason);
@@ -929,7 +929,7 @@ export function testPlan(planId: string, once: boolean): Promise<string | null> 
     return testRun(TEMPLATE_ROUTINE_ID, plan, once);
 }
 
-const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", lines: [{ items: [{ itemId, limit, perUse: 1, wait: true }] }] });
+const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", triggerIds: [], lines: [{ items: [{ itemId, limit, perUse: 1, wait: true }] }] });
 
 /** Runs the click path once with a test item and amount 1, with no wait after it. Not tied to a snipe. Returns why it refused, or null once it ran. */
 export function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {

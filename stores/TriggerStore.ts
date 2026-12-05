@@ -10,6 +10,7 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
+import type { LegacyAutomation } from "../services/automation/runsOn";
 import { applyDefaultUpdate, DEFAULT_TRIGGERS, getDefault, isDefaultId, isUpdatable } from "./defaultTriggers";
 import { adoptIcon, inlineIcon } from "./IconStore";
 
@@ -189,11 +190,6 @@ export interface TriggerForwarding {
     };
 }
 
-export interface TriggerAutomation {
-    enabled: boolean;
-    planId: string;
-}
-
 export interface Trigger {
     id: string;
     type: TriggerType;
@@ -206,8 +202,6 @@ export interface Trigger {
     conditions: TriggerConditions;
     forwarding: TriggerForwarding;
     biome?: TriggerBiome;
-    /** A routine to run once the biome is confirmed. Local to this PC: never exported or shared. */
-    automation?: TriggerAutomation;
     /** Rev of the default this trigger was imported or last updated from. Absent on user-made triggers. */
     defaultRev?: number;
     folderId?: string;
@@ -402,17 +396,10 @@ function migrateTrigger(raw: any, adoptIcons = true): Trigger {
     };
 
     if (!hasBiomeCheck(trigger.type)) trigger.forwarding.onDetection.enabled = false;
-    const automation = migrateAutomation(raw.automation);
-    if (automation) trigger.automation = automation;
     if (raw.hidden === true) trigger.hidden = true;
     if (Number.isFinite(raw.defaultRev)) trigger.defaultRev = raw.defaultRev;
     if (typeof raw.folderId === "string" && raw.folderId) trigger.folderId = raw.folderId;
     return trigger;
-}
-
-function migrateAutomation(raw: any): TriggerAutomation | undefined {
-    if (typeof raw?.enabled !== "boolean" || typeof raw.planId !== "string") return undefined;
-    return { enabled: raw.enabled, planId: raw.planId };
 }
 
 const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
@@ -502,6 +489,22 @@ let _resolveReady!: () => void;
 export const triggerStoreReady: Promise<void> = new Promise(res => {
     _resolveReady = res;
 });
+
+let _legacyAutomation: LegacyAutomation[] = [];
+let _hadLegacyAutomation = false;
+
+/** The routine settings an older version stored in the triggers, or null when there are none left to move. */
+export function takeLegacyAutomation(): LegacyAutomation[] | null {
+    const list = _legacyAutomation;
+    _legacyAutomation = [];
+    return _hadLegacyAutomation ? list : null;
+}
+
+/** Saves the triggers without the old routine settings. Call it once the routines hold them. */
+export function finishAutomationMove(): void {
+    _hadLegacyAutomation = false;
+    persist();
+}
 
 // --- Queued persistence ---
 // Writes run one at a time so they can't finish out of order.
@@ -811,7 +814,7 @@ function exportedFolder(f: TriggerFolder, redact?: Set<RedactField>): ExportedFo
 function fileShape(t: Trigger, redact?: Set<RedactField>): object | null {
     const r = redact ? redactTrigger(t, redact) : withInlineIcon(t);
     if (!r) return null;
-    const { folderId, automation: _, ...rest } = r;
+    const { folderId, ...rest } = r;
     const f = getFolder(folderId);
     return f ? { ...rest, folder: exportedFolder(f, redact) } : rest;
 }
@@ -922,7 +925,7 @@ export function downloadTriggerJsonRedacted(trigger: Trigger, options: ExportOpt
 
 export function safeExportDraft(draft: Omit<Trigger, "id">): Omit<Trigger, "id"> {
     const redact = new Set<RedactField>(["conditions", "bypasses", "webhookUrl", "webhookForwarding", "webhookPersonal"]);
-    const { id: _, automation: __, ...rest } = redactTrigger({ id: "", ...draft }, redact)!;
+    const { id: _, ...rest } = redactTrigger({ id: "", ...draft }, redact)!;
     return rest;
 }
 
@@ -965,8 +968,6 @@ export function parseTriggersFile(json: string, opts?: { adoptIcons?: boolean; }
     const ids = new Set<string>();
     const triggers = valid.map(raw => {
         const t: ImportedTrigger = migrateTrigger(raw, opts?.adoptIcons ?? true);
-        // A file never brings a routine, which runs input on this PC
-        delete t.automation;
         // Folders travel as the folder itself, never as an id from someone else's list
         delete t.folderId;
         const folder = migrateFolder(raw.folder);
@@ -989,7 +990,6 @@ export async function importTriggers(incoming: ImportedTrigger[]): Promise<numbe
     const newFolders: TriggerFolder[] = [];
     const added = incoming.map(raw => {
         const t = migrateTrigger(raw);
-        delete t.automation;
         const keep = typeof raw.id === "string" && raw.id !== "" && !used.has(raw.id);
         t.id = keep ? raw.id : crypto.randomUUID();
         used.add(t.id);
@@ -1028,7 +1028,7 @@ function sortKeys(v: unknown): unknown {
 }
 
 function comparable(t: Trigger): string {
-    const { id, folderId, hidden, defaultRev, forwarding, automation, ...rest } = t;
+    const { id, folderId, hidden, defaultRev, forwarding, ...rest } = t;
     const { rev, folder, ...shape } = rest as ImportedTrigger;
     return JSON.stringify(sortKeys(shape));
 }
@@ -1050,8 +1050,6 @@ export async function updateFromFile(incoming: ImportedTrigger[]): Promise<numbe
         const t = migrateTrigger(next);
         t.id = mine.id;
         t.forwarding = mine.forwarding;
-        if (mine.automation) t.automation = mine.automation;
-        else delete t.automation;
         if (mine.folderId) t.folderId = mine.folderId;
         else delete t.folderId;
         if (mine.hidden) t.hidden = true;
@@ -1143,14 +1141,19 @@ export function useFolders(): TriggerFolder[] {
         logger.debug("Stored triggers:", stored);
 
         if (Array.isArray(stored) && stored.length > 0) {
+            // An older version kept the routine to run inside the trigger. The routines take it over, once.
+            _legacyAutomation = stored.flatMap(t => typeof t?.id === "string" && typeof t.automation?.planId === "string"
+                ? [{ triggerId: t.id, enabled: t.automation.enabled === true, planId: t.automation.planId }]
+                : []);
+            _hadLegacyAutomation = stored.some(t => t && typeof t === "object" && "automation" in t);
             _triggers = stored.map(t => migrateTrigger(t));
             // A folder that is gone leaves its triggers outside every folder
             if (foldersLoaded) for (const t of _triggers) if (t.folderId && !getFolder(t.folderId)) delete t.folderId;
             logger.info(`Loaded and migrated ${_triggers.length} triggers.`);
             const adopted = adoptDefaultIds(_triggers);
             if (adopted > 0) logger.info(`Matched ${adopted} triggers to their default.`);
-            // Save right away so migrated fields are stored
-            await DataStore.set(DATASTORE_KEY, _triggers);
+            // Save right away so migrated fields are stored, unless the routines still need the old settings
+            if (!_hadLegacyAutomation) await DataStore.set(DATASTORE_KEY, _triggers);
         } else {
             _triggers = [];
             logger.info("No stored triggers found, starting empty.");

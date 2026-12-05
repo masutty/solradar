@@ -13,11 +13,15 @@ import { Alerts, React, TextInput, Tooltip } from "@webpack/common";
 
 import { stopRoutineRun, testPlan, useRoutineRun } from "../../services/automation/AutomationRunner";
 import { describePlan, planProblem } from "../../services/automation/plan";
+import { takenTriggers, tickOf, toggleTriggerIds } from "../../services/automation/runsOn";
 import { AutomationStore, Plan, PlanItem, useAutomation } from "../../stores/AutomationStore";
+import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
+import { TriggerIcon } from "../tabs/stats/parts";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
+import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
-import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
+import { badge, card, chip, COLORS, descriptionText, labelText } from "../ui/styles";
 import { ItemIcon } from "./ItemIcon";
 import { openItemEditor } from "./ItemEditorModal";
 import { itemsOf } from "./planStatus";
@@ -30,7 +34,7 @@ const heading: React.CSSProperties = { margin: 0, color: COLORS.text, fontSize: 
 // The same column widths on every row, so the fields do not move when the limit field appears
 const ROW_COLUMNS = "28px 40px minmax(0, 1fr) 170px 64px 116px 30px";
 
-const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", lines: [{ items: [] }] });
+const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", lines: [{ items: [] }], triggerIds: [] });
 
 type Position = { line: number; index: number; };
 
@@ -71,7 +75,7 @@ function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
         body: (
             <Paragraph>
                 Delete "{plan.name}"?
-                {triggers.length > 0 && ` Triggers that run it will have no routine: ${triggers.map(t => `"${t.name}"`).join(", ")}.`}
+                {triggers.length > 0 && ` It will no longer run on ${triggers.map(t => `"${t.name}"`).join(", ")}.`}
             </Paragraph>
         ),
         confirmText: "Delete",
@@ -81,6 +85,29 @@ function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
             onDeleted();
         },
     });
+}
+
+function RunsOnMenu({ initial, taken, onChange, onClose }: { initial: string[]; taken: Map<string, string>; onChange: (ids: string[]) => void; onClose: () => void; }) {
+    const triggers = useTriggers().filter(t => hasBiomeCheck(t.type));
+    const [ids, setIds] = React.useState(initial);
+
+    return (
+        <TriggerMenu
+            idPrefix="vc-sora-runs-on"
+            label="Triggers"
+            triggers={triggers}
+            keyOf={t => t.id}
+            tick={keys => tickOf(ids, keys, taken)}
+            onToggle={keys => {
+                const next = toggleTriggerIds(ids, keys, taken);
+                setIds(next);
+                onChange(next);
+            }}
+            note={t => taken.has(t.id) ? <span className="vc-sora-stats-pick-note">Used by {taken.get(t.id)}</span> : null}
+            disabled={t => taken.has(t.id)}
+            onClose={onClose}
+        />
+    );
 }
 
 function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; plan?: Plan; onSaved?: (plan: Plan) => void; }) {
@@ -95,7 +122,9 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const used = itemsOf(draft, items);
     const taken = new Set(draft.lines.flatMap(l => l.items.map(i => i.itemId)));
     const nameOf = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
-    const triggers = AutomationStore.triggersUsing("plan", draft.id);
+    const allTriggers = useTriggers();
+    // An id of a deleted trigger stays in the routine but is not shown
+    const runsOn = draft.triggerIds.map(id => allTriggers.find(t => t.id === id)).filter((t): t is Trigger => !!t);
 
     const saveReason = !draft.name.trim() ? "Give the routine a name." : planProblem(draft, items);
     const notTest = used.find(i => !i.testItem);
@@ -148,6 +177,18 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
         };
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", end, { once: true });
+    };
+
+    const openPicker = (e: React.MouseEvent) => {
+        const taken = takenTriggers(AutomationStore.get().plans, draft.id);
+        openTriggerMenu(e, onClose => (
+            <RunsOnMenu
+                initial={draft.triggerIds}
+                taken={taken}
+                onChange={triggerIds => setDraft(d => ({ ...d, triggerIds }))}
+                onClose={onClose}
+            />
+        ));
     };
 
     const save = () => {
@@ -261,6 +302,30 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                     </section>
 
                     <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <h3 style={heading}>Runs on</h3>
+                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 10, padding: "12px 16px" }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, minHeight: 28 }}>
+                                {runsOn.length === 0 && <span style={descriptionText}>Pick the triggers this routine runs on. It runs after the biome is confirmed.</span>}
+                                {runsOn.map(t => (
+                                    <span key={t.id} style={{ ...chip(COLORS.text), display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "4px 6px 4px 10px" }}>
+                                        <TriggerIcon src={t.iconUrl} size={14} />
+                                        {t.name}
+                                        <button
+                                            type="button"
+                                            aria-label={`Remove ${t.name}`}
+                                            onClick={() => setDraft(d => ({ ...d, triggerIds: d.triggerIds.filter(id => id !== t.id) }))}
+                                            style={{ display: "flex", padding: 2, border: "none", background: "transparent", color: "inherit", cursor: "pointer" }}
+                                        >
+                                            <CloseGlyph />
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                            <div><Button size="small" variant="secondary" onClick={openPicker}>+ Pick triggers</Button></div>
+                        </div>
+                    </section>
+
+                    <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                         <h3 style={heading}>Stop when</h3>
                         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
                             {["The biome ends", "Every line is out of potions", "You touch the mouse or keyboard"].map(text => (
@@ -276,13 +341,6 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                         <span style={{ color: COLORS.brand, fontSize: 12, fontWeight: 700, letterSpacing: "0.04em" }}>IN SHORT</span>
                         <span style={{ color: COLORS.text, fontSize: 14, lineHeight: 1.5 }}>
                             {used.length ? `${describePlan(draft, nameOf)} Stop when the biome ends.` : "Add an item to see what this routine does."}
-                        </span>
-                    </div>
-
-                    <div style={{ ...card, display: "flex", flexDirection: "column", gap: 2, padding: "12px 16px" }}>
-                        <span style={{ ...labelText, fontWeight: 600 }}>Runs on</span>
-                        <span style={descriptionText}>
-                            {triggers.length ? triggers.map(t => t.name).join(", ") : "Pick this routine in a trigger to use it."}
                         </span>
                     </div>
 

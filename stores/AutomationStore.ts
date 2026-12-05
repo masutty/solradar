@@ -9,7 +9,8 @@ import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
-import { getTriggers, Trigger } from "./TriggerStore";
+import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
+import { finishAutomationMove, getTriggers, takeLegacyAutomation, Trigger, triggerStoreReady } from "./TriggerStore";
 
 const logger = new Logger("SolRadar:Automation");
 
@@ -110,6 +111,8 @@ export interface Plan {
     id: string;
     name: string;
     lines: PlanLine[];
+    /** The triggers this routine runs on, once their biome is confirmed. One trigger runs at most one routine. */
+    triggerIds: string[];
 }
 
 export type PixelCheck = { at: Spot; rgb: string; };
@@ -139,7 +142,9 @@ function cleanPlan(raw: any): Plan | null {
         }
         lines.push({ items });
     }
-    return { id: raw.id, name: raw.name, lines };
+    // Ids of triggers that no longer exist stay, because the triggers may not have loaded yet
+    const triggerIds: string[] = Array.isArray(raw.triggerIds) ? [...new Set<string>(raw.triggerIds.filter((id: unknown): id is string => typeof id === "string" && id !== ""))] : [];
+    return { id: raw.id, name: raw.name, lines, triggerIds };
 }
 
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -173,6 +178,7 @@ export const automationStoreReady: Promise<void> = (async () => {
     } catch (e) {
         logger.error("Failed to load automation data:", e);
     }
+    await moveTriggerAutomation();
     const stored = data.routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
     if (stored?.edited && stored.rev !== TEMPLATE_REV) {
         logger.info("The template routine changed, but your edited copy was kept.");
@@ -183,6 +189,21 @@ export const automationStoreReady: Promise<void> = (async () => {
     }
     emit();
 })();
+
+// Once, after both stores loaded: a routine that a trigger named now lists that trigger
+async function moveTriggerAutomation(): Promise<void> {
+    await triggerStoreReady;
+    const legacy = takeLegacyAutomation();
+    if (!legacy) return;
+    const result = moveAutomationToPlans(data.plans, legacy);
+    for (const { triggerId, planId } of result.moved) {
+        logger.info(`Moved trigger ${getTriggers().find(t => t.id === triggerId)?.name ?? triggerId} to routine ${data.plans.find(p => p.id === planId)?.name ?? planId}.`);
+    }
+    data = { ...data, plans: result.plans };
+    // Plans first, so a stop in between runs the move again instead of losing it
+    await persist();
+    finishAutomationMove();
+}
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -224,11 +245,11 @@ export const AutomationStore = {
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
     /** The routines that use this item, so a delete can ask first. */
     plansUsing: (itemId: string): Plan[] => data.plans.filter(p => p.lines.some(l => l.items.some(i => i.itemId === itemId))),
-    /** The triggers that run this routine, or a routine that uses this item, so a delete can ask first. */
+    /** The triggers that run this routine, or a routine that uses this item, so a delete can ask first. A deleted trigger is left out. */
     triggersUsing: (kind: "plan" | "item", id: string): Trigger[] => getTriggers().filter(t => {
-        const planId = t.automation?.planId;
-        if (!planId) return false;
-        return kind === "plan" ? planId === id : !!AutomationStore.plan(planId)?.lines.some(l => l.items.some(i => i.itemId === id));
+        const plan = planForTrigger(data.plans, t.id);
+        if (!plan) return false;
+        return kind === "plan" ? plan.id === id : plan.lines.some(l => l.items.some(i => i.itemId === id));
     }),
     subscribe(fn: () => void): () => void {
         listeners.add(fn);

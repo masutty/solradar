@@ -886,56 +886,6 @@ button.vc-sora-stats-who {
     background: rgb(255 255 255 / 12%);
 }
 
-.vc-sora-stats-pick-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 180px;
-    padding-right: 8px;
-}
-
-.vc-sora-stats-pick-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.vc-sora-stats-pick-count {
-    color: var(--text-muted);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-}
-
-/* Same size and colors as Discord's menu checkbox, plus a dash for a partly ticked folder */
-.vc-sora-stats-pick-box {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
-    border: 2px solid var(--interactive-normal);
-    color: var(--white-500, #fff);
-}
-
-.vc-sora-stats-pick-box.on {
-    background: var(--brand-500);
-    border-color: var(--brand-500);
-}
-
-.vc-sora-stats-pick-folder {
-    display: inline-flex;
-    flex-shrink: 0;
-}
-
-/* On the svg itself, or the hovered menu row turns it white */
-.vc-sora-stats-pick-folder .vc-sora-folder-glyph {
-    color: var(--sora-fc);
-}
-
 /* Outcome filter on the Timing page */
 .vc-sora-stats-outcome {
     display: inline-flex;

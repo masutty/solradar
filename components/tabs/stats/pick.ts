@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-export interface PickTrigger { name: string; iconUrl?: string; }
+export interface PickTrigger { id: string; name: string; iconUrl?: string; }
 export interface PickGroup { folder: { id: string; name: string; } | null; triggers: PickTrigger[]; }
 /** A set of trigger names, or null for all triggers */
 export type Selection = ReadonlySet<string> | null;
@@ -20,13 +20,13 @@ export function pickGroups(
         const folder = folders.find(f => f.id === id);
         if (folder) {
             const inside = triggers.filter(t => t.folderId === id);
-            if (inside.length) groups.push({ folder: { id: folder.id, name: folder.name }, triggers: inside.map(t => ({ name: t.name, iconUrl: t.iconUrl })) });
+            if (inside.length) groups.push({ folder: { id: folder.id, name: folder.name }, triggers: inside.map(t => ({ id: t.id, name: t.name, iconUrl: t.iconUrl })) });
             continue;
         }
         const t = triggers.find(x => x.id === id);
         if (!t) continue;
         const last = groups[groups.length - 1];
-        const item = { name: t.name, iconUrl: t.iconUrl };
+        const item = { id: t.id, name: t.name, iconUrl: t.iconUrl };
         if (last && last.folder === null) last.triggers.push(item);
         else groups.push({ folder: null, triggers: [item] });
     }

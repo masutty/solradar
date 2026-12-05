@@ -116,7 +116,7 @@ function RoutineRow({ plan }: { plan: Plan; }) {
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                 <span style={{ ...strong, fontSize: 15 }}>{plan.name}</span>
                 <span style={descriptionText}>
-                    {[lines && `Keeps on: ${lines}`, triggers.length ? `runs on ${triggers.map(t => t.name).join(", ")}` : "not used by any trigger"].filter(Boolean).join(" · ")}
+                    {[lines && `Keeps on: ${lines}`, triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Runs on no trigger yet"].filter(Boolean).join(" · ")}
                 </span>
             </div>
             {issue
@@ -236,8 +236,8 @@ function useSetupSteps(): Step[] {
     const used = [...new Set(plans.flatMap(plan => AutomationStore.triggersUsing("plan", plan.id).map(t => t.name)))];
     const routinesStep = plans.length === 0 ? { done: false, text: "Make a routine" }
         : issue ? { done: false, text: `${issue.plan.name}: ${issue.issue!.message}` }
-            : unused ? { done: false, text: `${unused.name} is not used by any trigger` }
-                : { done: true, text: `${plans.length} ${plans.length === 1 ? "routine" : "routines"}, used by ${used.join(", ")}` };
+            : unused ? { done: false, text: `${unused.name} does not run on any trigger` }
+                : { done: true, text: `${plans.length} ${plans.length === 1 ? "routine" : "routines"}, running on ${used.join(", ")}` };
 
     return [
         { page: "enter", title: "1. Enter the game", ...enter },

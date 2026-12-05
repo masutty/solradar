@@ -187,3 +187,41 @@ test("a channel just past the tolerance fails", () => {
     assert.ok(pixelsMatch(["#303030"], [{ rgb: "#121212" }], PIXEL_TOLERANCE));
     assert.ok(!pixelsMatch(["#313030"], [{ rgb: "#121212" }], PIXEL_TOLERANCE));
 });
+
+import { moveAutomationToPlans, planForTrigger, takenTriggers, tickOf, toggleTriggerIds } from "../services/automation/runsOn.ts";
+
+const planOf = (id, name, triggerIds) => ({ id, name, lines: [], triggerIds });
+
+test("the routine that lists a trigger runs on it", () => {
+    const plans = [planOf("a", "A", ["t1"]), planOf("b", "B", ["t2"])];
+    assert.equal(planForTrigger(plans, "t2").id, "b");
+    assert.equal(planForTrigger(plans, "t3"), undefined);
+});
+test("taken triggers name the other routine and skip the one being edited", () => {
+    const taken = takenTriggers([planOf("a", "A", ["t1"]), planOf("b", "B", ["t2"])], "a");
+    assert.deepEqual([...taken], [["t2", "B"]]);
+});
+test("the move adds enabled triggers to the routine they named", () => {
+    const { plans, moved } = moveAutomationToPlans(
+        [planOf("a", "A", []), planOf("b", "B", ["t3"])],
+        [
+            { triggerId: "t1", enabled: true, planId: "a" },
+            { triggerId: "t2", enabled: false, planId: "a" },
+            { triggerId: "t3", enabled: true, planId: "a" },
+            { triggerId: "t4", enabled: true, planId: "gone" },
+        ]);
+    assert.deepEqual(plans.map(p => p.triggerIds), [["t1"], ["t3"]]);
+    assert.deepEqual(moved, [{ triggerId: "t1", planId: "a" }]);
+});
+test("the move changes nothing when nothing moves", () => {
+    const list = [planOf("a", "A", [])];
+    assert.equal(moveAutomationToPlans(list, [{ triggerId: "t1", enabled: false, planId: "a" }]).plans, list);
+});
+test("a picker toggle never adds a trigger that another routine holds", () => {
+    const taken = new Map([["t2", "B"]]);
+    assert.deepEqual(toggleTriggerIds(["t0"], ["t1", "t2"], taken), ["t0", "t1"]);
+    assert.equal(tickOf(["t1"], ["t1", "t2"], taken), "on");
+    assert.deepEqual(toggleTriggerIds(["t0", "t1"], ["t1", "t2"], taken), ["t0"]);
+    assert.equal(tickOf([], ["t2"], taken), "off");
+    assert.equal(tickOf(["t1"], ["t1", "t3"], taken), "part");
+});
