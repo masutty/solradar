@@ -1,0 +1,18 @@
+// @ts-nocheck
+// Run by `node --test`, so imports use the .ts extension.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { amountMatches, looksLike, nameMatches, planRound } from "../services/automation/match.ts";
+
+test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
+test("II never matches III", () => assert.ok(!nameMatches(["Fortune Potion II"], "Fortune Potion III")));
+test("size L is not the plain potion", () => assert.ok(!nameMatches(["Lucky Potion L", "Lucky Potion XL"], "Lucky Potion")));
+test("Heavenly Potion is not Heavenly Potion I", () => assert.ok(!nameMatches(["Heavenly Potion"], "Heavenly Potion I")));
+test("empty read never matches", () => assert.ok(!nameMatches(["", "Vortune"], "Fortune Potion III")));
+test("amount 150 reads", () => assert.ok(amountMatches(["150"], 150)));
+test("amount 15 is not 150", () => assert.ok(!amountMatches(["15"], 150)));
+test("popup title read loosely", () => assert.ok(looksLike("noily Rewords", "Daily Rewards")));
+test("unrelated text is not a popup", () => assert.ok(!looksLike("Inventory", "Daily Rewards")));
+test("plan uses min(perUse, left) and skips out items", () => assert.deepEqual(
+    planRound([{ itemId: "h", left: 7, perUse: 10, out: false }, { itemId: "o", left: 10, perUse: 1, out: true }, { itemId: "b", left: 0, perUse: 1, out: false }]),
+    [{ itemId: "h", amount: 7 }]));
