@@ -10,6 +10,7 @@ import { React } from "@webpack/common";
 
 import { usedSummary } from "../../../services/automation/history";
 import { hasEnterGame } from "../../../services/automation/enterGame";
+import { isWaitedFor } from "../../../services/automation/plan";
 import { settings } from "../../../settings";
 import { AutomationStore, EnterGame, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
 import { useRunHistory } from "../../../stores/RunHistoryStore";
@@ -156,16 +157,18 @@ export function Routines() {
     );
 }
 
-function itemNote(item: Item): { text: string; warn: boolean; } {
+// The icon or duration only matters when a routine waits for the potion to end
+function itemNote(item: Item, waited: boolean): { text: string; warn: boolean; } {
     if (!item.describe) return { text: "Needs its description", warn: true };
-    if (item.lasts === "roll" && !item.icon) return { text: "Needs its icon", warn: true };
-    if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return { text: "Needs its duration", warn: true };
-    const lasts = item.lasts === "roll" ? "Until its icon goes" : `${item.durationSec} s`;
-    return { text: item.testItem ? `Test item · ${lasts}` : lasts, warn: false };
+    if (waited && item.lasts === "roll" && !item.icon) return { text: "Needs its icon", warn: true };
+    if (waited && item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return { text: "Needs its duration", warn: true };
+    const lasts = item.lasts === "roll" ? (item.icon ? "Until its icon goes" : "") : item.durationSec ? `${item.durationSec} s` : "";
+    return { text: item.testItem ? (lasts ? `Test item · ${lasts}` : "Test item") : lasts || "Ready", warn: false };
 }
 
 function ItemCard({ item }: { item: Item; }) {
-    const note = itemNote(item);
+    const waited = isWaitedFor(useAutomation().plans, item.id);
+    const note = itemNote(item, waited);
     const open = () => openItemEditor(item);
 
     return (
@@ -223,7 +226,7 @@ function useSetupSteps(): Step[] {
     const { plans, items } = useAutomation();
     const enter = useEnterStep();
 
-    const badItem = items.map(item => ({ item, note: itemNote(item) })).find(x => x.note.warn);
+    const badItem = items.map(item => ({ item, note: itemNote(item, isWaitedFor(plans, item.id)) })).find(x => x.note.warn);
     const itemsStep = items.length === 0 ? { done: false, text: "Add an item" }
         : badItem ? { done: false, text: `${badItem.item.name} ${lowerFirst(badItem.note.text)}` }
             : { done: true, text: `${items.length} ${items.length === 1 ? "item" : "items"} ready` };

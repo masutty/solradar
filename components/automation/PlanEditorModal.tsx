@@ -114,7 +114,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
 
     const addItem = (line: number, itemId: string) => {
         if (itemId === NEW_ITEM) return openItemEditor();
-        setLine(line, list => [...list, { itemId, limit: null, perUse: 1 }]);
+        setLine(line, list => [...list, { itemId, limit: null, perUse: 1, wait: false }]);
     };
 
     const move = (line: number, from: number, to: number) => {
@@ -230,6 +230,16 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                                     <span style={{ ...descriptionText, whiteSpace: "nowrap" }}>at a time</span>
                                                 </div>
                                                 <SmallIconButton tooltip={`Remove ${nameOf(it.itemId)}`} onClick={() => setLine(li, list => list.filter((_, i) => i !== ii))}><CloseGlyph /></SmallIconButton>
+                                                <div style={{ gridColumn: "3 / -1", display: "flex", alignItems: "center", gap: 10, minHeight: 36 }}>
+                                                    <div style={{ width: 200, flexShrink: 0 }}>
+                                                        <DropSelect<"spam" | "wait">
+                                                            value={it.wait ? "wait" : "spam"}
+                                                            options={[{ value: "spam", label: "One after another" }, { value: "wait", label: "Wait until it ends" }]}
+                                                            onChange={v => setItem(li, ii, { wait: v === "wait" })}
+                                                        />
+                                                    </div>
+                                                    <span style={descriptionText}>{it.wait ? "Uses the next one when its effect ends." : "Uses the next one right away, without waiting."}</span>
+                                                </div>
                                             </div>
                                         );
                                     })}

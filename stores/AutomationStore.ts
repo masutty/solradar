@@ -85,6 +85,7 @@ export interface Item {
     readName: string;
     /** Base64 PNG, the middle of the buff icon. */
     icon?: string;
+    /** Only needed when a routine waits for the item to end. */
     lasts: "roll" | "timer";
     /** Timer items: how long one lasts. */
     durationSec?: number;
@@ -98,6 +99,8 @@ export interface PlanItem {
     /** null: as many as the game has */
     limit: number | null;
     perUse: number;
+    /** false: use them one after another with no wait. true: keep it on and use the next one when its effect ends. */
+    wait: boolean;
 }
 
 export interface PlanLine { items: PlanItem[]; }
@@ -131,7 +134,8 @@ function cleanPlan(raw: any): Plan | null {
         const items: PlanItem[] = [];
         for (const it of line.items) {
             if (typeof it?.itemId !== "string" || !isCount(it.perUse) || (it.limit !== null && !isCount(it.limit))) return null;
-            items.push({ itemId: it.itemId, limit: it.limit, perUse: it.perUse });
+            // A routine stored before this choice existed keeps its potion on
+            items.push({ itemId: it.itemId, limit: it.limit, perUse: it.perUse, wait: it.wait !== false });
         }
         lines.push({ items });
     }

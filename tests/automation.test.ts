@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { outcomeOf, pruneRuns, usedSummary } from "../services/automation/history.ts";
-import { describePlan, nextInLine, planProblem, startLines } from "../services/automation/plan.ts";
+import { describePlan, nextInLine, planProblem, startLines, waitNeed } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -96,45 +96,67 @@ test("used summary shows items with no total", () => assert.equal(
 
 const NAMES = { w: "Warp Potion", t: "Transcendence", s: "Tidal Shifter", h: "Heavenly Potion II", o: "Oblivion Potion" };
 const nameOf = id => NAMES[id];
-const it = (itemId, limit = null, perUse = 1) => ({ itemId, limit, perUse });
+const it = (itemId, limit = null, perUse = 1, wait = true) => ({ itemId, limit, perUse, wait });
 const plan = (...lines) => ({ id: "p", name: "Plan", lines: lines.map(items => ({ items })) });
 const stock = ids => ids.map(id => ({ id, name: NAMES[id] ?? id }));
 
 test("a line uses the first item with some left, min(perUse, left)", () => {
-    const line = { items: [{ itemId: "h", left: 7, perUse: 10, out: false }, { itemId: "o", left: 10, perUse: 1, out: false }] };
-    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 7 });
+    const line = { items: [{ itemId: "h", left: 7, perUse: 10, wait: true, out: false }, { itemId: "o", left: 10, perUse: 1, wait: true, out: false }] };
+    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 7, wait: true });
 });
 test("a line skips out items and items with nothing left", () => {
-    const line = { items: [{ itemId: "h", left: 3, perUse: 1, out: true }, { itemId: "t", left: 0, perUse: 1, out: false }, { itemId: "o", left: Infinity, perUse: 2, out: false }] };
-    assert.deepEqual(nextInLine(line), { itemId: "o", amount: 2 });
+    const line = { items: [{ itemId: "h", left: 3, perUse: 1, wait: true, out: true }, { itemId: "t", left: 0, perUse: 1, wait: true, out: false }, { itemId: "o", left: Infinity, perUse: 2, wait: true, out: false }] };
+    assert.deepEqual(nextInLine(line), { itemId: "o", amount: 2, wait: true });
 });
 test("a line with every item out or used up is done", () => {
-    assert.equal(nextInLine({ items: [{ itemId: "h", left: 0, perUse: 1, out: false }, { itemId: "o", left: 4, perUse: 1, out: true }] }), null);
+    assert.equal(nextInLine({ items: [{ itemId: "h", left: 0, perUse: 1, wait: true, out: false }, { itemId: "o", left: 4, perUse: 1, wait: true, out: true }] }), null);
     assert.equal(nextInLine({ items: [] }), null);
 });
 test("no limit starts as Infinity and stays usable", () => {
     const [line] = startLines(plan([it("w"), it("t", 5, 2)]));
     assert.deepEqual(line.items.map(i => i.left), [Infinity, 5]);
     line.items[0].left -= 1;
-    assert.deepEqual(nextInLine(line), { itemId: "w", amount: 1 });
+    assert.deepEqual(nextInLine(line), { itemId: "w", amount: 1, wait: true });
 });
 
 test("one line reads one after another, then the next items", () => {
     assert.equal(
         describePlan(plan([it("w"), it("t"), it("s")]), nameOf),
-        "Keep Warp Potion on, one after another. When it runs out, use Transcendence, then Tidal Shifter.");
+        "Keep Warp Potion on, waiting for each to end. When it runs out, use Transcendence, then Tidal Shifter.");
 });
 test("lines run at the same time", () => {
     assert.equal(
         describePlan(plan([it("w"), it("t")], [it("h", 50), it("o")]), nameOf),
-        "Keep Warp Potion on, one after another. When it runs out, use Transcendence. At the same time, keep Heavenly Potion II on (up to 50). When it runs out, use Oblivion Potion.");
+        "Keep Warp Potion on, waiting for each to end. When it runs out, use Transcendence. At the same time, keep Heavenly Potion II on (up to 50), waiting for each to end. When it runs out, use Oblivion Potion.");
 });
 test("an amount per use shows N at a time", () => {
     assert.equal(
         describePlan(plan([it("w", null, 2), it("t", 6, 3)]), nameOf),
-        "Keep Warp Potion (2 at a time) on, one after another. When it runs out, use Transcendence (3 at a time, up to 6).");
+        "Keep Warp Potion (2 at a time) on, waiting for each to end. When it runs out, use Transcendence (3 at a time, up to 6).");
 });
 
+test("a potion used one after another is the next in its line again and again", () => {
+    const [line] = startLines(plan([it("h", 2, 1, false), it("o", null, 1, false)]));
+    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 1, wait: false });
+    line.items[0].left -= 1;
+    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 1, wait: false });
+    line.items[0].left -= 1;
+    assert.deepEqual(nextInLine(line), { itemId: "o", amount: 1, wait: false });
+});
+test("one after another reads as use, with no waiting", () => {
+    assert.equal(
+        describePlan(plan([it("w", null, 1, true)], [it("h", 50, 1, false), it("o", null, 2, false)]), nameOf),
+        "Keep Warp Potion on, waiting for each to end. At the same time, use Heavenly Potion II one after another (up to 50). When it runs out, use Oblivion Potion (one after another, 2 at a time).");
+    assert.equal(describePlan(plan([it("h", null, 1, false)]), nameOf), "Use Heavenly Potion II one after another.");
+});
+test("only a potion a routine waits for needs its icon or duration", () => {
+    const bare = [{ id: "h", name: "Heavenly", lasts: "roll" }, { id: "w", name: "Warp", lasts: "roll" }, { id: "t", name: "Timed", lasts: "timer", durationSec: 0 }];
+    assert.equal(waitNeed(plan([it("h", null, 1, false)]), bare), null);
+    assert.deepEqual(waitNeed(plan([it("h", null, 1, false)], [it("w")]), bare), { item: bare[1], need: "icon" });
+    assert.deepEqual(waitNeed(plan([it("t")]), bare), { item: bare[2], need: "duration" });
+    assert.equal(waitNeed(plan([it("w")]), [{ ...bare[1], icon: "x" }]), null);
+    assert.equal(planProblem(plan([it("h", null, 1, false)]), bare), null);
+});
 test("a plan needs lines, items, known items and whole numbers", () => {
     const items = stock(["w", "t"]);
     assert.equal(planProblem(plan([it("w")]), items), null);

@@ -17,8 +17,8 @@ import { armDisengage, disarmDisengage, stopReason, USER_BACK, USER_MOVED } from
 import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
-import { LineState, nextInLine, planProblem, startLines } from "./plan";
+import { atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { LineState, nextInLine, planProblem, startLines, waitNeed } from "./plan";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
@@ -75,6 +75,8 @@ interface Ctx {
     onSpend: (() => void) | null;
     // The items whose buff icon was seen after their Use in this item pass
     iconSeen: Set<string>;
+    // The item of this pass is used one after another: it is not waited for, so its buff icon is not looked for after the Use
+    spam: boolean;
     // The per-item step that waits for the buff icon, which also tells what is active
     iconStep: IconStep | null;
     loaded: Set<string>;
@@ -510,6 +512,8 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             await runChecks(ctx, [step]);
             return;
         case "waitImage": {
+            // A potion used one after another may be gone from the buff bar before this looks
+            if ("item" in step.image && step.until === "seen" && ctx.spam) return;
             const pics = await pictures(ctx, step.image);
             if (!pics.length) return;
             const area = place(ctx, step.area);
@@ -628,11 +632,12 @@ function problem(routine: Routine, plan: Plan, items: Item[], once: boolean): st
     for (const item of items) {
         if (!item.describe) return `Set the description of ${item.name} first`;
     }
-    for (const item of items) {
-        if (once) break;
-        if (item.lasts === "roll" && !iconStepOf(routine)) return `${item.name} lasts for rolls, but the click path has no step that waits for the buff icon`;
-        if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of its effect cannot be seen`;
-        if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
+    // Only a potion the routine waits for needs its icon or its duration
+    const needs = once ? null : waitNeed(plan, items);
+    if (needs) return needs.need === "icon" ? `${needs.item.name} has no buff icon, so the end of its effect cannot be seen` : `${needs.item.name} has no duration`;
+    if (!once && !iconStepOf(routine)) {
+        const waited = plan.lines.flatMap(l => l.items).find(r => r.wait && items.find(i => i.id === r.itemId)?.lasts === "roll");
+        if (waited) return `${items.find(i => i.id === waited.itemId)!.name} lasts for rolls, but the click path has no step that waits for the buff icon`;
     }
     return routineProblem(routine);
 }
@@ -684,16 +689,17 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
     await runGuards(ctx, routine);
     await runSteps(ctx, routine.before);
 
-    // A potion that already runs is not used again
+    // A potion that already runs is not used again. One used one after another never counts as on.
     const showing = new Set<string>();
-    const all = [...items.values()];
+    const waited = new Set(lines.flatMap(l => l.items).filter(r => r.wait).map(r => r.itemId));
+    const all = [...items.values()].filter(i => waited.has(i.id));
     routineRun.update({ step: "Looking at the buff bar" });
     await waitUntil(ctx, DETECT_MS, async () => {
         for (const id of await activeIcons(ctx, all)) showing.add(id);
         return all.every(i => showing.has(i.id));
     }, null);
     lines.forEach((line, i) => {
-        const on = line.items.find(it => showing.has(it.itemId));
+        const on = line.items.find(it => it.wait && showing.has(it.itemId));
         if (!on) return;
         active[i] = { itemId: on.itemId, until: null, since: null };
         ctx.say.logInfo(`Routine: ${items.get(on.itemId)!.name} is already on`);
@@ -728,6 +734,16 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
         return freed;
     };
 
+    // Between two pops of a potion used one after another, the lines that wait still need to see their icon go.
+    // One look is not enough, because the hold needs probes that follow each other closely. So while a watched icon is missing, keep probing until it settles or returns.
+    const settleWaited = async () => {
+        if (await probe()) return;
+        const missing = () => active.some(a => !!a && a.until === null && a.since !== null);
+        if (!missing()) return;
+        routineRun.update({ step: "Checking if an effect ended" });
+        await waitUntil(ctx, GONE_HOLD_MS + 2 * PROBE_MS, async () => await probe() || !missing());
+    };
+
     for (; ;) {
         ctx.recheck = null;
 
@@ -747,6 +763,7 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
                 ctx.baseline = null;
                 ctx.spent = false;
                 ctx.iconSeen.delete(item.id);
+                ctx.spam = !next.wait;
                 ctx.onSpend = () => {
                     row.left -= amount;
                     used[item.name] = (used[item.name] ?? 0) + amount;
@@ -770,15 +787,20 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
 
                 ctx.say.logInfo(`Routine: used ${amount} ${item.name}`);
                 if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${item.name}`, undefined, [`Used ${amount} ${item.name}`]);
-                active[li] = { itemId: item.id, until: item.lasts === "timer" ? Date.now() + amount * (item.durationSec ?? 0) * 1000 : null, since: null };
+                // A potion used one after another leaves its line free, so the next pass uses the next one
+                if (next.wait) active[li] = { itemId: item.id, until: item.lasts === "timer" ? Date.now() + amount * (item.durationSec ?? 0) * 1000 : null, since: null };
                 // The hold counts only probes made since this use
                 active.forEach(a => { if (a) a.since = null; });
                 lastProbe = null;
                 if (ctx.test) return end("test round done", false);
+                if (!next.wait) await settleWaited();
                 break;
             }
         }
 
+        // A free line that still has an item uses it one after another, so there is nothing to wait for yet
+        const spamming = lines.some((l, i) => !active[i] && nextInLine(l));
+        if (spamming) continue;
         // A line that is free here has no item left to use
         if (active.every(a => !a)) return end("every item was used or is out", false);
 
@@ -828,7 +850,7 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
     const { routine, plan, items, entries, uri, say, rec, test } = opts;
     const ctx: Ctx = {
         token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
-        selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
+        selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(), spam: false,
         iconStep: iconStepOf(routine), loaded: new Set(), recheck: null,
     };
     routineRun.update({ totals: totalsOf(entries) });
@@ -907,7 +929,7 @@ export function testPlan(planId: string, once: boolean): Promise<string | null> 
     return testRun(TEMPLATE_ROUTINE_ID, plan, once);
 }
 
-const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", lines: [{ items: [{ itemId, limit, perUse: 1 }] }] });
+const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", lines: [{ items: [{ itemId, limit, perUse: 1, wait: true }] }] });
 
 /** Runs the click path once with a test item and amount 1, with no wait after it. Not tied to a snipe. Returns why it refused, or null once it ran. */
 export function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {

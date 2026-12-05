@@ -103,7 +103,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
 
     const save = () => {
         if (!shownName) return setError("Give the item a name.");
-        if (lasts === "timer" && !(durationSec > 0)) return setError("Enter how many seconds one lasts.");
+        if (lasts === "timer" && duration.trim() && !(durationSec > 0)) return setError("Enter how many seconds one lasts, or leave it empty.");
 
         const wanted = normalizeDescribe(describe);
         const clash = wanted && AutomationStore.get().items.find(i => i.id !== item?.id && i.describe && normalizeDescribe(i.describe) === wanted);
@@ -116,7 +116,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
             readName: readName.trim() || shownName,
             icon,
             lasts,
-            durationSec: lasts === "timer" ? durationSec : undefined,
+            durationSec: lasts === "timer" && durationSec > 0 ? durationSec : undefined,
             describe: describe.trim() || undefined,
             testItem: testItem && mayTest,
         });
@@ -172,8 +172,8 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                         {justRead && <span style={descriptionText}>Check that this is the line of {shownName || "this item"}, selected in the game.</span>}
                     </Step>
 
-                    <Step n={3} done={!!icon} title="Its buff icon">
-                        <span style={descriptionText}>Use one in the game, then pick its icon from the buff bar. It tells when the effect is over.</span>
+                    <Step n={3} done={!!icon} title="Its buff icon (optional)">
+                        <span style={descriptionText}>Only needed when a routine waits for this potion to end. Use one in the game, then pick its icon from the buff bar. It tells when the effect is over.</span>
                         <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 48 }}>
                             <div style={{ width: 48, height: 48, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, background: "var(--background-mod-normal)", border: "1px solid var(--background-mod-strong)" }}>
                                 {icon && <img src={`data:image/png;base64,${icon}`} style={{ maxWidth: 40, maxHeight: 40, objectFit: "contain", imageRendering: "pixelated" }} />}
@@ -184,7 +184,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                         </div>
                     </Step>
 
-                    <Step n={4} done={lasts === "roll" || durationSec > 0} title="How long it lasts">
+                    <Step n={4} done={lasts === "roll" || durationSec > 0} title="How long it lasts (optional)">
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 32 }}>
                             <Button size="small" variant={lasts === "roll" ? "primary" : "secondary"} onClick={() => setLasts("roll")}>Until its icon goes</Button>
                             <Button size="small" variant={lasts === "timer" ? "primary" : "secondary"} onClick={() => setLasts("timer")}>A set time</Button>
@@ -197,8 +197,8 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                         </div>
                         <span style={descriptionText}>
                             {lasts === "roll"
-                                ? "Best for roll potions like Warp. The routine waits until the icon leaves the buff bar."
-                                : "The routine waits this long after each use."}
+                                ? "Best for roll potions like Warp. The routine waits until the icon leaves the buff bar. Only needed when a routine waits for this potion to end."
+                                : "The routine waits this long after each use. Only needed when a routine waits for this potion to end."}
                         </span>
                     </Step>
 

@@ -5,7 +5,7 @@
  */
 
 import { routineProblem } from "../../services/automation/AutomationRunner";
-import { planProblem } from "../../services/automation/plan";
+import { planProblem, waitNeed } from "../../services/automation/plan";
 import { TEMPLATE_ROUTINE_ID } from "../../services/automation/template";
 import { AutomationStore, Item, Plan } from "../../stores/AutomationStore";
 
@@ -20,9 +20,11 @@ export function planIssue(plan: Plan, items: Item[]): PlanIssue | null {
     for (const { itemId } of plan.lines.flatMap(l => l.items)) {
         const item = items.find(i => i.id === itemId)!;
         if (!item.describe) return { message: `${item.name} has no description yet, so this routine cannot run.`, itemId };
-        if (item.lasts === "roll" && !item.icon) return { message: `${item.name} has no buff icon yet, so this routine cannot run.`, itemId };
-        if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return { message: `${item.name} has no duration yet, so this routine cannot run.`, itemId };
     }
+
+    // Only a potion the routine waits for needs its icon or its duration
+    const needs = waitNeed(plan, items);
+    if (needs) return { message: `${needs.item.name} has no ${needs.need === "icon" ? "buff icon" : "duration"} yet, and this routine waits for it to end, so it cannot run.`, itemId: needs.item.id };
 
     const path = AutomationStore.routine(TEMPLATE_ROUTINE_ID);
     const broken = path ? routineProblem(path) : "the click path no longer exists";
