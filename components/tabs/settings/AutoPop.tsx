@@ -8,17 +8,14 @@ import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { React } from "@webpack/common";
 
-import { usedSummary } from "../../../services/automation/history";
 import { settings } from "../../../settings";
 import { AutomationStore, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
-import { useRunHistory } from "../../../stores/RunHistoryStore";
 import { Native } from "../../../utils";
 import { useOcrStatus } from "../../automation/AutomationLists";
 import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor } from "../../automation/PlanEditorModal";
 import { itemsOf, planIssue, planLines } from "../../automation/planStatus";
-import { OutcomeChip, openRunDetail, runDuration } from "../../automation/RunDetailModal";
 import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 
 export type GroupKey = "windows" | "emulator" | "automationHistory";
@@ -60,7 +57,7 @@ function useInputWatch(): string {
     return `${info.hookAlive ? "Watching your input" : "Not watching your input"} · last input: ${lastInput}`;
 }
 
-function StatusCard() {
+export function StatusCard() {
     const { inputAutomationEnabled } = settings.use(["inputAutomationEnabled"]);
     const { status, checking, check } = useOcrStatus();
     const watching = useInputWatch();
@@ -106,7 +103,7 @@ function RoutineRow({ plan }: { plan: Plan; }) {
     );
 }
 
-function Routines() {
+export function Routines() {
     const { plans } = useAutomation();
 
     return (
@@ -149,7 +146,7 @@ function ItemCard({ item }: { item: Item; }) {
     );
 }
 
-function Items() {
+export function Items() {
     const { items } = useAutomation();
 
     return (
@@ -168,80 +165,5 @@ function Items() {
                 </button>
             </div>
         </section>
-    );
-}
-
-function LastRuns({ openGroup }: { openGroup: (key: GroupKey) => void; }) {
-    const runs = useRunHistory();
-    const newest = [...runs].reverse().slice(0, 2);
-
-    return (
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <SectionHeader title="Last runs">
-                <Button size="small" variant="secondary" onClick={() => openGroup("automationHistory")}>See all</Button>
-            </SectionHeader>
-            <div style={{ ...card, display: "flex", flexDirection: "column", gap: 6, padding: "6px 8px" }}>
-                {newest.map(run => {
-                    const used = usedSummary(run.used, run.totals);
-                    const open = () => openRunDetail(run.id);
-                    return (
-                        <div
-                            key={run.id}
-                            role="button"
-                            tabIndex={0}
-                            onClick={open}
-                            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
-                            style={{ display: "flex", alignItems: "center", gap: 12, padding: "6px 8px", cursor: "pointer" }}
-                        >
-                            <OutcomeChip run={run} />
-                            <span style={{ ...labelText, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {[run.routineName, used].filter(Boolean).join(" · ")}
-                            </span>
-                            <span style={{ ...descriptionText, flexShrink: 0 }}>
-                                {runDuration(run)} · {new Date(run.startedAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                            </span>
-                        </div>
-                    );
-                })}
-                {!newest.length && <span style={{ ...descriptionText, padding: "6px 8px" }}>No runs yet.</span>}
-            </div>
-        </section>
-    );
-}
-
-function SetupRow({ title, description, button, onClick }: { title: string; description: string; button: string; onClick: () => void; }) {
-    return (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 8px" }}>
-            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={strong}>{title}</span>
-                <span style={descriptionText}>{description}</span>
-            </div>
-            <Button size="small" variant="secondary" onClick={onClick}>{button}</Button>
-        </div>
-    );
-}
-
-function Setup({ openGroup }: { openGroup: (key: GroupKey) => void; }) {
-    const { winAutoPlay, adbAutoPlay, automationWebhookEnabled, automationWebhookUrl } = settings.use(["winAutoPlay", "adbAutoPlay", "automationWebhookEnabled", "automationWebhookUrl"]);
-    const onOff = (on: boolean) => on ? "on" : "off";
-    const webhook = automationWebhookEnabled ? (automationWebhookUrl ? "own webhook" : "main webhook") : "off";
-
-    return (
-        <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 8px" }}>
-            <SetupRow title="Windows" description={`Click Play: ${onOff(winAutoPlay)} · Webhook: ${webhook}`} button="Open" onClick={() => openGroup("windows")} />
-            <SetupRow title="Android emulator" description={`Tap Play: ${onOff(adbAutoPlay)}`} button="Open" onClick={() => openGroup("emulator")} />
-        </div>
-    );
-}
-
-export function AutoPopPanel({ openGroup }: { openGroup: (key: GroupKey) => void; }) {
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 18, padding: "4px 0" }}>
-            <StatusCard />
-            <Routines />
-            <Items />
-            <LastRuns openGroup={openGroup} />
-            <Setup openGroup={openGroup} />
-        </div>
     );
 }

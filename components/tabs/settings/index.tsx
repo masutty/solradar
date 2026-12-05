@@ -26,7 +26,7 @@ import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSiz
 import { Note } from "../../ui/Note";
 import { COLORS, descriptionText, labelText } from "../../ui/styles";
 import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
-import { AutoPopPanel, GroupKey } from "./AutoPop";
+import { GroupKey, Items, Routines, StatusCard } from "./AutoPop";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
@@ -579,8 +579,10 @@ function useInputAutomationGroups(): GroupEntry[] {
         {
             key: "windows",
             title: "Windows",
-            subtitle: "Roblox on this PC: Play click, routine webhook and how the game is clicked",
+            subtitle: "Routines, items, Play click and webhook for Roblox on this PC",
             entries: [
+                { key: "winRoutines", search: "auto pop routines new routine potions keep active", node: <Routines /> },
+                { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },
                 { key: "winPlayLabel", search: "windows click play", node: <SectionLabel text="Click Play after a snipe joins" /> },
                 { id: "winAutoPlay", label: "Click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
                 ...(winAutoPlay ? [
@@ -945,7 +947,7 @@ export function SettingsTab() {
         },
         {
             id: "inputAutomation" as const,
-            title: "Auto Pop",
+            title: "Input automation",
             subtitle: "Click Play for you when nobody is at the PC",
             tech: true,
             master: master("inputAutomation", inputAutomationEnabled, v => { settings.store.inputAutomationEnabled = v; }),
@@ -953,8 +955,8 @@ export function SettingsTab() {
             entries: [
                 {
                     key: "autoPop",
-                    search: "input automation auto pop status ready routines new routine items add item potion test item last runs run history when you come back mouse move key press input hook windows emulator click play webhook",
-                    node: <AutoPopPanel openGroup={openGroup} />,
+                    search: "input automation auto pop status ready when you come back mouse move key press input hook",
+                    node: <StatusCard />,
                 },
                 ...groups,
             ] as Entry[],
