@@ -9,9 +9,9 @@ import { Heading } from "@components/Heading";
 import { React } from "@webpack/common";
 
 import { usedSummary } from "../../../services/automation/history";
-import { describePlan } from "../../../services/automation/plan";
+import { hasEnterGame } from "../../../services/automation/enterGame";
 import { settings } from "../../../settings";
-import { AutomationStore, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
+import { AutomationStore, EnterGame, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
 import { useRunHistory } from "../../../stores/RunHistoryStore";
 import { Native } from "../../../utils";
 import { useOcrStatus } from "../../automation/AutomationLists";
@@ -20,9 +20,15 @@ import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor } from "../../automation/PlanEditorModal";
 import { itemsOf, planIssue, planLines } from "../../automation/planStatus";
 import { OutcomeChip } from "../../automation/RunDetailModal";
-import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
+import { Note } from "../../ui/Note";
+import { badge, card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 
 export type GroupKey = "windows" | "emulator";
+
+/** Lets a page switch the page of the side menu. */
+export const SectionNavContext = React.createContext<(id: string) => void>(() => { });
+
+const NEEDS_STEP_1 = "Finish 1. Enter the game first";
 
 const strong: React.CSSProperties = { ...labelText, fontWeight: 600 };
 
@@ -107,13 +113,29 @@ function RoutineRow({ plan }: { plan: Plan; }) {
     );
 }
 
+function useEnterStep(): { done: boolean; text: string; } {
+    const { winAutoPlay } = settings.use(["winAutoPlay"]);
+    return enterStep(winAutoPlay, useAutomation().enterGame);
+}
+
+function enterStep(on: boolean, enter: EnterGame | undefined): { done: boolean; text: string; } {
+    if (!on) return { done: false, text: "Turned off" };
+    if (!enter?.play.length) return { done: false, text: "Pick the Play button" };
+    if (!enter.inGame.length) return { done: false, text: "Pick something in the game" };
+    return { done: true, text: "Play button and game picked" };
+}
+
 export function Routines() {
     const { plans } = useAutomation();
+    const ready = useEnterStep().done;
 
     return (
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {!ready && <Note variant="warning">{NEEDS_STEP_1}</Note>}
             <SectionHeader title="Routines" description="What to pop, how many, and when to stop.">
-                <Button size="small" variant="primary" onClick={() => openPlanEditor()}>New routine</Button>
+                <span title={ready ? undefined : NEEDS_STEP_1}>
+                    <Button size="small" variant="primary" disabled={!ready} onClick={() => openPlanEditor()}>New routine</Button>
+                </span>
             </SectionHeader>
             {plans.map(plan => <RoutineRow key={plan.id} plan={plan} />)}
             {!plans.length && <span style={{ ...descriptionText, padding: "4px 2px" }}>No routines yet. A routine says which potions to keep active.</span>}
@@ -152,18 +174,24 @@ function ItemCard({ item }: { item: Item; }) {
 
 export function Items() {
     const { items } = useAutomation();
+    const ready = useEnterStep().done;
 
     return (
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {!ready && <Note variant="warning">{NEEDS_STEP_1}</Note>}
             <SectionHeader title="Items" description="Potions the routines can use. Each one is taught once.">
-                <Button size="small" variant="primary" onClick={() => openItemEditor()}>Add item</Button>
+                <span title={ready ? undefined : NEEDS_STEP_1}>
+                    <Button size="small" variant="primary" disabled={!ready} onClick={() => openItemEditor()}>Add item</Button>
+                </span>
             </SectionHeader>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
                 {items.map(item => <ItemCard key={item.id} item={item} />)}
                 <button
                     type="button"
+                    disabled={!ready}
+                    title={ready ? undefined : NEEDS_STEP_1}
                     onClick={() => openItemEditor()}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 12, minHeight: 58, borderRadius: 8, border: "1px dashed var(--background-mod-strong)", background: "transparent", color: COLORS.muted, fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 12, minHeight: 58, borderRadius: 8, border: "1px dashed var(--background-mod-strong)", background: "transparent", color: COLORS.muted, fontSize: 13, fontWeight: 600, cursor: ready ? "pointer" : "not-allowed", opacity: ready ? 1 : 0.5 }}
                 >
                     + Add item
                 </button>
@@ -172,78 +200,70 @@ export function Items() {
     );
 }
 
-function OverviewBlock({ title, children }: { title: string; children: React.ReactNode; }) {
-    return (
-        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>{title}</Heading>
-            {children}
-        </section>
-    );
+function lowerFirst(text: string): string {
+    return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
-function OverviewRow({ label, value, warn }: { label: string; value: React.ReactNode; warn?: boolean; }) {
-    return (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 14px" }}>
-            <span style={{ ...labelText, flex: 1, minWidth: 0 }}>{label}</span>
-            <span style={{ ...descriptionText, color: warn ? COLORS.warning : COLORS.muted, textAlign: "right" }}>{value}</span>
-        </div>
-    );
+type Step = { page: string; title: string; done: boolean; text: string; };
+
+function useSetupSteps(): Step[] {
+    const { plans, items } = useAutomation();
+    const enter = useEnterStep();
+
+    const badItem = items.map(item => ({ item, note: itemNote(item) })).find(x => x.note.warn);
+    const itemsStep = items.length === 0 ? { done: false, text: "Add an item" }
+        : badItem ? { done: false, text: `${badItem.item.name} ${lowerFirst(badItem.note.text)}` }
+            : { done: true, text: `${items.length} ${items.length === 1 ? "item" : "items"} ready` };
+
+    const issue = plans.map(plan => ({ plan, issue: planIssue(plan, items) })).find(x => x.issue);
+    const unused = plans.find(plan => !AutomationStore.triggersUsing("plan", plan.id).length);
+    const used = [...new Set(plans.flatMap(plan => AutomationStore.triggersUsing("plan", plan.id).map(t => t.name)))];
+    const routinesStep = plans.length === 0 ? { done: false, text: "Make a routine" }
+        : issue ? { done: false, text: `${issue.plan.name}: ${issue.issue!.message}` }
+            : unused ? { done: false, text: `${unused.name} is not used by any trigger` }
+                : { done: true, text: `${plans.length} ${plans.length === 1 ? "routine" : "routines"}, used by ${used.join(", ")}` };
+
+    return [
+        { page: "enter", title: "1. Enter the game", ...enter },
+        { page: "items", title: "2. Items", ...itemsStep },
+        { page: "routines", title: "3. Routines", ...routinesStep },
+    ];
 }
 
 // Read only: what is set up and what still needs something, so the other pages are only for changes
 export function WindowsOverview() {
-    const { plans, items } = useAutomation();
     const runs = useRunHistory();
-    const { winAutoPlay, automationWebhookEnabled, automationWebhookUrl } = settings.use(["winAutoPlay", "automationWebhookEnabled", "automationWebhookUrl"]);
-    const nameOf = (id: string) => AutomationStore.item(id)?.name ?? "a removed item";
+    const steps = useSetupSteps();
+    const go = React.useContext(SectionNavContext);
+    const next = steps.findIndex(step => !step.done);
     const last = runs[runs.length - 1];
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <StatusCard />
-            <OverviewBlock title="Routines">
-                {plans.map(plan => {
-                    const issue = planIssue(plan, items);
-                    const triggers = AutomationStore.triggersUsing("plan", plan.id);
-                    return (
-                        <div key={plan.id} style={{ ...card, display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px" }}>
-                            <span style={strong}>{plan.name}</span>
-                            <span style={descriptionText}>{describePlan(plan, nameOf)}</span>
-                            <span style={{ ...descriptionText, color: issue ? COLORS.warning : COLORS.muted }}>
-                                {issue ? issue.message : triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Not used by any trigger yet"}
-                            </span>
-                        </div>
-                    );
-                })}
-                {!plans.length && <span style={descriptionText}>No routines yet. Make one in Routines.</span>}
-            </OverviewBlock>
-            <OverviewBlock title="Items">
+            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>Setup</Heading>
                 <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 0" }}>
-                    {items.map(item => {
-                        const note = itemNote(item);
-                        return (
-                            <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px" }}>
-                                <ItemIcon item={item} size={24} />
-                                <span style={{ ...labelText, flex: 1, minWidth: 0 }}>{item.name}</span>
-                                <span style={{ ...descriptionText, color: note.warn ? COLORS.warning : COLORS.muted }}>{note.text}</span>
+                    {steps.map((step, i) => (
+                        <div key={step.page} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 14px", minHeight: 40 }}>
+                            <span style={badge(step.done)}>{step.done ? "\u2713" : i + 1}</span>
+                            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                                <span style={labelText}>{step.title}</span>
+                                <span style={{ ...descriptionText, color: step.done ? COLORS.muted : COLORS.warning }}>{step.text}</span>
                             </div>
-                        );
-                    })}
-                    {!items.length && <span style={{ ...descriptionText, padding: "6px 14px" }}>No items yet. Add them in Items.</span>}
+                            {i === next && <Button size="small" variant="primary" onClick={() => go(step.page)}>Next step</Button>}
+                        </div>
+                    ))}
                 </div>
-            </OverviewBlock>
-            <OverviewBlock title="Setup">
-                <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 0" }}>
-                    <OverviewRow label="Click Play after a snipe joins" value={winAutoPlay ? "On" : "Off"} />
-                    <OverviewRow label="Webhook" value={automationWebhookEnabled ? (automationWebhookUrl ? "On, its own webhook" : "On, your main webhook") : "Off"} />
-                    <OverviewRow
-                        label="Last run"
-                        value={last
-                            ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><OutcomeChip run={last} />{[last.routineName, usedSummary(last.used, last.totals)].filter(Boolean).join(" · ")}</span>
+                <div style={{ ...card, display: "flex", alignItems: "center", gap: 12, padding: "8px 14px" }}>
+                    <span style={{ ...labelText, flex: 1, minWidth: 0 }}>Last run</span>
+                    <span style={{ ...descriptionText, textAlign: "right" }}>
+                        {last
+                            ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><OutcomeChip run={last} />{[last.routineName, usedSummary(last.used, last.totals)].filter(Boolean).join(" \u00b7 ")}</span>
                             : "No runs yet"}
-                    />
+                    </span>
                 </div>
-            </OverviewBlock>
+            </section>
         </div>
     );
 }

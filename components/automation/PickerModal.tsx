@@ -26,7 +26,7 @@ export type PickResult =
     | { spot: Spot; }
     | { area: Area; reads?: string[]; }
     | { area: Area; png: string; }
-    | { spot: Spot; rgb: string; };
+    | { spot: Spot; rgb: string; size: { w: number; h: number; }; };
 
 interface Opts { mode: Mode; title: string; initial?: Spot | Area; }
 
@@ -223,7 +223,7 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
             if (mode === "spot") done({ spot: spot! });
             else if (mode === "area") done({ area: area!, reads: live?.reads });
             else if (mode === "picture") done({ area: area!, png: await cropPng(frame, area!) });
-            else done({ spot: spot!, rgb: live?.rgb ?? (await call<{ rgb: string; }>({ op: "pixel", at: spot! })).rgb });
+            else done({ spot: spot!, rgb: live?.rgb ?? (await call<{ rgb: string; }>({ op: "pixel", at: spot! })).rgb, size: { w: frame.w, h: frame.h } });
             modalProps.onClose();
         } catch (err) {
             fail(err);

@@ -28,11 +28,12 @@ import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSiz
 import { Note } from "../../ui/Note";
 import { COLORS, descriptionText } from "../../ui/styles";
 import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
-import { GroupKey, Items, Routines, StatusCard, WindowsOverview } from "./AutoPop";
+import { GroupKey, Items, Routines, SectionNavContext, StatusCard, WindowsOverview } from "./AutoPop";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
 import { DebugReport } from "./DebugReport";
+import { EnterGameSetup } from "./EnterGameSetup";
 import { ExternalLinksSetting } from "./ExternalLinks";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
@@ -468,47 +469,6 @@ function AdbPlayPositionEntry() {
     );
 }
 
-function WinPlayPositionEntry() {
-    const { winPlayX, winPlayY } = settings.use(["winPlayX", "winPlayY"]);
-    const [capturing, setCapturing] = React.useState(false);
-    const [error, setError] = React.useState<string | null>(null);
-
-    const capture = async () => {
-        setCapturing(true);
-        setError(null);
-        try {
-            const found = await Native.findRobloxProcesses();
-            if (!found.ok) return setError(found.error);
-
-            const pid = found.processes.sort((a, b) => b.startedAt - a.startedAt)[0]?.pid;
-            if (pid === undefined) return setError("Roblox is not running.");
-
-            const res = await Native.winInput({ op: "capture", pid, timeoutMs: 30000 });
-            if (res.ok) {
-                settings.store.winPlayX = res.fx;
-                settings.store.winPlayY = res.fy;
-            } else {
-                setError(res.error);
-            }
-        } finally {
-            setCapturing(false);
-        }
-    };
-
-    return (
-        <PlayPositionRow
-            id="winPlayX"
-            title="Windows: Play button position"
-            description="Open the game maximized on its title screen, press Capture, then click the Play button. Saved as a percent of the window, so it survives a different size."
-            position={`X ${winPlayX}%, Y ${winPlayY}%`}
-            capturing={capturing}
-            error={error}
-            onCapture={capture}
-            onCancel={() => Native.stopWinInput()}
-        />
-    );
-}
-
 // --- Types ---
 
 type SettingEntry = {
@@ -575,47 +535,43 @@ const DEFAULT_OPEN: Record<BlockId, boolean> = {
 
 // The input automation groups open in a modal, which does not re-render with SettingsTab, so it builds them itself
 function useInputAutomationGroups(): GroupEntry[] {
-    const { adbAutoPlay, winAutoPlay } = settings.use(["adbAutoPlay", "winAutoPlay"]);
+    const { adbAutoPlay } = settings.use(["adbAutoPlay"]);
 
     const groups: GroupEntry[] = [
         {
             key: "windows",
             title: "Windows",
-            subtitle: "Routines, items, Play click and webhook for Roblox on this PC",
+            subtitle: "Get into the game, then teach items and routines for Roblox on this PC",
             entries: [],
             sections: [
                 { id: "overview", label: "Overview", entries: [
-                    { key: "winOverview", search: "overview status routines items setup last run", node: <WindowsOverview /> },
+                    { key: "winOverview", search: "overview status steps next step setup last run", node: <WindowsOverview /> },
                 ] },
-                { id: "routines", label: "Routines", entries: [
-                    { key: "winRoutines", search: "auto pop routines new routine potions keep active", node: <Routines /> },
+                { id: "enter", label: "1. Enter the game", entries: [
+                    { id: "winAutoPlay", label: "Click Play after a snipe joins", description: "Waits for Roblox to connect, then looks at the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
+                    { key: "winEnterGame", search: "enter the game pick the play button something in the game roll check now pixels color", node: <EnterGameSetup /> },
                 ] },
-                { id: "items", label: "Items", entries: [
+                { id: "items", label: "2. Items", entries: [
                     { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },
                 ] },
-                { id: "play", label: "Play click", setup: true, entries: [
-                    { id: "winAutoPlay", label: "Click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
-                    ...(winAutoPlay ? [
-                        { id: "winMaximize" as const, label: "Maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
-                        { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
-                        { id: "winPlayDelayMs" as const, label: "First click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
-                        { id: "winPlayIntervalMs" as const, label: "Click interval (ms)", description: "Time between clicks.", tech: true },
-                        { id: "winPlayDurationMs" as const, label: "Click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
-                    ] : []),
+                { id: "routines", label: "3. Routines", entries: [
+                    { key: "winRoutines", search: "auto pop routines new routine potions keep active", node: <Routines /> },
                 ] },
-                { id: "webhook", label: "Webhook", entries: [
+                { id: "history", label: "Run history", entries: [
+                    { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
+                ] },
+                { id: "advanced", label: "Advanced", tech: true, setup: true, entries: [
+                    { id: "winMaximize", label: "Maximize the window", description: "Maximizes the Roblox window before looking and clicking, so everything is always in the same place." },
+                    { id: "winPlayDelayMs", label: "Blind click: delay before the first click (ms)", description: "Only used when no pixels are picked. Wait after Roblox connects for the title screen to load.", tech: true },
+                    { id: "winPlayIntervalMs", label: "Blind click: time between clicks (ms)", description: "Only used when no pixels are picked.", tech: true },
+                    { id: "winPlayDurationMs", label: "Blind click: how long to keep clicking (ms)", description: "Only used when no pixels are picked. Stops so it does not keep clicking inside the game.", tech: true },
                     { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
                     { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
                     { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
                     { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
                     { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
-                ] },
-                { id: "game", label: "Reading the game", tech: true, entries: [
                     { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
                     { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
-                ] },
-                { id: "history", label: "Run history", entries: [
-                    { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
                 ] },
             ],
         },
@@ -662,31 +618,33 @@ function SectionPages({ sections }: { sections: GroupSection[]; }) {
     const active = sections.find(sec => sec.id === activeId) ?? sections[0];
 
     return (
-        <ModalContent style={{ padding: 0, overflow: "hidden" }}>
-            <div className="vc-sora-editor-body">
-                <nav className="vc-sora-editor-nav vc-sora-thin-scroll">
-                    {sections.map(sec => (
-                        <React.Fragment key={sec.id}>
-                            {sec.setup && <div className="vc-sora-editor-navsep" role="separator" />}
-                            <button type="button" className={`vc-sora-editor-navbtn${sec.id === active.id ? " active" : ""}`} onClick={() => setActiveId(sec.id)} aria-current={sec.id === active.id}>
-                                <span className="label">{sec.label}</span>
-                            </button>
-                        </React.Fragment>
-                    ))}
-                </nav>
-                <ScrollerThin key={active.id} className="vc-sora-editor-content">
-                    <div className="vc-sora-editor-page">
-                        <h2 className="vc-sora-editor-pagetitle" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            {active.label}
-                            {active.tech && <TechBadge />}
-                        </h2>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                            {active.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
+        <SectionNavContext.Provider value={setActiveId}>
+            <ModalContent style={{ padding: 0, overflow: "hidden" }}>
+                <div className="vc-sora-editor-body">
+                    <nav className="vc-sora-editor-nav vc-sora-thin-scroll">
+                        {sections.map(sec => (
+                            <React.Fragment key={sec.id}>
+                                {sec.setup && <div className="vc-sora-editor-navsep" role="separator" />}
+                                <button type="button" className={`vc-sora-editor-navbtn${sec.id === active.id ? " active" : ""}`} onClick={() => setActiveId(sec.id)} aria-current={sec.id === active.id}>
+                                    <span className="label">{sec.label}</span>
+                                </button>
+                            </React.Fragment>
+                        ))}
+                    </nav>
+                    <ScrollerThin key={active.id} className="vc-sora-editor-content">
+                        <div className="vc-sora-editor-page">
+                            <h2 className="vc-sora-editor-pagetitle" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                {active.label}
+                                {active.tech && <TechBadge />}
+                            </h2>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                {active.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
+                            </div>
                         </div>
-                    </div>
-                </ScrollerThin>
-            </div>
-        </ModalContent>
+                    </ScrollerThin>
+                </div>
+            </ModalContent>
+        </SectionNavContext.Provider>
     );
 }
 
