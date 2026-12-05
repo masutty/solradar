@@ -43,6 +43,13 @@ const HELP: Record<Mode, string> = {
     color: "Click the pixel to read."
 };
 
+const IDLE: Record<Mode, string> = {
+    spot: "Click the picture to see the spot.",
+    area: "Drag a box to see its position and the text read.",
+    picture: "Drag a box to see its position and match score.",
+    color: "Click the picture to see the pixel color."
+};
+
 const grow = (a: Area, by: number): Area => {
     const x = Math.max(0, a.x - by), y = Math.max(0, a.y - by);
     return { x, y, w: Math.min(100, a.x + a.w + by) - x, h: Math.min(100, a.y + a.h + by) - y };
@@ -245,7 +252,7 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
                         <span style={{ ...descriptionText, fontSize: 13 }}>{busy ?? HELP[mode]}</span>
                     </div>
 
-                    {error && <span style={{ color: "var(--status-danger)", fontSize: 13 }}>{error}</span>}
+                    <div className="vc-sora-pk-error">{error}</div>
 
                     {frame ? (
                         <>
@@ -280,7 +287,7 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
                         </div>
                     )}
 
-                    {usable && frame && <div className="vc-sora-pk-result">{status()}</div>}
+                    <div className="vc-sora-pk-result">{usable && frame ? status() : <span className="vc-sora-pk-hint">{IDLE[mode]}</span>}</div>
                 </div>
             </ModalContent>
 

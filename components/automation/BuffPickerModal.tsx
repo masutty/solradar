@@ -86,9 +86,9 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
                         <Button size="small" variant="secondary" disabled={!!busy} onClick={take}>Take again</Button>
                         <span style={{ ...descriptionText, fontSize: 13 }}>{busy ?? "Click the buff you want."}</span>
                     </div>
-                    <div style={{ minHeight: 20, color: COLORS.danger, fontSize: 13 }}>{error}</div>
+                    <div style={{ height: 36, overflowY: "auto", color: COLORS.danger, fontSize: 13 }}>{error}</div>
 
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignContent: "flex-start", minHeight: 240 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignContent: "flex-start", height: 350, overflowY: "auto" }}>
                         {cells.map(c => (
                             <img
                                 key={c.index}
@@ -110,7 +110,7 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
                         ))}
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 60 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, height: 60 }}>
                         <span style={{ ...descriptionText, fontSize: 13 }}>Stored icon</span>
                         {chosen && <img src={`data:image/png;base64,${chosen.strip}`} style={{ height: 44, imageRendering: "pixelated", borderRadius: 4 }} />}
                     </div>
