@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 8;
+export const TEMPLATE_REV = 9;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -39,7 +39,7 @@ const BUFF_PLUS_AREA: Area = { x: 78.02, y: 95.34, w: 1.77, h: 2.97 };
 
 /** Pictures that come with the plugin, cut from a 1920x1009 frame. A step that names one needs no picture from the user. */
 export const BUILTIN_PICTURES: Record<string, string> = {
-    "buff-bar-plus": "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAIAAADZrBkAAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsIAAA7CARUoSoAAAAHtSURBVDhPfZPdbtowHMV7i+vE+XCcOCEJwcTZECla1ZeoilSxTWTSkotWKly0D9KLXvahxqi4pBQQ18C2d5iS8NU2VDrKheWfz/k7x0eirwm1VGL2LRDDAtNeCx+JG+AglpGwqkJXga4KPZxhfgps4WIx7biigLIEKCoZInSUNfbeTfRJLqGmwSoGtgQsBKtYqGrAlLKQG8MtIwUGbXrl0xptelJgQE8pmQjYkugTxNOzUiy32sdw3WolX/vDQStu488mcOSShaCnIk5QFqF4NhI6US8ZTcZRLyENGzhSZqXlVim2tTqE6aEDq+pxRU6tttg2pBJQXLdI6JDQcc94cnc9nc+Su2v3jBsnLg1dvW7pdXszWxYS+cRsehdxu9ONo14S317dPz4sVsv7x4f49irqxlE3vky+WWFF5YbM9XVIievlL6w/HIwm49FkPJ3PFqvln39/F6vldD7LF/vDgXNaw5yKnrr+Acgn9AO3XtLpxhdxmzY95BPZ13c3+cFs+SKuW3JAX3XywE0+R92EhM5+e/awTb92WMPu3PwcvTx3bmLSsNOtBdg7N/WTef7j8tfT7/PvLYUZaRXfYkVVFplGuGU2KvTEQ56Wtt5VIMvgNyF3GMPAkUFZEhiWAl3kRGAaoAhQlD82gWn/AT5frA2bGdO3AAAAAElFTkSuQmCC",
+    "buff-bar-plus-2": "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAIAAADZrBkAAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsIAAA7CARUoSoAAAAHtSURBVDhPfZPdbtowHMV7i+vE+XCcOCEJwcTZECla1ZeoilSxTWTSkotWKly0D9KLXvahxqi4pBQQ18C2d5iS8NU2VDrKheWfz/k7x0eirwm1VGL2LRDDAtNeCx+JG+AglpGwqkJXga4KPZxhfgps4WIx7biigLIEKCoZInSUNfbeTfRJLqGmwSoGtgQsBKtYqGrAlLKQG8MtIwUGbXrl0xptelJgQE8pmQjYkugTxNOzUiy32sdw3WolX/vDQStu488mcOSShaCnIk5QFqF4NhI6US8ZTcZRLyENGzhSZqXlVim2tTqE6aEDq+pxRU6tttg2pBJQXLdI6JDQcc94cnc9nc+Su2v3jBsnLg1dvW7pdXszWxYS+cRsehdxu9ONo14S317dPz4sVsv7x4f49irqxlE3vky+WWFF5YbM9XVIievlL6w/HIwm49FkPJ3PFqvln39/F6vldD7LF/vDgXNaw5yKnrr+Acgn9AO3XtLpxhdxmzY95BPZ13c3+cFs+SKuW3JAX3XywE0+R92EhM5+e/awTb92WMPu3PwcvTx3bmLSsNOtBdg7N/WTef7j8tfT7/PvLYUZaRXfYkVVFplGuGU2KvTEQ56Wtt5VIMvgNyF3GMPAkUFZEhiWAl3kRGAaoAhQlD82gWn/AT5frA2bGdO3AAAAAElFTkSuQmCC",
 };
 
 /** The "Pop potion (Sol's RNG)" routine, with spots from a 1920x1009 maximized window. */
@@ -58,7 +58,7 @@ export function solsRngPopTemplate(): Routine {
             { kind: "click", spot: INVENTORY_BUTTON, afterMs: 600, noSpend: true, when: { area: INVENTORY_TITLE, text: { literal: "Inventory" }, present: false } },
             { kind: "waitText", area: INVENTORY_TITLE, text: { literal: "Inventory" }, timeoutMs: 10_000, onFail: stop("The inventory did not open") },
             { kind: "click", spot: ITEMS_TAB, afterMs: 400, noSpend: true },
-            { kind: "clickIfSeen", area: BUFF_PLUS_AREA, image: { templateId: "buff-bar-plus" }, minScore: 0.9, noSpend: true },
+            { kind: "clickIfSeen", area: BUFF_PLUS_AREA, image: { templateId: "buff-bar-plus-2" }, minScore: 0.9, noSpend: true },
         ],
         loop: {
             guards,
