@@ -625,7 +625,12 @@ function SectionPages({ sections }: { sections: GroupSection[]; }) {
                     <nav className="vc-sora-editor-nav vc-sora-thin-scroll">
                         {sections.map((sec, i) => (
                             <React.Fragment key={sec.id}>
-                                {sec.group && sec.group !== sections[i - 1]?.group && <div className="vc-sora-editor-navgroup">{sec.group}</div>}
+                                {sec.group && sec.group !== sections[i - 1]?.group && (
+                                    <>
+                                        {i > 0 && <div className="vc-sora-editor-navsep" role="separator" />}
+                                        <div className="vc-sora-editor-navgroup">{sec.group}</div>
+                                    </>
+                                )}
                                 <button type="button" className={`vc-sora-editor-navbtn${sec.id === active.id ? " active" : ""}`} onClick={() => setActiveId(sec.id)} aria-current={sec.id === active.id}>
                                     <span className="label">{sec.label}</span>
                                 </button>
