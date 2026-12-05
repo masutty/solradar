@@ -253,7 +253,10 @@ async function amountHolds(ctx: Ctx, area: Area, reads: string[]): Promise<boole
     const n = ctx.amount;
     if (n >= 10) return amountMatches(reads, n);
     // Windows OCR reads a lone digit as nothing, so any text means more than one digit
-    if (reads.some(r => r.trim())) return false;
+    if (reads.some(r => r.trim())) {
+        ctx.say.logWarn(`Routine: amount ${n} not confirmed, the box read ${JSON.stringify(reads)}`);
+        return false;
+    }
 
     const taught = AutomationStore.get().digits;
     if (!taught[String(n) as Digit]) {
@@ -272,7 +275,9 @@ async function amountHolds(ctx: Ctx, area: Area, reads: string[]): Promise<boole
         await ensureTemplate(ctx, `digit-${digit}`, png);
         scores[digit] = (await send<{ score: number; }>(ctx, { op: "findImage", templateId: `digit-${digit}`, area: around })).score;
     }
-    return digitWins(scores, n, DIGIT_MIN_SCORE);
+    const won = digitWins(scores, n, DIGIT_MIN_SCORE);
+    if (!won) ctx.say.logWarn(`Routine: amount ${n} not confirmed, digit scores ${Object.entries(scores).map(([d, s]) => `${d}=${s.toFixed(3)}`).join(" ")}`);
+    return won;
 }
 
 async function textHolds(ctx: Ctx, area: Area, ref: TextRef, reads: string[]): Promise<boolean> {
