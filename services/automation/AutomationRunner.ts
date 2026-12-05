@@ -772,12 +772,15 @@ async function fastRepeat(ctx: Ctx, perItem: Step[], item: Item, amount: number,
         // One fresh frame: the slot name, the description panel and the amount, all of this pass
         await snap(ctx);
         const [tile, panel, box] = await readAreas(ctx, [kept.slot.nameArea, ctx.selectedInfo, place(ctx, amountStep.area)]);
-        const ok = nameMatches(tile, item.readName)
-            && !panel.some(read => looksLike(read, "Empty"))
-            && describeMatches(panel, item.describe)
-            && amountReadMatches(box, amount);
-        if (!ok) {
-            recordEvent(ctx.rec, "info", "Fast repeat: a read did not match, running every step");
+        // Says which read failed and what it saw, so a repeat that keeps searching can be tracked down
+        const misses = [
+            !nameMatches(tile, item.readName) && `slot name read ${JSON.stringify(tile)}`,
+            panel.some(read => looksLike(read, "Empty")) && "panel shows Empty",
+            !describeMatches(panel, item.describe) && `description read ${JSON.stringify(panel)}`,
+            !amountReadMatches(box, amount) && `amount read ${JSON.stringify(box)}`,
+        ].filter(Boolean);
+        if (misses.length) {
+            ctx.say.logInfo(`Fast repeat: running every step, ${misses.join("; ")}`);
             return false;
         }
         ctx.amountRead = true;
@@ -797,7 +800,8 @@ async function fastRepeat(ctx: Ctx, perItem: Step[], item: Item, amount: number,
 }
 
 // Pops one item: the guards, the per-item steps and the bookkeeping. Returns false when the item is out.
-async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: Record<string, number>, again = false): Promise<boolean> {
+// The kept slot is only reused for the item it belongs to, so every pop may try it, across steps too
+async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: Record<string, number>): Promise<boolean> {
     // A stop between two pops must end the run before the next one
     await watchUser(ctx);
     await runGuards(ctx, routine);
@@ -805,7 +809,7 @@ async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: 
     const result = await useItem(ctx, routine.loop!.perItem, item, 1, spam, () => {
         used[item.name] = (used[item.name] ?? 0) + 1;
         routineRun.update({ used: { ...used } });
-    }, again);
+    }, true);
     if (result === "out") return false;
     if (result === "nextRound") throw { stop: `A step skipped ${item.name}, which a routine cannot do` } satisfies Stop;
     // An item that was never used would be used again forever
@@ -934,7 +938,7 @@ async function playSteps(ctx: Ctx, routine: Routine, plan: Plan, items: Map<stri
         }
 
         for (let n = 0; step.count === null || n < step.count; n++) {
-            if (!await pop(ctx, routine, item, step.mode === "spam", used, n > 0)) {
+            if (!await pop(ctx, routine, item, step.mode === "spam", used)) {
                 outOfItem(ctx, item);
                 break;
             }
