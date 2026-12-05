@@ -9,12 +9,13 @@ import "../ui/modal.css";
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { Paragraph } from "@components/Paragraph";
-import { Alerts, React, TextInput } from "@webpack/common";
+import { Alerts, React, TextInput, Tooltip } from "@webpack/common";
 
 import { stopRoutineRun, testPlan, useRoutineRun } from "../../services/automation/AutomationRunner";
 import { describePlan, planProblem } from "../../services/automation/plan";
 import { AutomationStore, Plan, PlanItem, useAutomation } from "../../stores/AutomationStore";
 import { DragHandle } from "../ui/DragHandle";
+import { DropSelect } from "../ui/DropSelect";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
 import { ItemIcon } from "./ItemIcon";
@@ -24,20 +25,10 @@ import { itemsOf } from "./planStatus";
 const DEFAULT_LIMIT = 10;
 const NEW_ITEM = "__new";
 
-const field: React.CSSProperties = {
-    background: "var(--background-mod-subtle)",
-    color: COLORS.label,
-    border: "1px solid var(--background-mod-normal)",
-    borderRadius: 4,
-    padding: "6px 8px",
-    fontSize: 13,
-    boxSizing: "border-box",
-};
-
 const heading: React.CSSProperties = { margin: 0, color: COLORS.text, fontSize: 15, fontWeight: 600 };
 
 // The same column widths on every row, so the fields do not move when the limit field appears
-const ROW_COLUMNS = "28px 44px minmax(0, 1fr) 150px 70px 118px 32px";
+const ROW_COLUMNS = "28px 40px minmax(0, 1fr) 170px 64px 116px 30px";
 
 const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", lines: [{ items: [] }] });
 
@@ -46,17 +37,32 @@ type Position = { line: number; index: number; };
 function NumberField({ value, label, onChange }: { value: number; label: string; onChange: (n: number) => void; }) {
     // 0 shows as empty, so the field can be cleared. The plan check then gives the reason.
     return (
-        <input
-            type="number"
-            min={1}
-            step={1}
+        <TextInput
             aria-label={label}
-            value={value || ""}
-            onChange={e => onChange(Number.isNaN(e.target.valueAsNumber) ? 0 : e.target.valueAsNumber)}
-            style={{ ...field, width: "100%" }}
+            inputMode="numeric"
+            value={value ? String(value) : ""}
+            onChange={v => onChange(parseInt(v.replace(/\D/g, ""), 10) || 0)}
         />
     );
 }
+
+function SmallIconButton({ tooltip, children, onClick }: { tooltip: string; children: React.ReactNode; onClick: () => void; }) {
+    return (
+        <Tooltip text={tooltip}>
+            {props => (
+                <Button {...props} size="small" variant="secondary" style={{ minWidth: 30, width: 30, padding: 0 }} aria-label={tooltip} onClick={onClick}>
+                    {children}
+                </Button>
+            )}
+        </Tooltip>
+    );
+}
+
+const icon = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+
+const CloseGlyph = () => <svg {...icon}><path d="M6 6l12 12M18 6L6 18" /></svg>;
+const TrashGlyph = () => <svg {...icon} strokeWidth={2}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>;
+const CheckGlyph = () => <svg {...icon} width={14} height={14} strokeWidth={2.6}><path d="M4.5 12.5l5 5 10-11" /></svg>;
 
 function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
     const triggers = AutomationStore.triggersUsing("plan", plan.id);
@@ -192,7 +198,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                         <span style={badge()}>{li + 1}</span>
                                         <span style={{ ...labelText, fontWeight: 600, flex: 1 }}>Keep one active</span>
-                                        <Button size="small" variant="dangerSecondary" aria-label={`Remove line ${li + 1}`} onClick={() => setDraft(d => ({ ...d, lines: d.lines.filter((_, i) => i !== li) }))}>Remove line</Button>
+                                        <SmallIconButton tooltip={`Remove line ${li + 1}`} onClick={() => setDraft(d => ({ ...d, lines: d.lines.filter((_, i) => i !== li) }))}><TrashGlyph /></SmallIconButton>
                                     </div>
 
                                     {line.items.map((it, ii) => {
@@ -203,7 +209,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                                 data-plan-row
                                                 data-line={li}
                                                 data-index={ii}
-                                                style={{ display: "grid", gridTemplateColumns: ROW_COLUMNS, gap: 10, alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }}
+                                                style={{ display: "grid", gridTemplateColumns: ROW_COLUMNS, gap: 8, alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }}
                                             >
                                                 <DragHandle label="Reorder item" visible onPointerDownHandle={startDrag(li, ii)} onMoveUp={() => move(li, ii, ii - 1)} onMoveDown={() => move(li, ii, ii + 1)} />
                                                 <span style={{ ...descriptionText, fontWeight: 600 }}>{ii === 0 ? "First" : "Then"}</span>
@@ -211,33 +217,31 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                                     <ItemIcon item={item} />
                                                     <span style={{ ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(it.itemId)}</span>
                                                 </div>
-                                                <select
-                                                    aria-label={`How many ${nameOf(it.itemId)}`}
+                                                <DropSelect<"all" | "some">
                                                     value={it.limit === null ? "all" : "some"}
-                                                    onChange={e => setItem(li, ii, { limit: e.target.value === "all" ? null : DEFAULT_LIMIT })}
-                                                    style={field}
-                                                >
-                                                    <option value="all">As many as I have</option>
-                                                    <option value="some">Up to a number</option>
-                                                </select>
+                                                    options={[{ value: "all", label: "As many as I have" }, { value: "some", label: "Up to a number" }]}
+                                                    onChange={v => setItem(li, ii, { limit: v === "all" ? null : DEFAULT_LIMIT })}
+                                                />
                                                 <div>
                                                     {it.limit !== null && <NumberField value={it.limit} label={`Limit of ${nameOf(it.itemId)}`} onChange={limit => setItem(li, ii, { limit })} />}
                                                 </div>
-                                                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                                    <div style={{ width: 56 }}><NumberField value={it.perUse} label={`${nameOf(it.itemId)} at a time`} onChange={perUse => setItem(li, ii, { perUse })} /></div>
-                                                    <span style={descriptionText}>at a time</span>
+                                                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                                                    <div style={{ width: 52, flexShrink: 0 }}><NumberField value={it.perUse} label={`${nameOf(it.itemId)} at a time`} onChange={perUse => setItem(li, ii, { perUse })} /></div>
+                                                    <span style={{ ...descriptionText, whiteSpace: "nowrap" }}>at a time</span>
                                                 </div>
-                                                <Button size="small" variant="secondary" aria-label={`Remove ${nameOf(it.itemId)}`} onClick={() => setLine(li, list => list.filter((_, i) => i !== ii))}>×</Button>
+                                                <SmallIconButton tooltip={`Remove ${nameOf(it.itemId)}`} onClick={() => setLine(li, list => list.filter((_, i) => i !== ii))}><CloseGlyph /></SmallIconButton>
                                             </div>
                                         );
                                     })}
 
                                     <div style={{ paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }}>
-                                        <select value="" onChange={e => e.target.value && addItem(li, e.target.value)} style={field}>
-                                            <option value="">+ Add item</option>
-                                            {free.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-                                            <option value={NEW_ITEM}>New item…</option>
-                                        </select>
+                                        <div style={{ width: 240 }}>
+                                            <DropSelect
+                                                placeholder="+ Add item"
+                                                options={[...free.map(i => ({ value: i.id, label: i.name })), { value: NEW_ITEM, label: "New item…" }]}
+                                                onChange={id => addItem(li, id)}
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                             );
@@ -248,12 +252,14 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
 
                     <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                         <h3 style={heading}>Stop when</h3>
-                        {["The biome ends", "Every line is out of potions", "You touch the mouse or keyboard"].map(text => (
-                            <label key={text} style={{ display: "flex", gap: 10, alignItems: "center", color: COLORS.text, fontSize: 14 }}>
-                                <input type="checkbox" checked disabled style={{ width: 18, height: 18 }} />
-                                <span>{text} <span style={descriptionText}>(always)</span></span>
-                            </label>
-                        ))}
+                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
+                            {["The biome ends", "Every line is out of potions", "You touch the mouse or keyboard"].map(text => (
+                                <div key={text} style={{ display: "flex", gap: 10, alignItems: "center", color: COLORS.text, fontSize: 14 }}>
+                                    <span style={{ color: COLORS.positive, display: "flex" }}><CheckGlyph /></span>
+                                    <span>{text}</span>
+                                </div>
+                            ))}
+                        </div>
                     </section>
 
                     <div style={{ ...card, display: "flex", flexDirection: "column", gap: 6, padding: "14px 16px", border: "1px solid var(--brand-500)" }}>
@@ -276,7 +282,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                             {testError
                                 ?? (running
                                     ? `Running "${run.routineName}": ${run.step || "working"}. Do not touch the mouse.`
-                                    : testReason ?? (run.endedBecause && run.routineName === stored?.name ? `Test ended: ${run.endedBecause}` : "The test uses each test item once. Do not touch the mouse while it runs."))}
+                                    : (run.endedBecause && run.routineName === stored?.name ? `Test ended: ${run.endedBecause}` : "The test uses each test item once. Do not touch the mouse while it runs."))}
                         </span>
                     </div>
                 </div>
@@ -286,7 +292,13 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                 <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
                     {running
                         ? <Button size="small" variant="dangerSecondary" onClick={() => stopRoutineRun("stopped by you")}>Stop test</Button>
-                        : <Button size="small" variant="secondary" disabled={!!testReason} onClick={test}>Test</Button>}
+                        : testReason
+                            ? (
+                                <Tooltip text={testReason}>
+                                    {props => <span {...props}><Button size="small" variant="secondary" disabled>Test</Button></span>}
+                                </Tooltip>
+                            )
+                            : <Button size="small" variant="secondary" onClick={test}>Test</Button>}
                     {stored && <Button size="small" variant="dangerSecondary" onClick={() => confirmDeletePlan(stored, modalProps.onClose)}>Delete</Button>}
                     <span style={{ flex: 1 }} />
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
