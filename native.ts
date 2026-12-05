@@ -2047,6 +2047,8 @@ function Info($procId) {
 
 function Focus($info) {
   $h = [IntPtr]::new([long]$info.handle)
+  # Already in front: no Alt tap and no wait, which every capture would otherwise pay
+  if (-not [W]::IsIconic($h) -and [W]::GetForegroundWindow() -eq $h) { return $true }
   if ([W]::IsIconic($h)) { [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep -Milliseconds 300 }
   [W]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
   [W]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
