@@ -302,6 +302,8 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     await snap(ctx);
     const [tile, panel] = await readAreas(ctx, [slot.nameArea, selectedInfo]);
     if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
+    // A used-up item leaves the panel reading "Empty": the item is out, not wrong
+    if (panel.some(read => looksLike(read, "Empty"))) throw { failed: { action: "skip", reason: `Out of the item: the panel shows Empty for ${item.name}` } } satisfies Fail;
     // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
     if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
@@ -484,7 +486,7 @@ async function runSteps(ctx: Ctx, steps: Step[]): Promise<"done" | "nextRound" |
             if (!isFail(err)) throw err;
             // Once the item may be spent, a skip or a retry could spend it again
             const failed: OnFail = ctx.spent ? { ...err.failed, action: "stop" } : err.failed;
-            if (step.kind === "findSlot" && failed.action === "skip") return "out";
+            if (failed.action === "skip" && (step.kind === "findSlot" || OUT_OF_ITEM.test(failed.reason))) return "out";
             if (failed.action === "skip") { i++; continue; }
             if (failed.action === "nextRound") return "nextRound";
             const tried = retries.get(i) ?? 0;
