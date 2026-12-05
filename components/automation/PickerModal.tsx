@@ -15,6 +15,7 @@ import { cropPng, Frame } from "../../services/automation/crop";
 import { Area, call, isStop, Spot } from "../../services/automation/helper";
 import { NAME_VARIANTS } from "../../services/automation/match";
 import { routineRun } from "../../services/automation/RoutineRunState";
+import { COVERED } from "../../services/automation/teach";
 import { findRobloxWindow } from "../../services/WindowsAutoPlay";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { descriptionText } from "../ui/styles";
@@ -90,7 +91,8 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
             if (pid === null) throw { stop: "Roblox is not running" };
             const info = await call<{ minimized?: boolean; }>({ op: "info", pid });
             if (info.minimized) return setError("Roblox is minimized. Restore it first.");
-            const res = await call<Frame & { frameId: number; }>({ op: "snapshot", pid, save: true, look: true });
+            const res = await call<Frame & { frameId: number; visible?: boolean; }>({ op: "snapshot", pid, save: true, look: true });
+            if (!res.visible) return setError(COVERED);
             setFrame({ w: res.w, h: res.h, png: res.png });
             setView({ zoom: 1, x: 0, y: 0 });
         } catch (err) {

@@ -14,7 +14,7 @@ import { cropPng, Frame } from "../../services/automation/crop";
 import { call, isStop } from "../../services/automation/helper";
 import { sizeMismatch } from "../../services/automation/match";
 import { routineRun } from "../../services/automation/RoutineRunState";
-import { buffGrid, pickedAtSize } from "../../services/automation/teach";
+import { buffGrid, COVERED, pickedAtSize } from "../../services/automation/teach";
 import { BUFF_CELL_VIEW, BUFF_ICON_STRIP } from "../../services/automation/template";
 import { findRobloxWindow } from "../../services/WindowsAutoPlay";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
@@ -60,7 +60,8 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
             if (size.minimized) return setError("Roblox is minimized. Restore it first.");
             const pickedAt = pickedAtSize();
             if (sizeMismatch(size, pickedAt)) return setError(`Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.`);
-            const res = await call<Frame>({ op: "snapshot", pid, look: true, save: true });
+            const res = await call<Frame & { visible?: boolean; }>({ op: "snapshot", pid, look: true, save: true });
+            if (!res.visible) return setError(COVERED);
             setCells(await cutCells(res));
         } catch (err) {
             setError(isStop(err) ? err.stop : String(err));

@@ -111,7 +111,7 @@ function notify(kind: AutomationEvent, title: string, reason?: string, extra: st
     const lines = [...extra, ...reportLines(reason)];
     const shot = wantsScreenshot(kind) && h.pid
         // No run id, so the picture is still taken after the run has stopped
-        ? call<{ png?: string; }>({ op: "snapshot", pid: h.pid, save: true, look: true }).then(r => r.png, () => undefined)
+        ? call<{ png?: string; visible?: boolean; }>({ op: "snapshot", pid: h.pid, save: true, look: true }).then(r => r.visible ? r.png : undefined, () => undefined)
         : Promise.resolve(undefined);
     void shot
         .then(png => sendAutomationEvent(kind, { snipe: h.snipe ?? undefined, title, lines, png }))

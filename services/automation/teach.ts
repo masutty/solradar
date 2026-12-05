@@ -30,6 +30,8 @@ export function pickedAtSize() {
     return templateParts().pickedAt;
 }
 
+export const COVERED = "Roblox is covered by another window. Bring it into view and try again.";
+
 const quiet = { logInfo() { }, logWarn() { } };
 
 /** Reads the first line of the details panel once, for the item editor. Never clicks, focuses or arms. Returns the text, or an error message. */
@@ -43,7 +45,8 @@ export async function readSelectedInfo(): Promise<{ text: string; } | { error: s
         const size = await call<{ w: number; h: number; }>({ op: "info", pid });
         if (sizeMismatch(size, pickedAt)) return { error: `Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.` };
 
-        await call({ op: "snapshot", pid, look: true });
+        const shot = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+        if (!shot.visible) return { error: COVERED };
         const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [selectedInfo], variants: NAME_VARIANTS });
         const text = texts[0]?.map(t => t.trim()).find(Boolean);
         return text ? { text } : { error: "Nothing was read. Open the inventory with the item selected." };

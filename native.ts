@@ -1543,6 +1543,8 @@ public static class W {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
@@ -1555,6 +1557,17 @@ public static class W {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr e);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+
+  // True when the top window at the center and at 10% / 90% of each axis of the client rect is Roblox itself
+  public static bool ClientVisible(IntPtr root, int x, int y, int w, int h) {
+    int[,] pts = { { 10, 10 }, { 90, 10 }, { 10, 90 }, { 90, 90 }, { 50, 50 } };
+    for (int i = 0; i < 5; i++) {
+      POINT p; p.X = x + w * pts[i, 0] / 100; p.Y = y + h * pts[i, 1] / 100;
+      IntPtr hit = WindowFromPoint(p);
+      if (hit == IntPtr.Zero || GetAncestor(hit, 2) != root) return false;
+    }
+    return true;
+  }
 
   // --- Real input hook ---
   // Runs on its own thread with a message loop. Callbacks stay trivial: a fast mouse sends about 1000 events a second and Windows drops slow hooks.
@@ -1999,6 +2012,7 @@ function Run($c) {
       }
       $frameId = [W]::Snap($info.x, $info.y, $info.w, $info.h)
       $res = @{ ok = $true; frameId = $frameId; w = $info.w; h = $info.h }
+      if ($c.look) { $res.visible = [W]::ClientVisible([IntPtr]::new([long]$info.handle), $info.x, $info.y, $info.w, $info.h) }
       if ($c.save) { $res.png = [W]::FramePng() }
       return $res
     }
