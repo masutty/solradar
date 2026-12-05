@@ -19,7 +19,11 @@ const EVENTS: { key: AutomationEvent; label: string; }[] = [
     { key: "checkFailed", label: "A check fails" },
     { key: "userBack", label: "You come back" },
     { key: "itemUsed", label: "Each time an item is used" },
+    { key: "purchaseBlocked", label: "A purchase window opens (always sent)" },
 ];
+
+// Sent whatever the toggles say, because it guards real money
+const ALWAYS_ON: AutomationEvent[] = ["purchaseBlocked"];
 
 export function AutomationWebhookEvents() {
     const stored = settings.use(["automationWebhookEvents"]).automationWebhookEvents;
@@ -32,7 +36,8 @@ export function AutomationWebhookEvents() {
                 {EVENTS.map(({ key, label }) => (
                     <Checkbox
                         key={key}
-                        value={!!events[key]}
+                        value={ALWAYS_ON.includes(key) || !!events[key]}
+                        disabled={ALWAYS_ON.includes(key)}
                         onChange={(_, v) => { settings.store.automationWebhookEvents = { ...events, [key]: v }; }}
                         size={20}
                     >

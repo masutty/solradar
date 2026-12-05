@@ -6,15 +6,27 @@
 
 import { Logger } from "../../logger";
 import { Native } from "../../utils";
+import { PURCHASE_OPEN } from "./history";
 
 const logger = new Logger("SolRadar.Disengage");
 
+export { PURCHASE_OPEN };
 export const USER_BACK = "you used the mouse or keyboard, so you are at the PC";
 export const USER_MOVED = "you moved the mouse, so you are at the PC";
 export const CANT_WATCH = "the input helper cannot watch for your mouse and keyboard";
 
+let purchaseReported = false;
+
+/** True the first time after an arm. The routine and the Play click can both hit the same purchase window, and it is reported once. */
+export function claimPurchaseReport(): boolean {
+    if (purchaseReported) return false;
+    purchaseReported = true;
+    return true;
+}
+
 /** Starts watching for real mouse and keyboard input. Anything real after this makes input automation stop. */
 export async function armDisengage(): Promise<void> {
+    purchaseReported = false;
     const res = await Native.winInput({ op: "arm" });
     if (!res.ok) logger.warn(`Could not arm: ${res.error}`);
 }
@@ -33,6 +45,7 @@ export async function stopReason(strict: boolean): Promise<string | null> {
     const res = await Native.winInput({ op: "idleInfo" });
     if (!res.ok) return `${CANT_WATCH}: ${res.error}`;
     if (res.userBack) return USER_BACK;
+    if (res.purchaseSeen) return PURCHASE_OPEN;
     if (strict && !(res.armed && res.hookAlive)) return CANT_WATCH;
     return null;
 }

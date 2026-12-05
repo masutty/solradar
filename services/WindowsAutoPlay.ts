@@ -9,9 +9,10 @@ import { settings } from "../settings";
 import { AutomationStore, EnterGame } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
-import { disarmDisengage, USER_BACK, USER_MOVED } from "./automation/disengage";
+import { disarmDisengage, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
 import { hasEnterGame, readEnterGame, seesPixels } from "./automation/enterGame";
 import { call, isStop } from "./automation/helper";
+import { reportPurchase } from "./automation/purchase";
 import { sizeMismatch } from "./automation/match";
 import { redactUserPaths } from "./paths";
 
@@ -112,8 +113,10 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
         stopWindowsAutoPlay(reason);
         if (!routineFollows) void disarmDisengage();
     };
+    let robloxPid: number | undefined;
     const fail = (reason: string) => {
         say.logWarn(`Windows auto play stopped: ${reason}`);
+        if (reason === PURCHASE_OPEN) void reportPurchase(robloxPid);
         windowsAutoPlay.update({ entered: false });
         finish(reason);
     };
@@ -128,6 +131,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
     const pid = await findRobloxWindow(uri, say);
     if (!current()) return;
     if (pid === null) return fail("no Roblox window");
+    robloxPid = pid;
 
     // From here on, a cursor that is not where we left it means the user is at the PC
     await Native.winInput({ op: "info", pid });
@@ -137,6 +141,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
         windowsAutoPlay.update({ note: "Maximizing the Roblox window" });
         const res = await Native.winInput({ op: "maximize", pid });
         if (!current()) return;
+        if (res.purchase) return fail(PURCHASE_OPEN);
         if (res.userMoved) return fail(USER_MOVED);
         if (res.userBack) return fail(USER_BACK);
         if (!res.ok) say.logWarn(`Maximize failed: ${res.error}`);
@@ -160,6 +165,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
     while (Date.now() < end) {
         const res = await Native.winInput({ op: "click", pid, fx: s.winPlayX, fy: s.winPlayY });
         if (!current()) return;
+        if (res.purchase) return fail(PURCHASE_OPEN);
         if (res.userMoved) return fail(USER_MOVED);
         if (res.userBack) return fail(USER_BACK);
         if (!res.ok) return fail(`click failed: ${res.error}`);

@@ -18,10 +18,14 @@ const COLORS: Record<AutomationEvent, number> = {
     checkFailed: 0xED4245,
     userBack: 0xEB459E,
     itemUsed: 0x4F545C,
+    purchaseBlocked: 0xED4245,
 };
 
 // A picture of the game only helps when something went wrong
-const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", "outOfItem"]);
+const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", "outOfItem", "purchaseBlocked"]);
+
+// Sent whenever a webhook URL is set, even when the webhook or the event is off, and always with the picture
+const ALWAYS_SENT = new Set<AutomationEvent>(["purchaseBlocked"]);
 
 const SCREENSHOT_FILE = "screenshot.png";
 
@@ -62,7 +66,7 @@ function card(kind: AutomationEvent, title: string, lines: string[], picture: bo
 }
 
 /** Whether the user wants this event. A key added later reads its default. */
-export const eventOn = (kind: AutomationEvent) => ({ ...AUTOMATION_WEBHOOK_EVENTS, ...settings.store.automationWebhookEvents })[kind];
+export const eventOn = (kind: AutomationEvent) => ALWAYS_SENT.has(kind) || ({ ...AUTOMATION_WEBHOOK_EVENTS, ...settings.store.automationWebhookEvents })[kind];
 
 /** The webhook the routine events go to: its own, or the global one. Empty when neither is set. */
 export function automationWebhookUrl(): string {
@@ -77,13 +81,13 @@ export async function sendAutomationEvent(
 ): Promise<void> {
     const url = automationWebhookUrl();
     if (!url) return;
-    if (!force && !(settings.store.automationWebhookEnabled && eventOn(kind))) return;
+    if (!force && !ALWAYS_SENT.has(kind) && !(settings.store.automationWebhookEnabled && eventOn(kind))) return;
 
     const { snipe } = info;
     const lines = snipe
         ? [`Trigger: ${snipe.trigger.name}`, `Biome: ${formatBiomes(expectedBiomes(snipe.trigger))}`, ...info.lines]
         : info.lines;
-    const withPicture = Boolean(info.png) && WITH_SCREENSHOT.has(kind) && settings.store.automationWebhookScreenshot;
+    const withPicture = Boolean(info.png) && WITH_SCREENSHOT.has(kind) && (ALWAYS_SENT.has(kind) || settings.store.automationWebhookScreenshot);
 
     const post = (picture: boolean) => sendWebhook(
         withComponents(url),
@@ -102,10 +106,10 @@ export async function sendAutomationEvent(
 
 /** Whether a kind takes a screenshot, so the runner skips the capture when it would not be sent. */
 export function wantsScreenshot(kind: AutomationEvent): boolean {
-    return WITH_SCREENSHOT.has(kind) && settings.store.automationWebhookScreenshot;
+    return WITH_SCREENSHOT.has(kind) && (ALWAYS_SENT.has(kind) || settings.store.automationWebhookScreenshot);
 }
 
 /** Whether an event would be posted, so the runner skips the work when it would not be. */
 export function eventEnabled(kind: AutomationEvent): boolean {
-    return settings.store.automationWebhookEnabled && eventOn(kind) && Boolean(automationWebhookUrl());
+    return (ALWAYS_SENT.has(kind) || (settings.store.automationWebhookEnabled && eventOn(kind))) && Boolean(automationWebhookUrl());
 }

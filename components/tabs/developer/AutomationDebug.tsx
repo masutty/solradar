@@ -91,6 +91,11 @@ function CaptureDebug() {
         return res.ready ? `OCR ready (${res.language})` : `OCR not ready: ${res.error}`;
     });
 
+    const purchaseCheck = () => run(async () => {
+        const res = await call<{ shown: boolean; text: string; detail: string; ms: number; }>({ op: "purchaseCheck", pid: await newestRobloxPid() });
+        return `${res.shown ? "A purchase window shows" : "No purchase window"} (${res.ms} ms): ${res.detail}. Read: "${res.text}"`;
+    });
+
     const readArea = () => run(async () => {
         const variants = [
             { prep: "none", scale: 2 },
@@ -144,6 +149,7 @@ function CaptureDebug() {
                 <Button size="small" variant="secondary" disabled={!hasTemplate} onClick={find}>Find</Button>
                 <Button size="small" variant="secondary" onClick={readArea}>Read area</Button>
                 <Button size="small" variant="secondary" onClick={ocrStatus}>OCR status</Button>
+                <Button size="small" variant="secondary" onClick={purchaseCheck}>Check for a purchase window</Button>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 {numberField(spot.x, x => setSpot({ ...spot, x }), "Pixel x %")}

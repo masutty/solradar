@@ -12,7 +12,7 @@ import { React, RunningGameStore, showToast, TextInput, Tooltip } from "@webpack
 import { Logger } from "../../../logger";
 import { getRobloxProcess, joinUri, prepareAdb, rejoinUntilBiome, RejoinUntilBiomeHandle } from "../../../services/RobloxService";
 import { stopRoutineRun } from "../../../services/automation/AutomationRunner";
-import { armDisengage } from "../../../services/automation/disengage";
+import { armDisengage, PURCHASE_OPEN } from "../../../services/automation/disengage";
 import { startWindowsAutoPlay } from "../../../services/WindowsAutoPlay";
 import { settings } from "../../../settings";
 import { clearFakeDefaultChanges, fakeDefaultChanges } from "../../../stores/defaultTriggers";
@@ -156,6 +156,7 @@ async function testMaximize() {
 
     const res = await Native.winInput({ op: "maximize", pid });
     logger.debug("Maximize test:", res);
+    if (res.purchase) return showToast({ text: PURCHASE_OPEN, variant: "critical" });
     showToast({ text: res.ok ? `Maximized: ${res.maximized} (changed: ${res.changed})` : res.error, variant: res.ok && res.maximized ? "success" : "critical" });
 }
 

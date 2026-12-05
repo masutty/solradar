@@ -13,7 +13,7 @@ import { RunHistoryStore } from "../../stores/RunHistoryStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/TriggerStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
-import { armDisengage, disarmDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
+import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
@@ -22,6 +22,7 @@ import { capForTest, planProblem, planTotals } from "./plan";
 import { planForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
+import { reportPurchase } from "./purchase";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
 export { routineRun, useRoutineRun } from "./RoutineRunState";
@@ -149,6 +150,8 @@ function announceEnd(reason: string): void {
 }
 
 function announce(h: Hook, reason: string): void {
+    // Its own message went out already, with a picture
+    if (reason === PURCHASE_OPEN) return;
     if (reason === "you came back" && notify("userBack", "You came back, routine stopped")) return;
     if (h.started) notify("finished", "Routine finished", reason);
 }
@@ -876,6 +879,10 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
         if (!routineRun.isCurrent(token)) return;
         if (!isStop(err)) return end(`error: ${(err as Error)?.message ?? String(err)}`, true);
         if (err.stop === USER_BACK || err.stop === USER_MOVED) return end("you came back", false);
+        if (err.stop === PURCHASE_OPEN) {
+            void reportPurchase(ctx.pid || hook?.pid, reportLines());
+            return end(PURCHASE_OPEN, true);
+        }
         // This run is still current, so the helper dropped its command: it restarted and no longer knows the run
         if (err.stop === "superseded") return end("the input helper restarted", true);
         end(err.stop, true);

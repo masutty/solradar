@@ -935,7 +935,9 @@ export type WinInputCommand =
     | { op: "readText"; areas: Area[]; variants: OcrVariant[]; runId?: number; }
     // Encodes the frame of the last snapshot, scaled to width `w`, as a JPEG. Only reads memory.
     | { op: "frameJpeg"; w: number; q: number; runId?: number; }
-    | { op: "ocrStatus"; };
+    | { op: "ocrStatus"; }
+    // Looks for a Roblox purchase window without latching. For the check button.
+    | { op: "purchaseCheck"; pid: number; runId?: number; };
 
 let inputHost: ChildProcessWithoutNullStreams | null = null;
 let hostReady: Promise<void> | null = null;
@@ -1593,6 +1595,8 @@ public static class W {
 
   public static volatile bool Armed;
   public static volatile bool UserBack;
+  // Set when a purchase window was seen. Cleared only by arm, like UserBack.
+  public static volatile bool PurchaseSeen;
   public static long LastRealMs;
   public static long HookSeen;
   public static volatile bool HookInstalled;
@@ -1869,6 +1873,43 @@ public static class W {
     return count == 0 ? 0 : sum / (double)count;
   }
 
+  // Crops a rectangle of a picture, scales it and returns BGRA bytes for the OCR engine.
+  static byte[] CropBgra(Bitmap src, int x0, int y0, int cw, int ch, double scale, out int ow, out int oh) {
+    ow = Math.Max(1, (int)(cw * scale)); oh = Math.Max(1, (int)(ch * scale));
+    byte[] buf = new byte[ow * oh * 4];
+    using (Bitmap b = new Bitmap(ow, oh, PixelFormat.Format32bppArgb)) {
+      using (Graphics g = Graphics.FromImage(b)) {
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.DrawImage(src, new Rectangle(0, 0, ow, oh), new Rectangle(x0, y0, cw, ch), GraphicsUnit.Pixel);
+      }
+      BitmapData d = b.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+      for (int y = 0; y < oh; y++) Marshal.Copy(IntPtr.Add(d.Scan0, y * d.Stride), buf, y * ow * 4, ow * 4);
+      b.UnlockBits(d);
+    }
+    return buf;
+  }
+
+  // The purchase check reads x 25%-75%, y 15%-85% of the client, where Roblox centers its purchase window.
+  // A small window is scaled up so the text stays readable.
+  static byte[] PurchaseBytes(Bitmap src, out int ow, out int oh) {
+    int fw = src.Width, fh = src.Height;
+    int x0 = Px(25, fw), y0 = Px(15, fh);
+    int cw = Math.Max(1, Px(75, fw) - x0), ch = Math.Max(1, Px(85, fh) - y0);
+    return CropBgra(src, x0, y0, cw, ch, cw >= 900 ? 1.0 : 2.0, out ow, out oh);
+  }
+
+  // Copies the client straight from the screen. It never touches the frame kept for looks.
+  public static byte[] PurchaseScreen(int x, int y, int w, int h, out int ow, out int oh) {
+    using (Bitmap b = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
+      using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(w, h)); }
+      return PurchaseBytes(b, out ow, out oh);
+    }
+  }
+
+  public static byte[] PurchaseFile(string path, out int ow, out int oh) {
+    using (Bitmap b = new Bitmap(path)) { return PurchaseBytes(b, out ow, out oh); }
+  }
+
   // Crops the area from the current frame, scales it and returns BGRA bytes for the OCR engine.
   // invert: dark text on white from the brightest channel (keeps colored text as light as white text).
   // stretch: the same, after stretching the crop's own brightness range to 0..255.
@@ -1876,17 +1917,7 @@ public static class W {
     int fw = cur.Width, fh = cur.Height;
     int x0 = Math.Max(0, Math.Min(fw - 1, Px(ax, fw))), y0 = Math.Max(0, Math.Min(fh - 1, Px(ay, fh)));
     int cw = Math.Max(1, Math.Min(fw, Px(ax + aw, fw)) - x0), ch = Math.Max(1, Math.Min(fh, Px(ay + ah, fh)) - y0);
-    ow = Math.Max(1, (int)(cw * scale)); oh = Math.Max(1, (int)(ch * scale));
-    byte[] buf = new byte[ow * oh * 4];
-    using (Bitmap b = new Bitmap(ow, oh, PixelFormat.Format32bppArgb)) {
-      using (Graphics g = Graphics.FromImage(b)) {
-        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        g.DrawImage(cur, new Rectangle(0, 0, ow, oh), new Rectangle(x0, y0, cw, ch), GraphicsUnit.Pixel);
-      }
-      BitmapData d = b.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-      for (int y = 0; y < oh; y++) Marshal.Copy(IntPtr.Add(d.Scan0, y * d.Stride), buf, y * ow * 4, ow * 4);
-      b.UnlockBits(d);
-    }
+    byte[] buf = CropBgra(cur, x0, y0, cw, ch, scale, out ow, out oh);
     if (prep != "none") {
       int lo = 255, hi = 0;
       if (prep == "stretch") {
@@ -1951,10 +1982,53 @@ function ReadOne($a, $v) {
   $w = 0; $h = 0
   $bytes = [W]::OcrPrep([double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h, [double]$v.scale, [string]$v.prep, [ref]$w, [ref]$h)
   if ($w -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension -or $h -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension) { return '' }
+  return (OcrBytes $bytes $w $h)
+}
+
+function OcrBytes($bytes, $w, $h) {
   $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
   $soft = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer($buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, $w, $h)
   try { $res = Await ($script:ocr.RecognizeAsync($soft)) ([Windows.Media.Ocr.OcrResult]) } finally { $soft.Dispose() }
   return (($res.Lines | ForEach-Object { $_.Text }) -join ' ')
+}
+
+# --- Purchase guard ---
+# Roblox shows its purchase window in the middle of the client. Any of these words there means no input may go to the game.
+$script:purchaseWords = @('buy', 'robux', 'purchase', 'payment', 'terms of use', 'premium')
+
+function PurchaseRead($bytes, $w, $h) {
+  $text = [string](OcrBytes $bytes $w $h)
+  $low = $text.ToLowerInvariant()
+  $word = $null
+  foreach ($k in $script:purchaseWords) { if ($low.Contains($k)) { $word = $k; break } }
+  $clip = if ($text.Length -gt 120) { $text.Substring(0, 120) } else { $text }
+  return @{ shown = ($null -ne $word); text = $text; detail = $(if ($word) { "the window text has '$word': $clip" } else { 'no purchase text' }) }
+}
+
+# Fails closed: when the window cannot be captured or read, a purchase window cannot be ruled out, so it counts as shown
+function PurchaseShown($procId) {
+  try {
+    $info = Info $procId
+    if (-not $info.found) { return @{ shown = $false; text = ''; detail = 'No Roblox window found' } }
+    # A minimized window shows nothing. Input that restores it checks again once it is back.
+    if ($info.minimized) { return @{ shown = $false; text = ''; detail = 'Roblox is minimized' } }
+    if (-not $script:ocr) { return @{ shown = $true; text = ''; detail = "OCR is not available, so a purchase window cannot be ruled out: $($script:ocrError)" } }
+    if ($info.w -le 0 -or $info.h -le 0) { return @{ shown = $true; text = ''; detail = 'The Roblox window has no size, so a purchase window cannot be ruled out' } }
+    $w = 0; $h = 0
+    $bytes = [W]::PurchaseScreen($info.x, $info.y, $info.w, $info.h, [ref]$w, [ref]$h)
+    return (PurchaseRead $bytes $w $h)
+  } catch {
+    return @{ shown = $true; text = ''; detail = "The check failed, so a purchase window cannot be ruled out: $($_.Exception.Message)" }
+  }
+}
+
+# Returns the result to send instead of the input, or $null when the input may go on
+function PurchaseGuard($procId) {
+  if ([W]::PurchaseSeen) { return @{ ok = $true; purchase = $true; detail = 'a purchase window was seen earlier in this run' } }
+  $p = PurchaseShown $procId
+  if (-not $p.shown) { return $null }
+  [W]::PurchaseSeen = $true
+  return @{ ok = $true; purchase = $true; detail = $p.detail }
 }
 
 InitOcr
@@ -1998,6 +2072,9 @@ function Run($c) {
       $fg = Focus $info
       if (-not $fg) { return @{ ok = $true; clicked = $false; foreground = $false } }
       $info = Info $c.pid
+      # Focus may have brought a hidden or covered window back, so the first check could not see it
+      $g = PurchaseGuard $c.pid
+      if ($g) { return $g }
       $x = $info.x + [int]($info.w * $c.fx / 100)
       $y = $info.y + [int]($info.h * $c.fy / 100)
       [W]::SetCursorPos($x, $y) | Out-Null
@@ -2167,16 +2244,35 @@ function Handle($c) {
   if ($c.op -eq 'arm') {
     # The hooks only exist from here on, so input before this point never counts
     [W]::StartHook()
-    [W]::UserBack = $false; [W]::Armed = $true; $script:last = $null
+    [W]::UserBack = $false; [W]::PurchaseSeen = $false; [W]::Armed = $true; $script:last = $null
     $script:seenCount = -1; $script:seenAt = [DateTime]::UtcNow
     return @{ ok = $true }
   }
   if ($c.op -eq 'disarm') { [W]::Armed = $false; [W]::StopHook(); return @{ ok = $true } }
-  if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; armed = [W]::Armed; hookAlive = (HookAlive) } }
+  if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; purchaseSeen = [W]::PurchaseSeen; armed = [W]::Armed; hookAlive = (HookAlive) } }
   $mem = Memory $c
   if ($null -ne $mem) { return $mem }
+  # These two only look, and never latch
+  if ($c.op -eq 'purchaseCheck') {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $p = PurchaseShown $c.pid
+    return @{ ok = $true; shown = $p.shown; text = $p.text; detail = $p.detail; ms = $sw.ElapsedMilliseconds; latched = [W]::PurchaseSeen }
+  }
+  if ($c.op -eq 'purchaseFile') {
+    if (-not $script:ocr) { return @{ ok = $false; error = "OCR is not available: $($script:ocrError)" } }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $w = 0; $h = 0
+    $bytes = [W]::PurchaseFile([string]$c.path, [ref]$w, [ref]$h)
+    $p = PurchaseRead $bytes $w $h
+    return @{ ok = $true; shown = $p.shown; text = $p.text; detail = $p.detail; ms = $sw.ElapsedMilliseconds }
+  }
   $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
   if (-not $look -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
+  # Next to the UserBack refusal, so no op that sends input to the game can skip it
+  if (-not $look -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) {
+    $g = PurchaseGuard $c.pid
+    if ($g) { return $g }
+  }
   if (-not $look -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
   if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }

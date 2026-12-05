@@ -22,6 +22,7 @@ const OUTCOME_COLOR: Record<RunOutcome, string> = {
     outOfItem: COLORS.warning,
     failed: COLORS.danger,
     stopped: COLORS.muted,
+    purchase: COLORS.danger,
 };
 
 const THUMB_W = 240;

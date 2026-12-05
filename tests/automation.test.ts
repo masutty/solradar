@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
-import { outcomeOf, pruneRuns, usedSummary } from "../services/automation/history.ts";
+import { OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, waitNeed } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
@@ -246,4 +246,16 @@ test("a picker toggle never adds a trigger that another routine holds", () => {
     assert.deepEqual(toggleTriggerIds(["t0", "t1"], ["t1", "t2"], taken), ["t0"]);
     assert.equal(tickOf([], ["t2"], taken), "off");
     assert.equal(tickOf(["t1"], ["t1", "t3"], taken), "part");
+});
+
+test("a purchase stop is its own outcome, warn or not", () => {
+    assert.equal(outcomeOf(PURCHASE_OPEN, true), "purchase");
+    assert.equal(outcomeOf(PURCHASE_OPEN, false), "purchase");
+    assert.equal(OUTCOME_LABEL.purchase, "Stopped: a purchase window opened");
+    assert.equal(PURCHASE_TITLE, "Stopped: a purchase window opened");
+});
+test("the purchase stop reason says nothing was clicked", () => assert.equal(PURCHASE_OPEN, "a Roblox purchase window is open, so nothing was clicked"));
+test("other stops keep their outcome", () => {
+    assert.equal(outcomeOf("you came back", false), "cameBack");
+    assert.equal(outcomeOf("a check failed", true), "failed");
 });

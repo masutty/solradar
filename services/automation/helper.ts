@@ -6,7 +6,7 @@
 
 import type { WinInputCommand } from "../../native";
 import { Native } from "../../utils";
-import { USER_BACK, USER_MOVED } from "./disengage";
+import { PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./disengage";
 
 export type { Area, Grid, Spot, WinInputCommand } from "../../native";
 
@@ -20,6 +20,7 @@ export function isStop(err: unknown): err is Stop {
 /** Sends one command to the input helper. Throws a `Stop` when the user is back, the run was replaced, or the helper says it failed. */
 export async function call<T>(cmd: WinInputCommand): Promise<T> {
     const res = await Native.winInput(cmd);
+    if (res.purchase) throw { stop: PURCHASE_OPEN } satisfies Stop;
     if (res.userBack) throw { stop: USER_BACK } satisfies Stop;
     if (res.userMoved) throw { stop: USER_MOVED } satisfies Stop;
     if (res.stale) throw { stop: "superseded" } satisfies Stop;

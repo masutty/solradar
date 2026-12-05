@@ -6,7 +6,13 @@
 
 // No Vencord imports here, so the node tests can load this file
 
-export type RunOutcome = "finished" | "cameBack" | "outOfItem" | "failed" | "stopped";
+/** Why input automation stopped when the helper saw a Roblox purchase window. */
+export const PURCHASE_OPEN = "a Roblox purchase window is open, so nothing was clicked";
+
+/** What the history and the webhook call that stop. */
+export const PURCHASE_TITLE = "Stopped: a purchase window opened";
+
+export type RunOutcome = "finished" | "cameBack" | "outOfItem" | "failed" | "stopped" | "purchase";
 
 export interface RunEvent {
     /** Epoch ms. */
@@ -40,6 +46,7 @@ export const OUTCOME_LABEL: Record<RunOutcome, string> = {
     outOfItem: "Out of item",
     failed: "Failed",
     stopped: "Stopped",
+    purchase: PURCHASE_TITLE,
 };
 
 const OUT_OF_ITEM = /^out of the item/i;
@@ -48,6 +55,7 @@ const FINISHED = /^(test round done|every item was used|every step is done)/i;
 /** How a run ended, from the reason the runner gave and whether it logged it as a warning. */
 export function outcomeOf(reason: string, warn: boolean): RunOutcome {
     if (reason === "you came back") return "cameBack";
+    if (reason === PURCHASE_OPEN) return "purchase";
     if (OUT_OF_ITEM.test(reason)) return "outOfItem";
     if (warn) return "failed";
     return FINISHED.test(reason) ? "finished" : "stopped";
