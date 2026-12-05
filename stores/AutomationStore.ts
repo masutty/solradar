@@ -8,6 +8,7 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
+import { cleanLayout } from "../services/automation/layout";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { cleanPlan, planUses } from "../services/automation/plan";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
@@ -120,11 +121,21 @@ export type PixelCheck = { at: Spot; rgb: string; };
 /** Pixels that prove where Roblox is. Picked on a maximized window of `pickedAt` size. */
 export interface EnterGame { play: PixelCheck[]; inGame: PixelCheck[]; pickedAt: { w: number; h: number; }; }
 
+/** Every point the click path uses, picked by hand. Points are percent of the client area at `pickedAt` size. Never scaled to another size. */
+export type LayoutKey =
+    | "INVENTORY_BUTTON" | "INVENTORY_TITLE" | "ITEMS_TAB" | "SEARCH"
+    | "SLOT_CLICK" | "SLOT_NAME" | "SLOT_SECOND" | "SELECTED_INFO"
+    | "AMOUNT_CLICK" | "AMOUNT_AREA" | "USE" | "ROLL_AREA" | "AUTO_ROLL_AREA"
+    | "BUFF_BAR" | "BUFF_FIRST" | "BUFF_SECOND" | "BUFF_PLUS_AREA";
+
+export interface GameLayout { pickedAt: { w: number; h: number; }; spots: Partial<Record<LayoutKey, Spot | Area>>; }
+
 export interface AutomationData {
     routines: Routine[];
     items: Item[];
     plans: Plan[];
     enterGame?: EnterGame;
+    layout: GameLayout | null;
 }
 
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -143,7 +154,7 @@ function cleanEnterGame(raw: any): EnterGame | undefined {
     return { play: cleanPixels(raw.play), inGame: cleanPixels(raw.inGame), pickedAt: { w: w > 0 ? w : 0, h: h > 0 ? h : 0 } };
 }
 
-let data: AutomationData = { routines: [], items: [], plans: [] };
+let data: AutomationData = { routines: [], items: [], plans: [], layout: null };
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
@@ -154,6 +165,7 @@ export const automationStoreReady: Promise<void> = (async () => {
             items: Array.isArray(stored?.items) ? stored.items : [],
             plans: Array.isArray(stored?.plans) ? stored.plans.map(p => cleanPlan(p, name => logger.info(`Moved routine ${name} to the new steps format.`))).filter((p): p is Plan => p !== null) : [],
             enterGame: cleanEnterGame(stored?.enterGame),
+            layout: cleanLayout(stored?.layout),
         };
     } catch (e) {
         logger.error("Failed to load automation data:", e);
@@ -164,7 +176,7 @@ export const automationStoreReady: Promise<void> = (async () => {
         logger.info("The template routine changed, but your edited copy was kept.");
     } else if (!stored || stored.rev !== TEMPLATE_REV) {
         if (stored) logger.info("Replacing the stored template routine with the current one.");
-        data.routines = [...data.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate()];
+        data.routines = [...data.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(data.layout)];
         await persist();
     }
     emit();
@@ -205,6 +217,12 @@ function change(next: AutomationData): void {
     void persist();
 }
 
+// The template follows the layout, unless the user edited the click path by hand
+function withTemplate(next: AutomationData): AutomationData {
+    if (next.routines.find(r => r.id === TEMPLATE_ROUTINE_ID)?.edited) return next;
+    return { ...next, routines: [...next.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(next.layout)] };
+}
+
 const upsert = <T extends { id: string; }>(list: T[], value: T) =>
     list.some(x => x.id === value.id) ? list.map(x => x.id === value.id ? value : x) : [...list, value];
 
@@ -221,6 +239,9 @@ export const AutomationStore = {
     deletePlan: (id: string) => change({ ...data, plans: data.plans.filter(p => p.id !== id) }),
     enterGame: () => data.enterGame,
     saveEnterGame: (e: EnterGame) => change({ ...data, enterGame: clone(e) }),
+    layout: () => data.layout,
+    saveLayout: (l: GameLayout) => change(withTemplate({ ...data, layout: clone(l) })),
+    resetLayout: () => change(withTemplate({ ...data, layout: null })),
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
     /** The routines that use this item, so a delete can ask first. */

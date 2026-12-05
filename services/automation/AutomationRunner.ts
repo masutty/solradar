@@ -17,6 +17,7 @@ import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, US
 import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
+import { layoutProblem } from "./layout";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals } from "./plan";
 import { planForTrigger } from "./runsOn";
@@ -649,6 +650,11 @@ function problem(routine: Routine, plan: Plan, items: Item[], once: boolean): st
 /** The part of the validity check that needs no trigger, so the editor can show the same message. */
 export function routineProblem(routine: Routine): string | null {
     if (!routine.loop) return "the routine has no loop";
+    // The template follows the game layout, so a hand-edited copy is not blocked by it
+    if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) {
+        const layout = layoutProblem(AutomationStore.layout());
+        if (layout) return layout;
+    }
     if (!routine.selectedInfo) return "Pick where the selected item's description shows first";
     const steps = routine.loop.perItem;
     const found = steps.findIndex(step => step.kind === "findSlot");

@@ -1,0 +1,141 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { Button } from "@components/Button";
+import { Paragraph } from "@components/Paragraph";
+import { Alerts, React } from "@webpack/common";
+
+import { call, isStop } from "../../../services/automation/helper";
+import { applyPick, LAYOUT_POINTS, resolveLayout } from "../../../services/automation/layout";
+import { sizeMismatch } from "../../../services/automation/match";
+import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
+import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
+import { Area, AutomationStore, LayoutKey, Spot, useAutomation } from "../../../stores/AutomationStore";
+import { openPicker } from "../../automation/PickerModal";
+import { card, COLORS, descriptionText, labelText } from "../../ui/styles";
+
+const GROUPS: { title: string; hint: string; keys: LayoutKey[]; }[] = [
+    { title: "Inventory", hint: "Be in the game with the inventory closed, so the button shows. Open it on the Items tab to pick the rest of this group.", keys: ["INVENTORY_BUTTON", "INVENTORY_TITLE", "ITEMS_TAB", "SEARCH"] },
+    { title: "Item slots", hint: "Open your inventory on the Items tab. Put any two items next to each other in the first two slots.", keys: ["SLOT_CLICK", "SLOT_NAME", "SLOT_SECOND", "SELECTED_INFO"] },
+    { title: "Using", hint: "Open your inventory on the Items tab and click an item, so its amount box and Use button show.", keys: ["AMOUNT_CLICK", "AMOUNT_AREA", "USE"] },
+    { title: "Bottom bar", hint: "Be in the game. The Roll and Auto roll buttons are at the bottom of the screen.", keys: ["ROLL_AREA", "AUTO_ROLL_AREA"] },
+    { title: "Buffs", hint: "Have at least two potions active, so two buffs show in the bar. If the bar shows a + with more buffs hidden, open it first.", keys: ["BUFF_BAR", "BUFF_FIRST", "BUFF_SECOND", "BUFF_PLUS_AREA"] },
+];
+
+const MAXIMIZE_HINT = "Maximize Roblox first, routines always run maximized.";
+const fix = (n: number) => String(Math.round(n * 100) / 100);
+
+function describe(p: Spot | Area): string {
+    return "w" in p ? `${fix(p.x)}%, ${fix(p.y)}% · ${fix(p.w)} by ${fix(p.h)}` : `${fix(p.x)}%, ${fix(p.y)}%`;
+}
+
+// Looks only: finds the window and reads its size, never focuses, maximizes or clicks
+async function readWindowSize(): Promise<{ w: number; h: number; }> {
+    const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } });
+    if (pid === null) throw { stop: "Roblox is not running" };
+    const info = await call<{ w: number; h: number; minimized?: boolean; }>({ op: "info", pid });
+    if (info.minimized) throw { stop: "Roblox is minimized. Restore it first." };
+    return { w: info.w, h: info.h };
+}
+
+const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
+
+function confirmReset(): void {
+    Alerts.show({
+        title: "Reset game layout",
+        body: <Paragraph>Remove your picked points and go back to the built-in layout for 1920x1009?</Paragraph>,
+        confirmText: "Reset",
+        cancelText: "Cancel",
+        onConfirm: () => AutomationStore.resetLayout(),
+    });
+}
+
+function PointRow({ id, value, busy, onPick }: { id: LayoutKey; value: Spot | Area | null; busy: boolean; onPick: () => void; }) {
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 32 }}>
+            <span style={{ ...labelText, fontSize: 13, flex: 1, minWidth: 0 }}>{LAYOUT_POINTS[id].label}</span>
+            <span style={{ ...descriptionText, fontFamily: "var(--font-code)", color: value ? COLORS.muted : COLORS.warning, flexShrink: 0 }}>
+                {value ? describe(value) : "Not picked"}
+            </span>
+            <Button size="small" variant="secondary" disabled={busy} onClick={onPick}>Pick</Button>
+        </div>
+    );
+}
+
+export function GameLayoutSetup() {
+    const { layout, routines } = useAutomation();
+    const [busy, setBusy] = React.useState(false);
+    const [notice, setNotice] = React.useState<string | null>(null);
+    const [seen, setSeen] = React.useState<{ title: string; detail: string; bad: boolean; } | null>(null);
+
+    const resolved = resolveLayout(layout);
+    const { w, h } = resolved.pickedAt;
+    const edited = !!routines.find(r => r.id === TEMPLATE_ROUTINE_ID)?.edited;
+
+    const check = async () => {
+        setBusy(true);
+        setSeen(null);
+        try {
+            const size = await readWindowSize();
+            const same = !sizeMismatch(size, resolved.pickedAt);
+            setSeen(same
+                ? { title: `Your Roblox window is ${size.w}x${size.h}. It matches.`, detail: MAXIMIZE_HINT, bad: false }
+                : { title: `Your Roblox window is ${size.w}x${size.h}. Pick the points again at this size.`, detail: MAXIMIZE_HINT, bad: true });
+        } catch (err) {
+            setSeen({ title: "Could not check", detail: reason(err), bad: true });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const pick = async (key: LayoutKey) => {
+        const { kind, label } = LAYOUT_POINTS[key];
+        setBusy(true);
+        try {
+            const res = await openPicker({ mode: kind, title: `Pick ${label.toLowerCase()}`, initial: resolved.missing.includes(key) ? undefined : resolved.spots[key] });
+            if (!res) return;
+            const value = kind === "spot" ? ("spot" in res ? res.spot : null) : ("area" in res ? res.area : null);
+            if (!value) return;
+            const size = await readWindowSize();
+            const out = applyPick(AutomationStore.layout(), key, value, size);
+            AutomationStore.saveLayout(out.layout);
+            setNotice(out.cleared ? `Your window is now ${size.w}x${size.h}. Points from another size were cleared; pick all of them again.` : null);
+            setSeen(null);
+        } catch (err) {
+            setNotice(`Could not save the point: ${reason(err)}`);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ ...card, display: "flex", alignItems: "center", gap: 12, minHeight: 56 }}>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={{ ...labelText, color: seen?.bad ? COLORS.warning : COLORS.label }}>{seen?.title ?? `Set up for ${w}x${h}`}</span>
+                    <span style={descriptionText}>{seen?.detail ?? `${MAXIMIZE_HINT} Only looks at the window. It does not click or move the mouse.`}</span>
+                </div>
+                <Button size="small" variant="secondary" disabled={busy} onClick={check}>Check my window</Button>
+            </div>
+            {notice && <div style={{ ...card, color: COLORS.warning, fontSize: 13 }}>{notice}</div>}
+            {edited && <div style={{ ...card, ...descriptionText }}>You edited the click path by hand, so it keeps its own positions. Change them in Advanced, under How the game is clicked.</div>}
+            {GROUPS.map(group => (
+                <div key={group.title} style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 4 }}>
+                        <span style={labelText}>{group.title}</span>
+                        <span style={descriptionText}>{group.hint}</span>
+                    </div>
+                    {group.keys.map(key => (
+                        <PointRow key={key} id={key} busy={busy} onPick={() => pick(key)} value={resolved.missing.includes(key) ? null : resolved.spots[key]} />
+                    ))}
+                </div>
+            ))}
+            <div>
+                <Button size="small" variant="dangerSecondary" disabled={!layout} onClick={confirmReset}>Reset to the built-in layout</Button>
+            </div>
+        </div>
+    );
+}

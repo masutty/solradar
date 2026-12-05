@@ -34,6 +34,7 @@ import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
 import { DebugReport } from "./DebugReport";
 import { EnterGameSetup } from "./EnterGameSetup";
+import { GameLayoutSetup } from "./GameLayoutSetup";
 import { ExternalLinksSetting } from "./ExternalLinks";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
@@ -550,6 +551,9 @@ function useInputAutomationGroups(): GroupEntry[] {
                 { id: "enter", label: "Enter the game", group: "Setup", entries: [
                     { id: "winAutoPlay", label: "Click Play after a snipe joins", description: "Waits for Roblox to connect, then looks at the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
                     { key: "winEnterGame", search: "enter the game pick the play button something in the game roll check now pixels color", node: <EnterGameSetup /> },
+                ] },
+                { id: "layout", label: "Game layout", group: "Setup", entries: [
+                    { key: "winGameLayout", search: "game layout positions pick inventory search slot use roll auto roll buffs screen size resolution window 1920x1009 qhd", node: <GameLayoutSetup /> },
                 ] },
                 { id: "items", label: "Items", group: "Setup", entries: [
                     { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },

@@ -11,6 +11,7 @@ import { Heading } from "@components/Heading";
 import { React, Tooltip } from "@webpack/common";
 
 import { usedSummary } from "../../../services/automation/history";
+import { layoutProblem, resolveLayout } from "../../../services/automation/layout";
 import { hasEnterGame } from "../../../services/automation/enterGame";
 import { isWaitedFor } from "../../../services/automation/plan";
 import { settings } from "../../../settings";
@@ -240,8 +241,12 @@ function lowerFirst(text: string): string {
 type Step = { page: string; title: string; done: boolean; text: string; };
 
 function useSetupSteps(): Step[] {
-    const { plans, items } = useAutomation();
+    const { plans, items, layout } = useAutomation();
     const enter = useEnterStep();
+
+    const layoutBad = layoutProblem(layout);
+    const { pickedAt } = resolveLayout(layout);
+    const layoutStep = { done: !layoutBad, text: layoutBad ?? `Set up for ${pickedAt.w}x${pickedAt.h}` };
 
     const badItem = items.map(item => ({ item, note: itemNote(item, isWaitedFor(plans, item.id)) })).find(x => x.note.warn);
     const itemsStep = items.length === 0 ? { done: false, text: "Add an item" }
@@ -258,6 +263,7 @@ function useSetupSteps(): Step[] {
 
     return [
         { page: "enter", title: "Enter the game", ...enter },
+        { page: "layout", title: "Game layout matches your window", ...layoutStep },
         { page: "items", title: "Items", ...itemsStep },
         { page: "routines", title: "Routines", ...routinesStep },
     ];

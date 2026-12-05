@@ -73,7 +73,7 @@ export function ClickPathRow() {
     const path = routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
 
     return (
-        <Row title="How the game is clicked" description="The Sol's RNG inventory clicks, built in. Edit only if the game changes its layout.">
+        <Row title="How the game is clicked" description="Technical. Use Game layout to set positions.">
             {path && <Button size="small" variant="secondary" onClick={() => openRoutineEditor(path)}>Edit</Button>}
         </Row>
     );

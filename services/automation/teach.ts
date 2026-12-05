@@ -9,21 +9,26 @@ import { findRobloxWindow } from "../WindowsAutoPlay";
 import { call, isStop } from "./helper";
 import { NAME_VARIANTS, sizeMismatch } from "./match";
 import { routineRun } from "./RoutineRunState";
-import { BUFF_GRID, SELECTED_INFO, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
+import { effectiveLayout as resolveEffective } from "./layout";
+import { TEMPLATE_ROUTINE_ID } from "./template";
+
+/** The positions in use: the user's game layout over the built-in ones. */
+export const effectiveLayout = () => resolveEffective(AutomationStore.layout());
 
 // What the runner uses, from the stored template
 function templateParts() {
     const stored = AutomationStore.routine(TEMPLATE_ROUTINE_ID);
+    const layout = effectiveLayout();
     return {
-        selectedInfo: stored?.selectedInfo ?? SELECTED_INFO,
-        pickedAt: stored?.pickedAt ?? solsRngPopTemplate().pickedAt,
+        selectedInfo: stored?.selectedInfo ?? layout.area("SELECTED_INFO"),
+        pickedAt: stored?.pickedAt ?? layout.pickedAt,
     };
 }
 
 /** The buff grid the runner searches, from the stored template. */
 export function buffGrid() {
     const wait = AutomationStore.routine(TEMPLATE_ROUTINE_ID)?.loop?.perItem.find(s => s.kind === "waitImage");
-    return (wait?.kind === "waitImage" && wait.grid) || BUFF_GRID;
+    return (wait?.kind === "waitImage" && wait.grid) || effectiveLayout().buffGrid;
 }
 
 export function pickedAtSize() {

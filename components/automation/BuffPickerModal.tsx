@@ -14,8 +14,7 @@ import { cropPng, Frame } from "../../services/automation/crop";
 import { call, isStop } from "../../services/automation/helper";
 import { sizeMismatch } from "../../services/automation/match";
 import { routineRun } from "../../services/automation/RoutineRunState";
-import { buffGrid, COVERED, pickedAtSize } from "../../services/automation/teach";
-import { BUFF_CELL_VIEW, BUFF_ICON_STRIP } from "../../services/automation/template";
+import { buffGrid, COVERED, effectiveLayout, pickedAtSize } from "../../services/automation/teach";
 import { findRobloxWindow } from "../../services/WindowsAutoPlay";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText } from "../ui/styles";
@@ -27,12 +26,13 @@ const HINT = "Use one of the item yourself first, so its buff shows in the bar. 
 async function cutCells(frame: Frame): Promise<Cell[]> {
     const { first, pitchX, cells } = buffGrid();
     const width = Math.abs(pitchX);
+    const { buffCellView, buffStrip } = effectiveLayout();
     const out: Cell[] = [];
     for (let i = 0; i < cells; i++) {
         const start = first.x + i * pitchX;
-        const view = { x: start + BUFF_CELL_VIEW.dx, y: BUFF_CELL_VIEW.y, w: width, h: BUFF_CELL_VIEW.h };
+        const view = { x: start + buffCellView.dx, y: buffCellView.y, w: width, h: buffCellView.h };
         if (view.x < 0 || view.x + view.w > 100 || view.y + view.h > 100) continue;
-        const strip = { x: start + BUFF_ICON_STRIP.dx, y: BUFF_ICON_STRIP.y, w: BUFF_ICON_STRIP.w, h: BUFF_ICON_STRIP.h };
+        const strip = { x: start + buffStrip.dx, y: buffStrip.y, w: buffStrip.w, h: buffStrip.h };
         out.push({ index: i, view: await cropPng(frame, view), strip: await cropPng(frame, strip) });
     }
     // Cell 0 is the rightmost, the gallery reads left to right as on screen

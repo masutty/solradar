@@ -1,0 +1,106 @@
+// @ts-nocheck
+// Run by `node --test`. The modules import each other without an extension, so a small hook adds .ts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
+    try { return await next(s, c); } catch (e) { if (s.startsWith(".")) return next(s + ".ts", c); throw e; }
+}`));
+
+const { solsRngPopTemplate } = await import("../services/automation/template.ts");
+const { applyPick, cleanLayout, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS } = await import("../services/automation/layout.ts");
+
+const QHD = { w: 2560, h: 1369 };
+const full = size => ({ pickedAt: size, spots: Object.fromEntries(LAYOUT_KEYS.map(k => [k, LAYOUT_POINTS[k].kind === "spot" ? { x: 10, y: 20 } : { x: 10, y: 20, w: 5, h: 5 }])) });
+const perItem = (r, kind) => r.loop.perItem.find(s => s.kind === kind);
+
+test("no layout builds the built-in routine", () => {
+    const r = solsRngPopTemplate(null);
+    assert.deepEqual(r.pickedAt, { w: 1920, h: 1009 });
+    assert.deepEqual(perItem(r, "click").spot, { x: 50.42, y: 32.9 });
+    assert.equal(perItem(r, "findSlot").pitchX, 5.31);
+    assert.deepEqual(perItem(r, "waitImage").grid, { first: { x: 97.27, y: 95.94 }, pitchX: -2.79, cells: 20 });
+    assert.deepEqual(r.selectedInfo, { x: 25.5, y: 57.4, w: 14.1, h: 1.9 });
+    assert.equal(layoutProblem(null), null);
+});
+
+test("the built-in buff strip and tile are unchanged", () => {
+    const L = effectiveLayout(null);
+    assert.deepEqual(L.buffStrip, { dx: 0.16, w: 1.77, y: 96.33, h: 1.09 });
+    assert.deepEqual(L.buffCellView, { dx: -0.2, y: 94.3, h: 5.3 });
+});
+
+test("a picked point overrides the built-in one at 1920x1009", () => {
+    const layout = { pickedAt: { w: 1920, h: 1009 }, spots: { SEARCH: { x: 50, y: 33 } } };
+    const r = solsRngPopTemplate(layout);
+    assert.deepEqual(r.loop.perItem[0].spot, { x: 50, y: 33 });
+    assert.deepEqual(r.before[0].spot, { x: 1.72, y: 47.37 });
+    assert.equal(layoutProblem(layout), null);
+});
+
+test("pitch comes from two picked spots", () => {
+    const layout = { pickedAt: { w: 1920, h: 1009 }, spots: { SLOT_CLICK: { x: 40, y: 46 }, SLOT_SECOND: { x: 46.5, y: 46 }, BUFF_FIRST: { x: 90, y: 95 }, BUFF_SECOND: { x: 86.5, y: 95 } } };
+    const r = solsRngPopTemplate(layout);
+    assert.equal(perItem(r, "findSlot").pitchX, 6.5);
+    assert.deepEqual(perItem(r, "waitImage").grid, { first: { x: 90, y: 95 }, pitchX: -3.5, cells: 20 });
+    assert.equal(effectiveLayout(layout).buffStrip.y, 95.39);
+});
+
+test("a wrong spacing direction blocks the layout", () => {
+    const slot = { pickedAt: { w: 1920, h: 1009 }, spots: { SLOT_CLICK: { x: 50, y: 46 }, SLOT_SECOND: { x: 45, y: 46 } } };
+    assert.match(layoutProblem(slot), /second slot/);
+    const buff = { pickedAt: { w: 1920, h: 1009 }, spots: { BUFF_FIRST: { x: 90, y: 95 }, BUFF_SECOND: { x: 92, y: 95 } } };
+    assert.match(layoutProblem(buff), /next buff/);
+});
+
+test("at another size the built-in points never fill in", () => {
+    const layout = { pickedAt: QHD, spots: { USE: { x: 30, y: 50 } } };
+    const L = effectiveLayout(layout);
+    assert.ok(L.missing.includes("SEARCH"));
+    assert.ok(!L.missing.includes("USE"));
+    assert.equal(layoutProblem(layout), "Game layout: pick Inventory button for 2560x1369");
+    assert.deepEqual(solsRngPopTemplate(layout).pickedAt, QHD);
+});
+
+test("a complete layout at another size is ready", () => {
+    const layout = full(QHD);
+    layout.spots.SLOT_SECOND = { x: 20, y: 20 };
+    layout.spots.BUFF_FIRST = { x: 90, y: 20 };
+    layout.spots.BUFF_SECOND = { x: 85, y: 20 };
+    assert.equal(layoutProblem(layout), null);
+});
+
+test("validation drops damaged saves", () => {
+    assert.equal(cleanLayout(null), null);
+    assert.equal(cleanLayout({ pickedAt: { w: 0, h: 10 }, spots: {} }), null);
+    const out = cleanLayout({ pickedAt: QHD, spots: { SEARCH: { x: 50, y: 150 }, USE: { x: 1, y: 2, slot: true }, SLOT_NAME: { x: 10, y: 10 }, ROLL_AREA: { x: 90, y: 90, w: 20, h: 5 }, BUFF_BAR: { x: 1, y: 2, w: 3, h: 4 }, NOPE: { x: 1, y: 1 } } });
+    assert.deepEqual(out, { pickedAt: QHD, spots: { USE: { x: 1, y: 2 }, BUFF_BAR: { x: 1, y: 2, w: 3, h: 4 } } });
+});
+
+test("a pick at the layout size keeps the other points", () => {
+    const layout = { pickedAt: QHD, spots: { USE: { x: 30, y: 50 } } };
+    const out = applyPick(layout, "SEARCH", { x: 1, y: 2 }, { w: 2559, h: 1370 });
+    assert.equal(out.cleared, false);
+    assert.deepEqual(out.layout, { pickedAt: QHD, spots: { USE: { x: 30, y: 50 }, SEARCH: { x: 1, y: 2 } } });
+});
+
+test("a pick at another size starts a fresh layout", () => {
+    const layout = { pickedAt: QHD, spots: { USE: { x: 30, y: 50 } } };
+    const out = applyPick(layout, "SEARCH", { x: 1, y: 2 }, { w: 1920, h: 1009 });
+    assert.equal(out.cleared, true);
+    assert.deepEqual(out.layout, { pickedAt: { w: 1920, h: 1009 }, spots: { SEARCH: { x: 1, y: 2 } } });
+});
+
+test("with no layout, a pick at the built-in size keeps the built-in points", () => {
+    const out = applyPick(null, "SEARCH", { x: 1, y: 2 }, { w: 1920, h: 1009 });
+    assert.equal(out.cleared, false);
+    assert.equal(layoutProblem(out.layout), null);
+});
+
+test("with no layout, a pick at another size clears the built-in points", () => {
+    const out = applyPick(null, "SLOT_NAME", { x: 1, y: 2, w: 3, h: 4, slot: true }, QHD);
+    assert.equal(out.cleared, true);
+    assert.deepEqual(out.layout.spots, { SLOT_NAME: { x: 1, y: 2, w: 3, h: 4 } });
+    assert.ok(layoutProblem(out.layout));
+});
