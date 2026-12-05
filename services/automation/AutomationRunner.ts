@@ -587,13 +587,33 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
     }
 }
 
+function stepLabel(step: Step): string {
+    return step.kind === "type" && "item" in step.text ? `type ${step.text.item}` : step.kind;
+}
+
 /** "out" means the item was not found, so its remaining steps are skipped. */
 async function runSteps(ctx: Ctx, steps: Step[]): Promise<"done" | "nextRound" | "out"> {
     const retries = new Map<number, number>();
+    // One line per pass in the run history, so it never fills the event list
+    const times: string[] = [];
+    try {
+        return await stepLoop(ctx, steps, retries, times);
+    } finally {
+        if (ctx.item && times.length) recordEvent(ctx.rec, "info", `Step times: ${times.join(", ")}`);
+    }
+}
+
+async function stepLoop(ctx: Ctx, steps: Step[], retries: Map<number, number>, times: string[]): Promise<"done" | "nextRound" | "out"> {
     for (let i = 0; i < steps.length;) {
         const step = steps[i];
+        const started = Date.now();
         try {
-            if (!step.when || await holds(ctx, step.when)) await exec(ctx, step);
+            if (!step.when || await holds(ctx, step.when)) {
+                await exec(ctx, step);
+                times.push(`${stepLabel(step)} ${Date.now() - started} ms`);
+            } else {
+                times.push(`${stepLabel(step)} skipped ${Date.now() - started} ms`);
+            }
             i++;
         } catch (err) {
             if (!isFail(err)) throw err;
