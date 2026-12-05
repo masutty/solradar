@@ -107,7 +107,8 @@ export function isTestItemName(readName: string): boolean {
     return !!got && TEST_ITEM_NAMES.some(name => normalizeName(name) === got);
 }
 
-export const GONE_HOLD_MS = 2000;
+// Longer than a Windows toast (about 5 s), which can cover the buff bar and is not held like SolRadar notifications
+export const GONE_HOLD_MS = 6000;
 
 /** Folds one probe into "the icon has been gone since". It counts as gone only once every probe for `holdMs` agreed. */
 export function settleGone(since: number | null, gone: boolean, now: number, holdMs = GONE_HOLD_MS): { since: number | null; settled: boolean; } {

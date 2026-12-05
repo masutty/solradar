@@ -44,12 +44,12 @@ test("only the approved test items are allowed", () => {
 test("gone needs every probe for the hold time", () => {
     let r = settleGone(null, true, 1000);
     assert.deepEqual(r, { since: 1000, settled: false });
-    r = settleGone(r.since, true, 2999);
+    r = settleGone(r.since, true, 6999);
     assert.ok(!r.settled);
-    r = settleGone(r.since, false, 3000);
+    r = settleGone(r.since, false, 7000);
     assert.deepEqual(r, { since: null, settled: false });
-    r = settleGone(r.since, true, 3500);
-    r = settleGone(r.since, true, 5500);
+    r = settleGone(r.since, true, 7500);
+    r = settleGone(r.since, true, 13500);
     assert.ok(r.settled);
 });
 
