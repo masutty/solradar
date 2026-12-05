@@ -189,6 +189,12 @@ export interface TriggerForwarding {
     };
 }
 
+export interface TriggerAutomation {
+    enabled: boolean;
+    routineId: string;
+    items: { itemId: string; total: number; perUse: number; }[];
+}
+
 export interface Trigger {
     id: string;
     type: TriggerType;
@@ -201,6 +207,8 @@ export interface Trigger {
     conditions: TriggerConditions;
     forwarding: TriggerForwarding;
     biome?: TriggerBiome;
+    /** An item routine to run once the biome is confirmed. Local to this PC: never exported or shared. */
+    automation?: TriggerAutomation;
     /** Rev of the default this trigger was imported or last updated from. Absent on user-made triggers. */
     defaultRev?: number;
     folderId?: string;
@@ -395,10 +403,20 @@ function migrateTrigger(raw: any, adoptIcons = true): Trigger {
     };
 
     if (!hasBiomeCheck(trigger.type)) trigger.forwarding.onDetection.enabled = false;
+    const automation = migrateAutomation(raw.automation);
+    if (automation) trigger.automation = automation;
     if (raw.hidden === true) trigger.hidden = true;
     if (Number.isFinite(raw.defaultRev)) trigger.defaultRev = raw.defaultRev;
     if (typeof raw.folderId === "string" && raw.folderId) trigger.folderId = raw.folderId;
     return trigger;
+}
+
+function migrateAutomation(raw: any): TriggerAutomation | undefined {
+    const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+    if (typeof raw?.enabled !== "boolean" || typeof raw.routineId !== "string" || !Array.isArray(raw.items)) return undefined;
+    const valid = raw.items.every((i: any) => typeof i?.itemId === "string" && isCount(i.total) && isCount(i.perUse));
+    if (!valid) return undefined;
+    return { enabled: raw.enabled, routineId: raw.routineId, items: raw.items.map((i: any) => ({ itemId: i.itemId, total: i.total, perUse: i.perUse })) };
 }
 
 const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
@@ -797,7 +815,7 @@ function exportedFolder(f: TriggerFolder, redact?: Set<RedactField>): ExportedFo
 function fileShape(t: Trigger, redact?: Set<RedactField>): object | null {
     const r = redact ? redactTrigger(t, redact) : withInlineIcon(t);
     if (!r) return null;
-    const { folderId, ...rest } = r;
+    const { folderId, automation: _, ...rest } = r;
     const f = getFolder(folderId);
     return f ? { ...rest, folder: exportedFolder(f, redact) } : rest;
 }

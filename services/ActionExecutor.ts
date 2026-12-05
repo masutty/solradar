@@ -9,6 +9,7 @@ import { showNotification } from "@api/Notifications";
 import { Logger } from "../logger";
 import { settings } from "../settings";
 import { resolveIcon } from "../stores/IconStore";
+import { stopRoutineRun } from "./automation/AutomationRunner";
 import { closeGame, goToHome, joinLink, joinSolsPublicServer, prepareAdb } from "./RobloxService";
 import { stopWindowsAutoPlay } from "./WindowsAutoPlay";
 
@@ -69,6 +70,7 @@ export async function executeAction(action: UserAction | string): Promise<void> 
         logger.info(`Executing: ${ACTION_LABELS[action] ?? action}`);
         // An action means the snipe is over or replaced, so its Play clicking must not carry on into the next game
         stopWindowsAutoPlay(`action: ${ACTION_LABELS[action] ?? action}`);
+        stopRoutineRun("an action ran");
     }
     switch (action) {
         case "nothing": return;

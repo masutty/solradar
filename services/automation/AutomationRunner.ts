@@ -1,0 +1,562 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { Logger } from "../../logger";
+import type { Snipe } from "../../models/Snipe";
+import type { WinInputCommand } from "../../native";
+import { settings } from "../../settings";
+import { Area, AutomationStore, CheckColor, CheckText, Digit, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
+import { Native } from "../../utils";
+import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
+import { armDisengage, isUserBack, USER_BACK, USER_MOVED } from "./disengage";
+import { call, isStop, Stop } from "./helper";
+import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, sizeMismatch } from "./match";
+import { routineRun } from "./RoutineRunState";
+
+export { routineRun, useRoutineRun } from "./RoutineRunState";
+
+const logger = new Logger("SolRadar.Routine");
+
+const POLL_MS = 500;
+const WATCH_MS = 1000;
+const GUARD_RECHECK_MS = 10_000;
+// Mean difference per color byte that counts as "the area changed"
+const CHANGE_MIN = 0.5;
+const SLACK_PX = 3;
+const DIGIT_MIN_SCORE = 0.95;
+
+const DAILY_TITLE: Area = { x: 43.75, y: 34.19, w: 12.5, h: 3.57 };
+const DAILY_BUTTON: Area = { x: 45.83, y: 60.95, w: 8.33, h: 3.57 };
+
+const VK: Record<string, number> = { Escape: 0x1B, Enter: 0x0D, Tab: 0x09, Backspace: 0x08, Space: 0x20 };
+
+type Fail = { failed: OnFail; };
+type Entry = { item: Item; total: number; perUse: number; };
+type Cmd = WinInputCommand extends infer C ? C extends unknown ? Omit<C, "runId"> : never : never;
+
+interface Ctx {
+    token: number;
+    pid: number;
+    say: Say;
+    test: boolean;
+    frame: { id: number; w: number; h: number; } | null;
+    item: Item | null;
+    amount: number;
+    slot: { index: number; pitchX: number; nameArea: Area; } | null;
+    amountArea: Area | null;
+    usedRound: { item: Item; amount: number; }[];
+    loaded: Set<string>;
+    // Re-reads the guards. Set while the run waits for the round to end.
+    recheck: (() => Promise<void>) | null;
+    warnedAmount: boolean;
+}
+
+let currentSay: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
+
+const gone = (): Stop => ({ stop: "superseded" });
+const isFail = (err: unknown): err is Fail => typeof err === "object" && err !== null && "failed" in err;
+const stopFail = (reason: string): Fail => ({ failed: { action: "stop", reason } });
+
+async function setRun(runId: number): Promise<boolean> {
+    try {
+        await Native.setAutomationRun(runId);
+        return true;
+    } catch (err) {
+        logger.warn(`Could not set the run: ${(err as Error).message}. Fully restart Discord (quit from the tray) to load the new native code.`);
+        return false;
+    }
+}
+
+function end(reason: string, warn: boolean): void {
+    if (!routineRun.end(reason)) return;
+    void setRun(0);
+    (warn ? currentSay.logWarn : currentSay.logInfo).call(currentSay, `Routine: stopped, ${reason}`);
+}
+
+/** Stops the routine run and any click it still has queued. Does nothing when no run is going. */
+export function stopRoutineRun(reason: string): void {
+    end(reason, false);
+}
+
+// --- Helper access, every await is followed by a token check ---
+
+function alive(ctx: Ctx): void {
+    if (!routineRun.isCurrent(ctx.token)) throw gone();
+}
+
+async function send<T>(ctx: Ctx, cmd: Cmd): Promise<T> {
+    alive(ctx);
+    const res = await call<T>({ ...cmd, runId: ctx.token } as WinInputCommand);
+    alive(ctx);
+    return res;
+}
+
+async function pause(ctx: Ctx, ms: number): Promise<void> {
+    await new Promise(r => setTimeout(r, ms));
+    alive(ctx);
+}
+
+async function watchUser(ctx: Ctx): Promise<void> {
+    if (await isUserBack()) throw { stop: USER_BACK } satisfies Stop;
+    alive(ctx);
+}
+
+/** Polls `probe` until it is true or the time is up (0 is no limit). Checks that the user is still away every second. */
+async function waitUntil(ctx: Ctx, timeoutMs: number, probe: () => Promise<boolean>, recheck = ctx.recheck): Promise<boolean> {
+    const endsAt = timeoutMs > 0 ? Date.now() + timeoutMs : Infinity;
+    let lastWatch = Date.now();
+    let lastRecheck = Date.now();
+    for (; ;) {
+        if (await probe()) return true;
+        const left = endsAt - Date.now();
+        if (left <= 0) return false;
+        await pause(ctx, Math.min(POLL_MS, left));
+        if (Date.now() - lastWatch >= WATCH_MS) {
+            lastWatch = Date.now();
+            await watchUser(ctx);
+        }
+        if (recheck && Date.now() - lastRecheck >= GUARD_RECHECK_MS) {
+            lastRecheck = Date.now();
+            await recheck();
+        }
+    }
+}
+
+async function snap(ctx: Ctx) {
+    const res = await send<{ frameId: number; w: number; h: number; }>(ctx, { op: "snapshot", pid: ctx.pid });
+    ctx.frame = { id: res.frameId, w: res.w, h: res.h };
+    return ctx.frame;
+}
+
+async function readAreas(ctx: Ctx, areas: Area[]): Promise<string[][]> {
+    return (await send<{ texts: string[][]; }>(ctx, { op: "readText", areas, variants: NAME_VARIANTS })).texts;
+}
+
+// --- References ---
+
+function textOf(ctx: Ctx, ref: TextRef): string {
+    if ("literal" in ref) return ref.literal;
+    if (!ctx.item) throw { stop: "A step needs an item but none is being used" } satisfies Stop;
+    return ref.item === "search" ? ctx.item.search : ref.item === "name" ? ctx.item.readName : String(ctx.amount);
+}
+
+function place<T extends { x: number; slot?: true; }>(ctx: Ctx, p: T): T {
+    if (!p.slot) return p;
+    if (!ctx.slot) throw { stop: "A step uses the slot before one was found" } satisfies Stop;
+    return atSlot(p, ctx.slot.pitchX, ctx.slot.index);
+}
+
+async function ensureTemplate(ctx: Ctx, id: string, png: string): Promise<void> {
+    if (ctx.loaded.has(id)) return;
+    await send(ctx, { op: "loadTemplate", templateId: id, png });
+    ctx.loaded.add(id);
+}
+
+// The pictures an image reference stands for: the buff icons of the items used this round when no item is being used
+async function pictures(ctx: Ctx, ref: ImageRef): Promise<{ id: string; png: string; }[]> {
+    if ("templateId" in ref) return ref.png ? [{ id: `img-${ref.templateId}`, png: ref.png }] : [];
+    const items = ctx.item ? [ctx.item] : ctx.usedRound.filter(u => u.item.lasts === "roll").map(u => u.item);
+    return items.filter(i => i.icon).map(i => ({ id: `icon-${i.id}`, png: i.icon! }));
+}
+
+async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: Area, grid?: Extract<Step, { kind: "waitImage"; }>["grid"]) {
+    let best = { score: -1, at: { x: 0, y: 0 }, png: "" };
+    for (const pic of pics) {
+        await ensureTemplate(ctx, pic.id, pic.png);
+        const res = await send<{ score: number; at: { x: number; y: number; }; }>(ctx, {
+            op: "findImage",
+            templateId: pic.id,
+            area,
+            grid: grid && { first: place(ctx, grid.first), pitchX: grid.pitchX, cells: grid.cells },
+        });
+        if (res.score > best.score) best = { score: res.score, at: res.at, png: pic.png };
+    }
+    return best;
+}
+
+// --- Checks ---
+
+async function amountHolds(ctx: Ctx, area: Area, reads: string[]): Promise<boolean> {
+    const n = ctx.amount;
+    if (n >= 10) return amountMatches(reads, n);
+    // Windows OCR reads a lone digit as nothing, so any text means more than one digit
+    if (reads.some(r => r.trim())) return false;
+
+    const taught = AutomationStore.get().digits;
+    if (!taught[String(n) as Digit]) {
+        if (!ctx.test) throw { stop: "Teach the amount digits first" } satisfies Stop;
+        if (!ctx.warnedAmount) {
+            ctx.warnedAmount = true;
+            ctx.say.logWarn(`Routine: amount ${n} typed but not verified (no digits taught)`);
+        }
+        return true;
+    }
+
+    const { w, h } = ctx.frame!;
+    const around = { x: area.x - SLACK_PX / w * 100, y: area.y - SLACK_PX / h * 100, w: area.w + 2 * SLACK_PX / w * 100, h: area.h + 2 * SLACK_PX / h * 100 };
+    const scores: Record<string, number> = {};
+    for (const [digit, png] of Object.entries(taught)) {
+        await ensureTemplate(ctx, `digit-${digit}`, png);
+        scores[digit] = (await send<{ score: number; }>(ctx, { op: "findImage", templateId: `digit-${digit}`, area: around })).score;
+    }
+    return digitWins(scores, n, DIGIT_MIN_SCORE);
+}
+
+async function textHolds(ctx: Ctx, area: Area, ref: TextRef, reads: string[]): Promise<boolean> {
+    if ("item" in ref && ref.item === "amount") {
+        ctx.amountArea = area;
+        return amountHolds(ctx, area, reads);
+    }
+    return nameMatches(reads, textOf(ctx, ref));
+}
+
+async function colorHolds(ctx: Ctx, step: CheckColor): Promise<boolean> {
+    const { rgb } = await send<{ rgb: string; }>(ctx, { op: "pixel", at: place(ctx, step.point) });
+    return colorNear(rgb, step.color, step.tolerance);
+}
+
+async function click(ctx: Ctx, spot: Spot): Promise<void> {
+    const at = place(ctx, spot);
+    const res = await send<{ clicked?: boolean; }>(ctx, { op: "click", pid: ctx.pid, fx: at.x, fy: at.y });
+    if (!res.clicked) throw { stop: "Roblox did not come to the front, so nothing was clicked" } satisfies Stop;
+}
+
+// Runs checks on one snapshot. A text check with `fixBySpot` clicks it and reads once more before it fails.
+async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<void> {
+    await snap(ctx);
+    const texts = checks.filter((c): c is CheckText => c.kind === "checkText");
+    const reads = texts.length ? await readAreas(ctx, texts.map(c => place(ctx, c.area))) : [];
+
+    for (const check of checks) {
+        let ok: boolean;
+        if (check.kind === "checkColor") {
+            ok = await colorHolds(ctx, check);
+        } else {
+            const area = place(ctx, check.area);
+            ok = await textHolds(ctx, area, check.text, reads[texts.indexOf(check)]);
+            if (!ok && check.fixBySpot) {
+                await click(ctx, check.fixBySpot);
+                await pause(ctx, 400);
+                await snap(ctx);
+                ok = await textHolds(ctx, area, check.text, (await readAreas(ctx, [area]))[0]);
+            }
+        }
+        if (!ok) throw { failed: check.onFail } satisfies Fail;
+    }
+}
+
+// The last gate before an item is spent: a fresh read of the slot name and the amount box
+async function checkBeforeUse(ctx: Ctx): Promise<void> {
+    const { item, slot, amountArea } = ctx;
+    if (!item || !slot) throw { stop: "Refused to use: no slot was found for the item" } satisfies Stop;
+    if (!amountArea) throw { stop: "Refused to use: the amount was never checked" } satisfies Stop;
+
+    await snap(ctx);
+    const [name, amount] = await readAreas(ctx, [slot.nameArea, amountArea]);
+    if (!nameMatches(name, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
+    if (!await amountHolds(ctx, amountArea, amount)) throw stopFail(`Refused to use: the amount box does not show ${ctx.amount}`);
+}
+
+// Reading a popup title only explains a stop, it never decides a click
+async function explainFailure(ctx: Ctx): Promise<string | null> {
+    try {
+        if (!ctx.frame) return null;
+        const [title, button] = await readAreas(ctx, [DAILY_TITLE, DAILY_BUTTON]);
+        if (title.some(r => looksLike(r, "Daily Rewards")) || button.some(r => looksLike(r, "Claim"))) return "a Daily Rewards window covers the game";
+    } catch { }
+    return null;
+}
+
+async function giveUp(ctx: Ctx, onFail: OnFail): Promise<never> {
+    throw { stop: await explainFailure(ctx) ?? onFail.reason } satisfies Stop;
+}
+
+// --- Steps ---
+
+async function holds(ctx: Ctx, when: NonNullable<Step["when"]>): Promise<boolean> {
+    await snap(ctx);
+    const area = place(ctx, when.area);
+    let present = true;
+    if (when.text) present = await textHolds(ctx, area, when.text, (await readAreas(ctx, [area]))[0]);
+    else if (when.image) present = (await bestMatch(ctx, await pictures(ctx, when.image), area)).score >= 0.8;
+    return present === when.present;
+}
+
+async function exec(ctx: Ctx, step: Step): Promise<void> {
+    routineRun.update({ step: `${ctx.item?.name ?? "Setup"}: ${step.kind}` });
+
+    switch (step.kind) {
+        case "click":
+            if (step.use) await checkBeforeUse(ctx);
+            await click(ctx, step.spot);
+            if (step.afterMs > 0) await pause(ctx, step.afterMs);
+            return;
+        case "clickIfSeen": {
+            const pics = await pictures(ctx, step.image);
+            if (!pics.length) return;
+            const area = place(ctx, step.area);
+            await snap(ctx);
+            const best = await bestMatch(ctx, pics, area);
+            const size = pngSize(best.png);
+            if (best.score < step.minScore || !size) return;
+            const { w, h } = ctx.frame!;
+            await click(ctx, { x: best.at.x + size.w / w * 50, y: best.at.y + size.h / h * 50 });
+            return;
+        }
+        case "type":
+            await send(ctx, { op: "type", pid: ctx.pid, text: textOf(ctx, step.text), clear: step.clearFirst, enter: step.enterAfter });
+            await pause(ctx, 150);
+            return;
+        case "key": {
+            const vk = VK[step.key] ?? (/^[A-Za-z0-9]$/.test(step.key) ? step.key.toUpperCase().charCodeAt(0) : undefined);
+            if (vk === undefined) throw { stop: `Unknown key ${step.key}` } satisfies Stop;
+            await send(ctx, { op: "key", pid: ctx.pid, vk });
+            return;
+        }
+        case "wait":
+            if (step.ms > 0) await waitUntil(ctx, step.ms, async () => false);
+            return;
+        case "waitText": {
+            const area = place(ctx, step.area);
+            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
+                await snap(ctx);
+                return textHolds(ctx, area, step.text, (await readAreas(ctx, [area]))[0]);
+            });
+            if (!ok) throw { failed: step.onFail } satisfies Fail;
+            return;
+        }
+        case "checkText":
+        case "checkColor":
+            await runChecks(ctx, [step]);
+            return;
+        case "waitImage": {
+            const pics = await pictures(ctx, step.image);
+            if (!pics.length) return;
+            const area = place(ctx, step.area);
+            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
+                await snap(ctx);
+                const seen = (await bestMatch(ctx, pics, area, step.grid)).score >= step.minScore;
+                return step.until === "seen" ? seen : !seen;
+            });
+            if (!ok) throw { failed: step.onFail } satisfies Fail;
+            return;
+        }
+        case "waitChange": {
+            const area = place(ctx, step.area);
+            if (!ctx.frame) await snap(ctx);
+            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
+                const since = ctx.frame!.id;
+                await snap(ctx);
+                const { diff } = await send<{ diff: number; }>(ctx, { op: "frameDiff", area, since });
+                return diff >= CHANGE_MIN;
+            });
+            if (!ok) throw { failed: step.onFail } satisfies Fail;
+            return;
+        }
+        case "findSlot": {
+            const expected = textOf(ctx, step.text);
+            const areas = Array.from({ length: step.count }, (_, i) => atSlot(step.nameArea, step.pitchX, i));
+            let found = -1;
+            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
+                await snap(ctx);
+                found = firstSlotMatching(await readAreas(ctx, areas), expected);
+                return found >= 0;
+            });
+            if (!ok) throw { failed: step.onFail } satisfies Fail;
+            ctx.slot = { index: found, pitchX: step.pitchX, nameArea: areas[found] };
+            return;
+        }
+    }
+}
+
+/** "out" means the item was not found, so its remaining steps are skipped. */
+async function runSteps(ctx: Ctx, steps: Step[]): Promise<"done" | "nextRound" | "out"> {
+    const retries = new Map<number, number>();
+    for (let i = 0; i < steps.length;) {
+        const step = steps[i];
+        try {
+            if (!step.when || await holds(ctx, step.when)) await exec(ctx, step);
+            i++;
+        } catch (err) {
+            if (!isFail(err)) throw err;
+            const { failed } = err;
+            if (step.kind === "findSlot" && failed.action === "skip") return "out";
+            if (failed.action === "skip") { i++; continue; }
+            if (failed.action === "nextRound") return "nextRound";
+            const tried = retries.get(i) ?? 0;
+            if (failed.action === "retry" && tried < (failed.retries ?? 1)) {
+                retries.set(i, tried + 1);
+                i = Math.max(0, i - (failed.backSteps ?? 0));
+                continue;
+            }
+            await giveUp(ctx, failed);
+        }
+    }
+    return "done";
+}
+
+async function runGuards(ctx: Ctx, routine: Routine): Promise<void> {
+    const guards = routine.loop?.guards ?? [];
+    if (!guards.length) return;
+    try {
+        await runChecks(ctx, guards);
+    } catch (err) {
+        if (isFail(err)) await giveUp(ctx, err.failed);
+        throw err;
+    }
+}
+
+// --- The run ---
+
+function problem(routine: Routine, entries: Entry[], test: boolean): string | null {
+    if (!entries.length) return "the trigger has no items";
+    for (const { item } of entries) {
+        if (test) continue;
+        if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of a round cannot be seen`;
+        if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
+    }
+    return routine.loop ? null : "the routine has no loop";
+}
+
+async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
+    const pid = await findRobloxWindow(uri, ctx.say);
+    alive(ctx);
+    if (pid === null) throw { stop: "no Roblox window" } satisfies Stop;
+    ctx.pid = pid;
+
+    if (settings.store.winMaximize) await send(ctx, { op: "maximize", pid });
+    const size = await send<{ w: number; h: number; }>(ctx, { op: "info", pid });
+    if (sizeMismatch(size, routine.pickedAt)) {
+        throw { stop: `Roblox is ${size.w}x${size.h}, the routine was set up at ${routine.pickedAt.w}x${routine.pickedAt.h}` } satisfies Stop;
+    }
+}
+
+async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise<void> {
+    const loop = routine.loop!;
+    const state = entries.map(e => ({ itemId: e.item.id, left: e.total, perUse: e.perUse, out: false }));
+    const used: Record<string, number> = {};
+
+    routineRun.update({ step: "Checking the game" });
+    await runGuards(ctx, routine);
+    await runSteps(ctx, routine.before);
+
+    for (let round = 1; ; round++) {
+        ctx.recheck = null;
+        await runGuards(ctx, routine);
+
+        const plan = planRound(state);
+        if (!plan.length) return end("every item was used or is out", false);
+
+        routineRun.update({ round });
+        ctx.usedRound = [];
+        for (const { itemId, amount } of plan) {
+            const entry = entries.find(e => e.item.id === itemId)!;
+            const row = state.find(s => s.itemId === itemId)!;
+            ctx.item = entry.item;
+            ctx.amount = amount;
+            ctx.slot = null;
+            ctx.amountArea = null;
+
+            const result = await runSteps(ctx, loop.perItem);
+            if (result === "out") {
+                row.out = true;
+                ctx.say.logInfo(`Routine: out of ${entry.item.name}`);
+            } else if (result === "done") {
+                row.left -= amount;
+                used[entry.item.name] = (used[entry.item.name] ?? 0) + amount;
+                ctx.usedRound.push({ item: entry.item, amount });
+                routineRun.update({ used: { ...used } });
+            } else {
+                break;
+            }
+        }
+        ctx.item = null;
+
+        ctx.say.logInfo(`Routine: round ${round}, used ${ctx.usedRound.map(u => `${u.amount} ${u.item.name}`).join(", ") || "nothing"}`);
+        if (ctx.test) return end("test round done", false);
+
+        ctx.recheck = () => runGuards(ctx, routine);
+        await runSteps(ctx, loop.afterRound);
+
+        const timers = ctx.usedRound.filter(u => u.item.lasts === "timer");
+        if (timers.length) {
+            routineRun.update({ step: "Waiting for the timers" });
+            const ms = Math.max(...timers.map(u => u.amount * (u.item.durationSec ?? 0) * 1000));
+            if (ms > 0) await waitUntil(ctx, ms, async () => false);
+        }
+    }
+}
+
+async function run(opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; snipeId: number | null; test: boolean; }): Promise<void> {
+    const { routine, entries, uri, say, snipeId, test } = opts;
+    const token = routineRun.begin(snipeId, routine.name, "Starting");
+    currentSay = say;
+    const ctx: Ctx = {
+        token, pid: 0, say, test, frame: null, item: null, amount: 0, slot: null, amountArea: null,
+        usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
+    };
+
+    try {
+        if (!await setRun(token)) return end("the input helper is outdated, restart Discord", true);
+        alive(ctx);
+
+        // A late Play click would land on the inventory, so it goes first
+        while (windowsAutoPlay.get().status !== "idle") {
+            routineRun.update({ step: "Waiting for the Play click to end" });
+            await pause(ctx, 1000);
+        }
+        await watchUser(ctx);
+
+        await prepare(ctx, routine, uri);
+        await playRounds(ctx, routine, entries);
+    } catch (err) {
+        if (!routineRun.isCurrent(token)) return;
+        if (!isStop(err)) return end(`error: ${(err as Error)?.message ?? String(err)}`, true);
+        if (err.stop === USER_BACK || err.stop === USER_MOVED) return end("you came back", false);
+        end(err.stop, err.stop !== "superseded");
+    }
+}
+
+function lookup(routineId: string, itemIds: { itemId: string; total: number; perUse: number; }[]) {
+    const routine = AutomationStore.routine(routineId);
+    if (!routine) return "the routine no longer exists";
+    const entries: Entry[] = [];
+    for (const { itemId, total, perUse } of itemIds) {
+        const item = AutomationStore.item(itemId);
+        if (!item) return "an item no longer exists";
+        entries.push({ item, total, perUse });
+    }
+    return { routine, entries };
+}
+
+/** Runs the trigger's routine on the Roblox window of this snipe. Does nothing unless every start rule holds. */
+export function startRoutineRun(snipe: Snipe): void {
+    const auto = snipe.trigger.automation;
+    if (!settings.store.inputAutomationEnabled || !auto?.enabled) return;
+
+    const found = lookup(auto.routineId, auto.items);
+    const reason = typeof found === "string" ? found : problem(found.routine, found.entries, false);
+    if (reason) return snipe.logWarn(`Routine: not started, ${reason}`);
+
+    void (async () => {
+        if (await isUserBack()) return snipe.logInfo("Routine: not started, you are at the PC");
+        await run({ ...(found as Exclude<typeof found, string>), uri: snipe.getJoinUri() ?? "", say: snipe, snipeId: snipe.id, test: false });
+    })();
+}
+
+/** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. */
+export async function testRoutineOnce(routineId: string, itemId: string): Promise<void> {
+    const say: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
+    const found = lookup(routineId, [{ itemId, total: 1, perUse: 1 }]);
+    if (typeof found === "string") return say.logWarn(`Routine: test refused, ${found}`);
+    if (!found.entries[0].item.testItem) return say.logWarn(`Routine: test refused, ${found.entries[0].item.name} is not marked as a test item`);
+    if (!settings.store.inputAutomationEnabled) return say.logWarn("Routine: test refused, input automation is off");
+    if (!found.routine.loop) return say.logWarn("Routine: test refused, the routine has no loop");
+
+    // The click on the test button must not count as the user coming back
+    await armDisengage();
+    await run({ ...found, uri: "", say, snipeId: null, test: true });
+}

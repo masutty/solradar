@@ -10,6 +10,7 @@ import { settings } from "../settings";
 import { JoinLockStore } from "../stores/JoinLockStore";
 import { Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
+import { stopRoutineRun } from "./automation/AutomationRunner";
 import { BiomeDetector } from "./BiomeDetector";
 import { isWatchingBiomeEnd } from "./BiomeWatcher";
 
@@ -74,6 +75,7 @@ export function startLeaveWatch(snipe: Snipe, launchedAt: number): void {
         if (!armed || username !== account) return;
         stop();
         snipe.logInfo(`You left the game (${why}).`);
+        stopRoutineRun("you left the game");
         releaseLeaveLock(snipe, "you left the game");
         // When the biome end action handles this same disconnect, the leave action stays quiet
         if (disconnect && isWatchingBiomeEnd(snipe.id) && settings.store.onBiomeEnd !== "nothing") return;

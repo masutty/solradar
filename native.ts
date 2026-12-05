@@ -920,8 +920,8 @@ export type OcrVariant = { prep: "none" | "invert" | "stretch"; scale: number; }
 
 export type WinInputCommand =
     | { op: "reset" | "arm" | "idleInfo"; }
-    | { op: "info" | "focus" | "maximize"; pid: number; }
-    | { op: "click"; pid: number; fx: number; fy: number; }
+    | { op: "info" | "focus" | "maximize"; pid: number; runId?: number; }
+    | { op: "click"; pid: number; fx: number; fy: number; runId?: number; }
     | { op: "capture"; pid: number; timeoutMs: number; }
     | { op: "key"; pid: number; vk: number; runId?: number; }
     | { op: "type"; pid: number; text: string; clear: boolean; enter: boolean; runId?: number; }
@@ -937,6 +937,12 @@ let inputHost: ChildProcessWithoutNullStreams | null = null;
 let hostReady: Promise<void> | null = null;
 let hostWaiter: { resolve: (line: string) => void; reject: (err: Error) => void; } | null = null;
 let hostQueue: Promise<unknown> = Promise.resolve();
+// The run whose commands may reach the helper, 0 for none. Set outside hostQueue so a stop also covers commands already queued.
+let currentRunId = 0;
+
+export async function setAutomationRun(_: IpcMainInvokeEvent, runId: number): Promise<void> {
+    currentRunId = runId;
+}
 
 /** Stops the PowerShell that sends the clicks, so nothing keeps clicking. Whatever waits on it fails with `reason`. */
 function stopInputHost(reason: string) {
@@ -990,6 +996,12 @@ export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Pro
 
     const run = async () => {
         await ensureInputHost();
+        const runId = "runId" in cmd ? cmd.runId : undefined;
+        if (runId !== undefined && runId !== currentRunId) {
+            logger.debug(`Dropped ${cmd.op} of run ${runId}, the current run is ${currentRunId}`);
+            return JSON.stringify({ ok: true, stale: true });
+        }
+        logger.debug(`Sending ${cmd.op}${runId !== undefined ? ` of run ${runId}` : ""}`);
         const timeoutMs = cmd.op === "capture" ? cmd.timeoutMs + 5000 : 20000;
         return await new Promise<string>((resolve, reject) => {
             const timer = setTimeout(() => stopInputHost("The input helper took too long."), timeoutMs);

@@ -7,8 +7,11 @@
 import { Button } from "@components/Button";
 import { React, TextInput } from "@webpack/common";
 
+import { stopRoutineRun, testRoutineOnce, useRoutineRun } from "../../../services/automation/AutomationRunner";
 import { armDisengage } from "../../../services/automation/disengage";
 import { call, isStop } from "../../../services/automation/helper";
+import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
+import { AutomationStore, Item } from "../../../stores/AutomationStore";
 import { Native } from "../../../utils";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
 
@@ -153,6 +156,52 @@ function CaptureDebug() {
     );
 }
 
+const TEST_ITEM_ID = "debug-lucky-potion";
+
+const TEST_ITEM: Item = {
+    id: TEST_ITEM_ID,
+    name: "Lucky Potion",
+    search: "lucky potion",
+    readName: "Lucky Potion",
+    lasts: "timer",
+    durationSec: 60,
+    testItem: true,
+};
+
+/** Runs one round of the template routine with Lucky Potion, the approved test item. */
+function RoutineDebug() {
+    const run = useRoutineRun();
+    const [busy, setBusy] = React.useState(false);
+
+    const test = async () => {
+        AutomationStore.saveItem(TEST_ITEM);
+        setBusy(true);
+        try {
+            await testRoutineOnce(TEMPLATE_ROUTINE_ID, TEST_ITEM_ID);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const line = run.status === "running"
+        ? `Running ${run.routineName}: round ${run.round}, ${run.step}`
+        : run.endedBecause ? `Idle, last run ended: ${run.endedBecause}` : "Idle";
+
+    return (
+        <div style={rowCard}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                <span style={labelText}>Routine</span>
+                <span style={descriptionText}>{line}</span>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+                <Button size="small" variant="secondary" onClick={() => AutomationStore.saveItem(TEST_ITEM)}>Set test item</Button>
+                <Button size="small" variant="secondary" disabled={busy} onClick={test}>Test once</Button>
+                <Button size="small" variant="dangerPrimary" onClick={() => stopRoutineRun("stopped by you")}>Stop</Button>
+            </div>
+        </div>
+    );
+}
+
 /** Shows what the input hook sees, to check that real input is detected and injected input is not. */
 export function AutomationDebug() {
     const [watching, setWatching] = React.useState(false);
@@ -191,6 +240,7 @@ export function AutomationDebug() {
                     </Button>
                 </div>
             </div>
+            <RoutineDebug />
             <CaptureDebug />
         </>
     );

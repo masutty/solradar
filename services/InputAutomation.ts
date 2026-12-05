@@ -7,15 +7,17 @@
 import { Logger } from "../logger";
 import { settings } from "../settings";
 import { Native } from "../utils";
+import { stopRoutineRun } from "./automation/AutomationRunner";
 import { stopAutoPlay } from "./EmulatorAutoPlay";
 import { stopWindowsAutoPlay } from "./WindowsAutoPlay";
 
 const logger = new Logger("SolRadar.InputAutomation");
 
-/** Stops both the emulator taps and the Windows clicks. */
+/** Stops the emulator taps, the Windows clicks and the item routine. */
 export function stopAllAutoPlay(reason: string): void {
     stopAutoPlay(reason);
     stopWindowsAutoPlay(reason);
+    stopRoutineRun(reason);
 }
 
 /** Last resort: stops every click, any capture, the Windows input helper, the adb server and every adb.exe. */

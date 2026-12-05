@@ -22,7 +22,7 @@ const CONNECT_POLL_MS = 2_000;
 const MAX_UNFOCUSED = 3;
 
 
-type Say ={ logInfo(m: string): void; logWarn(m: string): void; };
+export type Say = { logInfo(m: string): void; logWarn(m: string): void; };
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -57,7 +57,7 @@ async function waitForConnected(launchedAt: number, isCurrent: () => boolean): P
  * the link is preferred. That only happens in a fresh launch: a Roblox that was already open
  * hands the link to a short-lived helper and keeps its own command line.
  */
-async function findRobloxWindow(uri: string, say: Say): Promise<number | null> {
+export async function findRobloxWindow(uri: string, say: Say): Promise<number | null> {
     const found = await Native.findRobloxProcesses();
     if (!found.ok) {
         say.logWarn(`Could not list Roblox processes: ${found.error}`);

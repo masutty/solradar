@@ -48,3 +48,39 @@ export function planRound(items: { itemId: string; left: number; perUse: number;
         .filter(item => item.left > 0 && !item.out)
         .map(item => ({ itemId: item.itemId, amount: Math.min(item.perUse, item.left) }));
 }
+
+/** The index of the first slot whose OCR reads (one list per slot, one read per variant) match the name, or -1. */
+export function firstSlotMatching(reads: string[][], expected: string): number {
+    return reads.findIndex(slot => nameMatches(slot, expected));
+}
+
+/** Moves a spot or area to slot `index`, counted from 0. */
+export function atSlot<T extends { x: number; }>(p: T, pitchX: number, index: number): T {
+    return { ...p, x: p.x + pitchX * index };
+}
+
+/** A lone digit must score high and beat every other taught digit. Without a score for `n` it never wins. */
+export function digitWins(scores: Partial<Record<string, number>>, n: number, min = 0.95): boolean {
+    const own = scores[String(n)];
+    if (own === undefined || own < min) return false;
+    return Object.entries(scores).every(([d, score]) => d === String(n) || score === undefined || own > score);
+}
+
+export function sizeMismatch(a: { w: number; h: number; }, b: { w: number; h: number; }, tolerance = 2): boolean {
+    return Math.abs(a.w - b.w) > tolerance || Math.abs(a.h - b.h) > tolerance;
+}
+
+/** True when a "#rrggbb" color is within `tolerance` on every channel. */
+export function colorNear(read: string, want: string, tolerance: number): boolean {
+    const channels = (hex: string) => /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())?.slice(1).map(v => parseInt(v, 16));
+    const a = channels(read), b = channels(want);
+    return !!a && !!b && a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
+}
+
+/** Width and height of a base64 PNG, read from its header. Null when it is not a PNG. */
+export function pngSize(base64: string): { w: number; h: number; } | null {
+    const bytes = atob(base64.slice(0, 44));
+    if (!bytes.startsWith("\x89PNG")) return null;
+    const at = (i: number) => (bytes.charCodeAt(i) << 24 | bytes.charCodeAt(i + 1) << 16 | bytes.charCodeAt(i + 2) << 8 | bytes.charCodeAt(i + 3)) >>> 0;
+    return { w: at(16), h: at(20) };
+}

@@ -15,7 +15,7 @@ const logger = new Logger("SolRadar:Backup");
 
 const TRIGGERS_KEY = "SolsRadar_Triggers";
 const SNIPES_KEY = "solsRadar_snipeHistory";
-const BACKUP_KEYS = [TRIGGERS_KEY, "SolsRadar_TriggerFolders", SNIPES_KEY, "SolsRadar_Icons", "SolsRadar_knownNames"];
+const BACKUP_KEYS = [TRIGGERS_KEY, "SolsRadar_TriggerFolders", SNIPES_KEY, "SolsRadar_Icons", "SolsRadar_knownNames", "SolsRadar_Automation"];
 
 // The native side only writes when the newest backup is 6 hours old, so this just has to check often enough
 const CHECK_EVERY_MS = 60 * 60 * 1000;

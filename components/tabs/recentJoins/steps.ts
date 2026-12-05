@@ -12,7 +12,7 @@ import { SnipeEntry, SnipeLogEntry } from "../../../stores/SnipeStore";
 // The messages are written by JoinService, BiomeWatcher, ForwardingService,
 // SnipeDeduplicator and NotificationService, so update the patterns when those change.
 
-export type StepKey = "dedupe" | "join" | "macro" | "link" | "lock" | "biome" | "notify" | "forward" | "afterwards" | "other";
+export type StepKey = "dedupe" | "join" | "macro" | "link" | "lock" | "biome" | "notify" | "forward" | "afterwards" | "routine" | "other";
 export type PhaseKey = "join" | "verify" | "wait";
 
 const STEP_PATTERNS: [StepKey, RegExp][] = [

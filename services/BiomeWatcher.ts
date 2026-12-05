@@ -14,6 +14,7 @@ import { SnipeStore } from "../stores/SnipeStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../stores/TriggerStore";
 import { formatElapsedTime, Native } from "../utils";
 import { scheduleCancelableAction } from "./ActionExecutor";
+import { startRoutineRun, stopRoutineRun } from "./automation/AutomationRunner";
 import { BiomeDetector } from "./BiomeDetector";
 import { forwardSnipe } from "./ForwardingService";
 import { linkWaitMs } from "./JoinTimeline";
@@ -57,6 +58,7 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
     // closes the watch without the end action, since the end was never observed
     const close = (reason: string) => {
         unsubscribeAll();
+        stopRoutineRun(reason);
         snipe.logInfo(`Stopped watching biome "${activeBiome}" (${reason}). End not observed.`);
         releaseOpenEndedLock(snipe, reason);
     };
@@ -70,6 +72,7 @@ function _watchForBiomeEnd(snipe: Snipe, activeBiome: string): void {
         snipe.logInfo(`Biome ended (${reason}) - duration: ${formattedDuration}${to ? ` (now "${to?.toUpperCase()}")` : ""}.`);
         releaseOpenEndedLock(snipe, reason);
         unsubscribeAll();
+        stopRoutineRun("biome ended");
         if (settings.store.onBiomeEnd !== "nothing") stopLeaveWatch("plugin action");
         scheduleCancelableAction({
             action: settings.store.onBiomeEnd,
@@ -139,6 +142,7 @@ export function startBiomeDetection(snipe: Snipe, external?: { extraMs: number; 
             snipe.markAsBiomeReal();
             snipe.logInfo(`Biome confirmed - "${detected}" matched in ${elapsed}ms.`);
             _watchForBiomeEnd(snipe, detected);
+            startRoutineRun(snipe);
             const metrics = SnipeStore.getById(snipe.id)?.metrics;
             const joinMs = metrics && metrics.timeToJoinMs - (linkWaitMs(metrics) ?? 0);
             showNotification({
