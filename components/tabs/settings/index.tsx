@@ -18,6 +18,7 @@ import { getEffectiveKillTargets, isDeveloper } from "../../../utils";
 import { TourAnchor } from "../../tour/TourAnchor";
 import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
+import { DigitsRow, ItemsList, OcrStatusRow, RoutinesList } from "../../automation/AutomationLists";
 import { Note } from "../../ui/Note";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
 import { BiomeActionRule } from "./BiomeActionRule";
@@ -891,6 +892,10 @@ export function SettingsTab() {
                             { id: "winPlayIntervalMs" as const, label: "Windows: click interval (ms)", description: "Time between clicks.", tech: true },
                             { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
                         ] : []),
+                        { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
+                        { key: "automationDigits", search: "amount digits teach test item", node: <DigitsRow /> },
+                        { key: "automationItems", search: "items potion search name buff icon test item", node: <ItemsList /> },
+                        { key: "automationRoutines", search: "routines steps needs picture", node: <RoutinesList /> },
                     ],
                 },
             ] as Entry[],

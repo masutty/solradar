@@ -1,0 +1,134 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import "../ui/modal.css";
+
+import { Button } from "@components/Button";
+import { FormSwitch } from "@components/FormSwitch";
+import { Heading } from "@components/Heading";
+import { React, TextInput } from "@webpack/common";
+
+import { AutomationStore, Item } from "../../stores/AutomationStore";
+import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
+import { COLORS, descriptionText, labelText } from "../ui/styles";
+import { openPicker } from "./PickerModal";
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode; }) {
+    return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={labelText}>{label}</span>
+            {children}
+            {hint && <span style={descriptionText}>{hint}</span>}
+        </div>
+    );
+}
+
+function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item; }) {
+    const [name, setName] = React.useState(item?.name ?? "");
+    const [search, setSearch] = React.useState(item?.search ?? "");
+    const [readName, setReadName] = React.useState(item?.readName ?? "");
+    const [describe, setDescribe] = React.useState(item?.describe ?? "");
+    const [icon, setIcon] = React.useState(item?.icon);
+    const [lasts, setLasts] = React.useState<Item["lasts"]>(item?.lasts ?? "roll");
+    const [duration, setDuration] = React.useState(String(item?.durationSec ?? ""));
+    const [testItem, setTestItem] = React.useState(item?.testItem ?? false);
+    const [error, setError] = React.useState<string | null>(null);
+
+    const pickIcon = async () => {
+        const res = await openPicker({ mode: "picture", title: "Pick the buff icon" });
+        if (res && "png" in res) setIcon(res.png);
+    };
+
+    const save = () => {
+        const durationSec = Number(duration);
+        if (!name.trim()) return setError("Give the item a name.");
+        if (!search.trim()) return setError("Enter the text to search for in the inventory.");
+        if (!(readName.trim() || name.trim())) return setError("Enter the name to read.");
+        if (lasts === "timer" && !(durationSec > 0)) return setError("Enter how many seconds one lasts.");
+
+        AutomationStore.saveItem({
+            id: item?.id ?? crypto.randomUUID(),
+            name: name.trim(),
+            search: search.trim(),
+            readName: readName.trim() || name.trim(),
+            icon,
+            lasts,
+            durationSec: lasts === "timer" ? durationSec : undefined,
+            describe: describe.trim() || undefined,
+            testItem,
+        });
+        modalProps.onClose();
+    };
+
+    return (
+        <ModalRoot {...modalProps} size={ModalSize.MEDIUM}>
+            <ModalHeader className="vc-sora-modal-header vc-sora-modal-header-tall">
+                <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0, flex: 1 }}>{item ? "Edit item" : "New item"}</Heading>
+            </ModalHeader>
+
+            <ModalContent>
+                <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "12px 0" }}>
+                    <Field label="Name">
+                        <TextInput value={name} placeholder="Heavenly Potion" onChange={setName} />
+                    </Field>
+                    <Field label="Search text" hint="Typed in the inventory search box to find the item.">
+                        <TextInput value={search} placeholder="Heavenly" onChange={setSearch} />
+                    </Field>
+                    <Field label="Name to read" hint="The whole name the game shows for the selected item. It must match, or nothing is used. Leave it empty to use the name.">
+                        <TextInput value={readName} placeholder={name || "Heavenly Potion"} onChange={setReadName} />
+                    </Field>
+                    <Field label="Description text (optional)" hint="A second check on the description panel.">
+                        <TextInput value={describe} onChange={setDescribe} />
+                    </Field>
+                    <Field label="Buff icon" hint="The icon the effect shows in the buff bar. It tells when a round is over.">
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            {icon && <img src={`data:image/png;base64,${icon}`} style={{ height: 28, imageRendering: "pixelated", borderRadius: 4 }} />}
+                            <Button size="small" variant="secondary" onClick={pickIcon}>{icon ? "Pick again" : "Pick on screen"}</Button>
+                            {icon && <Button size="small" variant="secondary" onClick={() => setIcon(undefined)}>Remove</Button>}
+                        </div>
+                    </Field>
+                    <Field label="How long it lasts">
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <select
+                                value={lasts}
+                                onChange={e => setLasts(e.target.value as Item["lasts"])}
+                                style={{ background: "var(--background-mod-subtle)", color: COLORS.label, border: "1px solid var(--background-mod-normal)", borderRadius: 4, padding: "6px 8px", fontSize: 13 }}
+                            >
+                                <option value="roll">One roll</option>
+                                <option value="timer">A timer</option>
+                            </select>
+                            {lasts === "timer" && (
+                                <>
+                                    <div style={{ width: 90 }}><TextInput value={duration} placeholder="300" onChange={setDuration} /></div>
+                                    <span style={descriptionText}>seconds</span>
+                                </>
+                            )}
+                        </div>
+                    </Field>
+                    <FormSwitch
+                        title="Test item"
+                        description="Safe to use up while testing. Test runs and digit teaching only accept test items."
+                        value={testItem}
+                        onChange={setTestItem}
+                        hideBorder
+                    />
+                    {error && <span style={{ color: COLORS.danger, fontSize: 13 }}>{error}</span>}
+                </div>
+            </ModalContent>
+
+            <ModalFooter className="vc-sora-modal-footer">
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>
+                    <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
+                    <Button size="small" variant="primary" onClick={save}>Save</Button>
+                </div>
+            </ModalFooter>
+        </ModalRoot>
+    );
+}
+
+export function openItemEditor(item?: Item): void {
+    openModal(p => <ItemEditor modalProps={p} item={item} />);
+}

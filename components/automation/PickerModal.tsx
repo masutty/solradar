@@ -11,6 +11,7 @@ import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { React } from "@webpack/common";
 
+import { cropPng, Frame } from "../../services/automation/crop";
 import { armDisengage } from "../../services/automation/disengage";
 import { Area, call, isStop, Spot } from "../../services/automation/helper";
 import { NAME_VARIANTS } from "../../services/automation/match";
@@ -28,8 +29,6 @@ export type PickResult =
 
 interface Opts { mode: Mode; title: string; initial?: Spot | Area; }
 
-interface Frame { w: number; h: number; png: string; }
-
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 12;
 const PREVIEW_TEMPLATE = "picker-preview";
@@ -43,25 +42,6 @@ const HELP: Record<Mode, string> = {
     picture: "Drag a box around the picture to find later.",
     color: "Click the pixel to read."
 };
-
-function cropPng(frame: Frame, area: Area): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-            const sx = Math.round(area.x / 100 * frame.w);
-            const sy = Math.round(area.y / 100 * frame.h);
-            const sw = Math.max(1, Math.round(area.w / 100 * frame.w));
-            const sh = Math.max(1, Math.round(area.h / 100 * frame.h));
-            const canvas = document.createElement("canvas");
-            canvas.width = sw;
-            canvas.height = sh;
-            canvas.getContext("2d")!.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-            resolve(canvas.toDataURL("image/png").split(",")[1]);
-        };
-        img.onerror = () => reject(new Error("Could not read the snapshot"));
-        img.src = `data:image/png;base64,${frame.png}`;
-    });
-}
 
 const grow = (a: Area, by: number): Area => {
     const x = Math.max(0, a.x - by), y = Math.max(0, a.y - by);

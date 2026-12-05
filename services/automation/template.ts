@@ -16,13 +16,13 @@ const INVENTORY_BUTTON: Spot = { x: 1.72, y: 47.37 };
 const INVENTORY_TITLE: Area = { x: 45.31, y: 24.28, w: 9.38, h: 3.96 };
 const ITEMS_TAB: Spot = { x: 66.25, y: 29.83 };
 const SEARCH: Spot = { x: 50.42, y: 32.9 };
-const SLOT_NAME: Area = { x: 41.82, y: 41.82, w: 4.79, h: 3.96 };
+export const SLOT_NAME: Area = { x: 41.82, y: 41.82, w: 4.79, h: 3.96 };
 const SLOT_CLICK: Spot = { x: 44.22, y: 46.58 };
 const SLOT_PITCH = 5.31;
 // Only the white count text of the slot is compared, not the see-through tile
 const SLOT_COUNT: Area = { x: 43.9, y: 45.6, w: 2.6, h: 2.2, slot: true };
-const AMOUNT_CLICK: Spot = { x: 29.48, y: 53.72 };
-const AMOUNT_AREA: Area = { x: 27.08, y: 51.93, w: 4.95, h: 3.77 };
+export const AMOUNT_CLICK: Spot = { x: 29.48, y: 53.72 };
+export const AMOUNT_AREA: Area = { x: 27.08, y: 51.93, w: 4.95, h: 3.77 };
 const USE: Spot = { x: 35.52, y: 53.81 };
 const ROLL_AREA: Area = { x: 47.66, y: 89.49, w: 4.69, h: 3.77 };
 const AUTO_ROLL_AREA: Area = { x: 35.83, y: 89.69, w: 7.19, h: 3.57 };
