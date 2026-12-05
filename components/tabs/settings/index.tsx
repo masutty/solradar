@@ -5,8 +5,10 @@
  */
 
 import "../../ui/choice.css";
+import "../../ui/modal.css";
 
 import { Button } from "@components/Button";
+import { Heading } from "@components/Heading";
 import { copyToClipboard } from "@utils/clipboard";
 import { PluginNative } from "@utils/types";
 import { React, showToast, TextInput, Tooltip } from "@webpack/common";
@@ -19,8 +21,9 @@ import { DigitsRow, ItemsList, OcrStatusRow, RoutinesList } from "../../automati
 import { TourAnchor } from "../../tour/TourAnchor";
 import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
+import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { Note } from "../../ui/Note";
-import { descriptionText, labelText, rowCard } from "../../ui/styles";
+import { COLORS, descriptionText, labelText, rowCard } from "../../ui/styles";
 import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
@@ -30,7 +33,6 @@ import { ExternalLinksSetting } from "./ExternalLinks";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
 import { HelpTip, Setting, TechBadge } from "./Setting";
-import { SubSection } from "./SubSection";
 
 const Native = VencordNative.pluginHelpers.SolRadar as PluginNative<typeof import("../../../native")>;
 type LaunchProgram = import("../../../native").LaunchProgram;
@@ -599,6 +601,134 @@ const DEFAULT_OPEN: Record<BlockId, boolean> = {
     inputAutomation: false,
 };
 
+// The input automation groups open in a modal, which does not re-render with SettingsTab, so it builds them itself
+function useInputAutomationGroups(): GroupEntry[] {
+    const { adbAutoPlay, winAutoPlay } = settings.use(["adbAutoPlay", "winAutoPlay"]);
+
+    return [
+            {
+                key: "emulatorAutomation",
+                title: "Emulator",
+                subtitle: "Tap Play on an Android emulator",
+                entries: [
+                    { id: "adbAutoPlay", label: "Emulator: tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
+                    ...(adbAutoPlay ? [
+                        { key: "adbPlayPosition", search: "emulator play button position capture tap", node: <AdbPlayPositionEntry /> },
+                        { id: "adbPlayDelayMs" as const, label: "Emulator: first tap delay (ms)", description: "Wait after opening Roblox before the first tap, for the game to load.", tech: true },
+                        { id: "adbPlayIntervalMs" as const, label: "Emulator: tap interval (ms)", description: "Time between taps.", tech: true },
+                        { id: "adbPlayDurationMs" as const, label: "Emulator: tap duration (ms)", description: "Stop tapping after this long, so it does not keep tapping inside the game.", tech: true },
+                    ] : []),
+                ],
+            },
+            {
+                key: "windowsAutomation",
+                title: "Windows",
+                subtitle: "Click Play in the Roblox window",
+                entries: [
+                    { id: "winAutoPlay", label: "Windows: click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
+                    ...(winAutoPlay ? [
+                        { id: "winMaximize" as const, label: "Windows: maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
+                        { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
+                        { id: "winPlayDelayMs" as const, label: "Windows: first click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
+                        { id: "winPlayIntervalMs" as const, label: "Windows: click interval (ms)", description: "Time between clicks.", tech: true },
+                        { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
+                    ] : []),
+                    { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
+                    { key: "automationDigits", search: "amount digits teach test item", node: <DigitsRow /> },
+                    { key: "automationItems", search: "items potion search name buff icon test item", node: <ItemsList /> },
+                    { key: "automationRoutines", search: "routines steps needs picture", node: <RoutinesList /> },
+                ],
+            },
+            {
+                key: "automationWebhook",
+                title: "Automation webhook",
+                subtitle: "Tell a Discord webhook what the routine did",
+                entries: [
+                    { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
+                    { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
+                    { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
+                    { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
+                    { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
+                ],
+            },
+    ];
+}
+
+const renderLeaf = (e: SettingEntry | CustomEntry): React.ReactNode => isCustom(e)
+    ? <React.Fragment key={e.key}>{e.node}</React.Fragment>
+    : <Setting key={e.id} id={e.id} label={e.label} description={e.description} tooltip={e.tooltip} chipKind={e.chipKind} keywords={e.keywords} tech={e.tech} />;
+
+const groupBox: React.CSSProperties = { marginLeft: 8, borderRadius: 8, background: "var(--background-mod-normal)" };
+
+function GroupTitle({ group }: { group: GroupEntry; }) {
+    return (
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+            <span style={{ color: COLORS.label, fontSize: 14, fontWeight: 600 }}>{group.title}</span>
+            <span style={descriptionText}>{group.subtitle}</span>
+        </div>
+    );
+}
+
+function GroupModal({ modalProps, groupKey }: { modalProps: ModalProps; groupKey: string; }) {
+    const group = useInputAutomationGroups().find(g => g.key === groupKey);
+
+    return (
+        <ModalRoot {...modalProps} size={ModalSize.LARGE}>
+            <ModalHeader className="vc-sora-modal-header vc-sora-modal-header-tall">
+                {group && (
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                        <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0 }}>{group.title}</Heading>
+                        <span style={descriptionText}>{group.subtitle}</span>
+                    </div>
+                )}
+            </ModalHeader>
+
+            <ModalContent>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 0" }}>
+                    {group?.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
+                </div>
+            </ModalContent>
+
+            <ModalFooter className="vc-sora-modal-footer">
+                <div style={{ display: "flex", justifyContent: "flex-end", width: "100%" }}>
+                    <Button size="small" variant="secondary" onClick={modalProps.onClose}>Close</Button>
+                </div>
+            </ModalFooter>
+        </ModalRoot>
+    );
+}
+
+function GroupRow({ group }: { group: GroupEntry; }) {
+    const open = () => openModal(p => <GroupModal modalProps={p} groupKey={group.key} />);
+
+    return (
+        <div
+            role="button"
+            tabIndex={0}
+            onClick={open}
+            onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } }}
+            style={{ ...groupBox, display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", cursor: "pointer" }}
+        >
+            <GroupTitle group={group} />
+            <Button size="small" variant="secondary" onClick={e => { e.stopPropagation(); open(); }}>Open</Button>
+        </div>
+    );
+}
+
+// While searching, matching group entries show inline so the search still finds them
+function GroupInline({ group }: { group: GroupEntry; }) {
+    return (
+        <div style={groupBox}>
+            <div style={{ display: "flex", padding: "10px 14px" }}>
+                <GroupTitle group={group} />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "0 8px 8px" }}>
+                {group.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
+            </div>
+        </div>
+    );
+}
+
 // --- SettingsTab ---
 
 export function SettingsTab() {
@@ -613,8 +743,6 @@ export function SettingsTab() {
         onGameLeave,
         sendAdbSignal,
         inputAutomationEnabled,
-        adbAutoPlay,
-        winAutoPlay,
         sendKillProcessSignal,
         forwardingEnabled,
         macroType,
@@ -631,8 +759,6 @@ export function SettingsTab() {
         "onGameLeave",
         "sendAdbSignal",
         "inputAutomationEnabled",
-        "adbAutoPlay",
-        "winAutoPlay",
         "sendKillProcessSignal",
         "forwardingEnabled",
         "macroType",
@@ -640,6 +766,7 @@ export function SettingsTab() {
         "launchMethod",
     ]);
 
+    const groups = useInputAutomationGroups();
     const [search, setSearch] = React.useState("");
     const [openBlocks, setOpenBlocks] = React.useState<Record<BlockId, boolean>>(() => ({ ...DEFAULT_OPEN, ...UIState.get("settingsBlocks") }));
 
@@ -866,51 +993,7 @@ export function SettingsTab() {
             note:<Note variant="warning">This is an early prototype, so it's best left off unless you know what you're doing: while it's on, your mouse is moved and clicked for you.</Note>,
             entries: [
                 { key: "whenYouComeBack", search: "when you come back mouse move key press stops everything until the next snipe input hook", node: <WhenYouComeBack /> },
-                {
-                    key: "emulatorAutomation",
-                    title: "Emulator",
-                    subtitle: "Tap Play on an Android emulator",
-                    entries: [
-                        { id: "adbAutoPlay", label: "Emulator: tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
-                        ...(adbAutoPlay ? [
-                            { key: "adbPlayPosition", search: "emulator play button position capture tap", node: <AdbPlayPositionEntry /> },
-                            { id: "adbPlayDelayMs" as const, label: "Emulator: first tap delay (ms)", description: "Wait after opening Roblox before the first tap, for the game to load.", tech: true },
-                            { id: "adbPlayIntervalMs" as const, label: "Emulator: tap interval (ms)", description: "Time between taps.", tech: true },
-                            { id: "adbPlayDurationMs" as const, label: "Emulator: tap duration (ms)", description: "Stop tapping after this long, so it does not keep tapping inside the game.", tech: true },
-                        ] : []),
-                    ],
-                },
-                {
-                    key: "windowsAutomation",
-                    title: "Windows",
-                    subtitle: "Click Play in the Roblox window",
-                    entries: [
-                        { id: "winAutoPlay", label: "Windows: click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
-                        ...(winAutoPlay ? [
-                            { id: "winMaximize" as const, label: "Windows: maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
-                            { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
-                            { id: "winPlayDelayMs" as const, label: "Windows: first click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
-                            { id: "winPlayIntervalMs" as const, label: "Windows: click interval (ms)", description: "Time between clicks.", tech: true },
-                            { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
-                        ] : []),
-                        { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
-                        { key: "automationDigits", search: "amount digits teach test item", node: <DigitsRow /> },
-                        { key: "automationItems", search: "items potion search name buff icon test item", node: <ItemsList /> },
-                        { key: "automationRoutines", search: "routines steps needs picture", node: <RoutinesList /> },
-                    ],
-                },
-                {
-                    key: "automationWebhook",
-                    title: "Automation webhook",
-                    subtitle: "Tell a Discord webhook what the routine did",
-                    entries: [
-                        { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
-                        { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
-                        { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
-                        { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
-                        { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
-                    ],
-                },
+                ...groups,
             ] as Entry[],
         },
         {
@@ -945,10 +1028,8 @@ export function SettingsTab() {
         .filter(b => !q || b.title.toLowerCase().includes(q) || b.entries.length > 0);
 
     const renderEntry = (e: Entry): React.ReactNode => isGroup(e)
-        ? <SubSection key={e.key} title={e.title} subtitle={e.subtitle} forceOpen={!!q}>{e.entries.map(renderEntry)}</SubSection>
-        : isCustom(e)
-            ? <React.Fragment key={e.key}>{e.node}</React.Fragment>
-            : <Setting key={e.id} id={e.id} label={e.label} description={e.description} tooltip={e.tooltip} chipKind={e.chipKind} keywords={e.keywords} tech={e.tech} />;
+        ? q ? <GroupInline key={e.key} group={e} /> : <GroupRow key={e.key} group={e} />
+        : renderLeaf(e);
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingBottom: 20 }}>
