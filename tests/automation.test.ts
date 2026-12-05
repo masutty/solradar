@@ -97,7 +97,8 @@ test("used summary shows items with no total", () => assert.equal(
 const NAMES = { w: "Warp Potion", t: "Transcendence", s: "Tidal Shifter", h: "Heavenly Potion II", o: "Oblivion Potion" };
 const nameOf = id => NAMES[id];
 const it = (itemId, limit = null, perUse = 1, wait = true) => ({ itemId, limit, perUse, wait });
-const plan = (...lines) => ({ id: "p", name: "Plan", lines: lines.map(items => ({ items })) });
+const plan = (...lines) => ({ id: "p", name: "Plan", startWith: [], lines: lines.map(items => ({ items })) });
+const withStart = (p, ...startWith) => ({ ...p, startWith });
 const stock = ids => ids.map(id => ({ id, name: NAMES[id] ?? id }));
 
 test("a line uses the first item with some left, min(perUse, left)", () => {
@@ -169,6 +170,27 @@ test("a plan needs lines, items, known items and whole numbers", () => {
     assert.match(planProblem(plan([it("w", 1.5)]), items), /limit/);
     assert.match(planProblem(plan([it("w", null, 0)]), items), /per use/);
     assert.equal(planProblem(plan([it("w", null, 3)]), items), null);
+});
+
+test("start with reads first and names each item", () => {
+    assert.equal(
+        describePlan(withStart(plan([it("h", null, 1, false)]), { itemId: "w", perUse: 1 }, { itemId: "t", perUse: 2 }), nameOf),
+        "Start with Warp Potion and Transcendence (2 at a time), if you have them. Use Heavenly Potion II one after another.");
+    assert.equal(
+        describePlan(withStart(plan([it("w")]), { itemId: "h", perUse: 1 }), nameOf),
+        "Start with Heavenly Potion II, if you have them. Keep Warp Potion on, waiting for each to end.");
+});
+test("an item in start with may also be in a line, but not twice in start with", () => {
+    const items = stock(["w", "t"]);
+    assert.equal(planProblem(withStart(plan([it("w")]), { itemId: "w", perUse: 1 }), items), null);
+    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "t", perUse: 1 }, { itemId: "t", perUse: 1 }), items), /Start with more than once/);
+    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "x", perUse: 1 }), items), /Start with.*no longer exists/);
+    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "t", perUse: 0 }), items), /per use/);
+    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "t", perUse: 1.5 }), items), /per use/);
+});
+test("start with never needs an icon or a duration", () => {
+    const bare = [{ id: "h", name: "Heavenly", lasts: "roll" }, { id: "w", name: "Warp", lasts: "roll", icon: "x" }];
+    assert.equal(waitNeed(withStart(plan([it("w")]), { itemId: "h", perUse: 1 }), bare), null);
 });
 
 test("every pixel near its color matches", () => {

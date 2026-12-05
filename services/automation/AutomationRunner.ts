@@ -676,6 +676,26 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
 // A line that was freed uses its next potion. A line is only freed by its own effect ending, so a line with an active effect is never used again.
 type Active = { itemId: string; /** Timer items: when the effect ends. Null: it ends when its icon is gone. */ until: number | null; since: number | null; };
 
+// Runs the per-item steps for one item. `spam` skips the check for its icon after Use.
+async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, spam: boolean, onSpend: () => void): Promise<"done" | "nextRound" | "out"> {
+    ctx.item = item;
+    ctx.amount = amount;
+    ctx.slot = null;
+    ctx.amountTyped = false;
+    ctx.baseline = null;
+    ctx.spent = false;
+    ctx.iconSeen.delete(item.id);
+    ctx.spam = spam;
+    ctx.onSpend = onSpend;
+    try {
+        return await runSteps(ctx, perItem);
+    } finally {
+        ctx.item = null;
+        ctx.slot = null;
+        ctx.onSpend = null;
+    }
+}
+
 async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineState[], items: Map<string, Item>): Promise<void> {
     const perItem = routine.loop!.perItem;
     const used: Record<string, number> = {};
@@ -689,6 +709,25 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
     routineRun.update({ step: "Checking the game" });
     await runGuards(ctx, routine);
     await runSteps(ctx, routine.before);
+
+    // Blind use: no icon check, no active state, and a missing item is skipped without a word to the webhook
+    for (const start of plan.startWith) {
+        await runGuards(ctx, routine);
+        const item = items.get(start.itemId)!;
+        const result = await useItem(ctx, perItem, item, start.perUse, true, () => {
+            used[item.name] = (used[item.name] ?? 0) + start.perUse;
+            routineRun.update({ used: { ...used } });
+        });
+        if (result === "out") {
+            ctx.say.logInfo(`Routine: no ${item.name}, skipped`);
+            continue;
+        }
+        if (result === "nextRound") throw { stop: `A step skipped ${item.name}, which a routine cannot do` } satisfies Stop;
+        if (!ctx.spent) throw { stop: `The click path finished ${item.name} without using it` } satisfies Stop;
+        ctx.say.logInfo(`Routine: used ${start.perUse} ${item.name}`);
+        if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${item.name}`, undefined, [`Used ${start.perUse} ${item.name}`]);
+        if (ctx.test) return end("test round done", false);
+    }
 
     // A potion that already runs is not used again. One used one after another never counts as on.
     const showing = new Set<string>();
@@ -757,24 +796,11 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
                 const item = items.get(next.itemId)!;
                 const row = lines[li].items.find(r => r.itemId === next!.itemId)!;
                 const amount = next.amount;
-                ctx.item = item;
-                ctx.amount = amount;
-                ctx.slot = null;
-                ctx.amountTyped = false;
-                ctx.baseline = null;
-                ctx.spent = false;
-                ctx.iconSeen.delete(item.id);
-                ctx.spam = !next.wait;
-                ctx.onSpend = () => {
+                const result = await useItem(ctx, perItem, item, amount, !next.wait, () => {
                     row.left -= amount;
                     used[item.name] = (used[item.name] ?? 0) + amount;
                     routineRun.update({ used: { ...used } });
-                };
-
-                const result = await runSteps(ctx, perItem);
-                ctx.item = null;
-                ctx.slot = null;
-                ctx.onSpend = null;
+                });
 
                 if (result === "out") {
                     row.out = true;
@@ -891,6 +917,11 @@ function lookup(plan: Plan, routineId = TEMPLATE_ROUTINE_ID) {
     const routine = AutomationStore.routine(routineId);
     if (!routine) return "the click path no longer exists";
     const items = new Map<string, Item>();
+    for (const { itemId } of plan.startWith) {
+        const item = AutomationStore.item(itemId);
+        if (!item) return "an item no longer exists";
+        items.set(itemId, item);
+    }
     for (const { items: line } of plan.lines) {
         for (const { itemId } of line) {
             const item = AutomationStore.item(itemId);
@@ -929,7 +960,7 @@ export function testPlan(planId: string, once: boolean): Promise<string | null> 
     return testRun(TEMPLATE_ROUTINE_ID, plan, once);
 }
 
-const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", triggerIds: [], lines: [{ items: [{ itemId, limit, perUse: 1, wait: true }] }] });
+const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", triggerIds: [], startWith: [], lines: [{ items: [{ itemId, limit, perUse: 1, wait: true }] }] });
 
 /** Runs the click path once with a test item and amount 1, with no wait after it. Not tied to a snipe. Returns why it refused, or null once it ran. */
 export function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {

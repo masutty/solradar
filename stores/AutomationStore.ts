@@ -9,6 +9,7 @@ import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
+import { planUses } from "../services/automation/plan";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
 import { finishAutomationMove, getTriggers, takeLegacyAutomation, Trigger, triggerStoreReady } from "./TriggerStore";
 
@@ -106,11 +107,15 @@ export interface PlanItem {
 
 export interface PlanLine { items: PlanItem[]; }
 
+/** An item used once at the start, blindly: skipped when missing, and nothing waits for its effect. */
+export interface StartItem { itemId: string; perUse: number; }
+
 /** What the user calls a routine: lines that each keep one potion active, all at the same time. */
 export interface Plan {
     id: string;
     name: string;
     lines: PlanLine[];
+    startWith: StartItem[];
     /** The triggers this routine runs on, once their biome is confirmed. One trigger runs at most one routine. */
     triggerIds: string[];
 }
@@ -142,9 +147,13 @@ function cleanPlan(raw: any): Plan | null {
         }
         lines.push({ items });
     }
+    // A routine stored before this section existed starts with nothing
+    const startWith: StartItem[] = Array.isArray(raw.startWith)
+        ? raw.startWith.filter((s: any) => typeof s?.itemId === "string" && isCount(s.perUse)).map((s: any) => ({ itemId: s.itemId, perUse: s.perUse }))
+        : [];
     // Ids of triggers that no longer exist stay, because the triggers may not have loaded yet
     const triggerIds: string[] = Array.isArray(raw.triggerIds) ? [...new Set<string>(raw.triggerIds.filter((id: unknown): id is string => typeof id === "string" && id !== ""))] : [];
-    return { id: raw.id, name: raw.name, lines, triggerIds };
+    return { id: raw.id, name: raw.name, lines, startWith, triggerIds };
 }
 
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -244,12 +253,12 @@ export const AutomationStore = {
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
     /** The routines that use this item, so a delete can ask first. */
-    plansUsing: (itemId: string): Plan[] => data.plans.filter(p => p.lines.some(l => l.items.some(i => i.itemId === itemId))),
+    plansUsing: (itemId: string): Plan[] => data.plans.filter(p => planUses(p, itemId)),
     /** The triggers that run this routine, or a routine that uses this item, so a delete can ask first. A deleted trigger is left out. */
     triggersUsing: (kind: "plan" | "item", id: string): Trigger[] => getTriggers().filter(t => {
         const plan = planForTrigger(data.plans, t.id);
         if (!plan) return false;
-        return kind === "plan" ? plan.id === id : plan.lines.some(l => l.items.some(i => i.itemId === id));
+        return kind === "plan" ? plan.id === id : planUses(plan, id);
     }),
     subscribe(fn: () => void): () => void {
         listeners.add(fn);

@@ -34,7 +34,18 @@ const heading: React.CSSProperties = { margin: 0, color: COLORS.text, fontSize: 
 // The same column widths on every row, so the fields do not move when the limit field appears
 const ROW_COLUMNS = "28px 40px minmax(0, 1fr) 170px 64px 116px 30px";
 
-const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", lines: [{ items: [] }], triggerIds: [] });
+const START_COLUMNS = "28px minmax(0, 1fr) 116px 30px";
+// Rows of the start list carry this in data-line, so a drag stays inside its own list
+const START_LIST = -1;
+
+const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", lines: [{ items: [] }], startWith: [], triggerIds: [] });
+
+function reorder<T>(list: T[], from: number, to: number): T[] {
+    if (to < 0 || to >= list.length || from === to) return list;
+    const next = [...list];
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    return next;
+}
 
 type Position = { line: number; index: number; };
 
@@ -121,6 +132,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const unchanged = !!stored && JSON.stringify(stored) === JSON.stringify(draft);
     const used = itemsOf(draft, items);
     const taken = new Set(draft.lines.flatMap(l => l.items.map(i => i.itemId)));
+    const startTaken = new Set(draft.startWith.map(s => s.itemId));
     const nameOf = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
     const allTriggers = useTriggers();
     // An id of a deleted trigger stays in the routine but is not shown
@@ -147,14 +159,17 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     };
 
     const move = (line: number, from: number, to: number) => {
-        if (to < 0 || from === to) return;
-        setLine(line, list => {
-            if (to >= list.length) return list;
-            const next = [...list];
-            next.splice(to, 0, next.splice(from, 1)[0]);
-            return next;
-        });
+        if (line === START_LIST) return setDraft(d => ({ ...d, startWith: reorder(d.startWith, from, to) }));
+        setLine(line, list => reorder(list, from, to));
     };
+
+    const addStart = (itemId: string) => {
+        if (itemId === NEW_ITEM) return openItemEditor();
+        setDraft(d => ({ ...d, startWith: [...d.startWith, { itemId, perUse: 1 }] }));
+    };
+
+    const setStart = (index: number, perUse: number) =>
+        setDraft(d => ({ ...d, startWith: d.startWith.map((s, i) => i === index ? { ...s, perUse } : s) }));
 
     // A drag outlives the render that started it, so it calls the latest move
     const moveRef = React.useRef(move);
@@ -225,6 +240,42 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                         <span style={labelText}>Name</span>
                         <TextInput value={draft.name} placeholder="Cyber" onChange={name => setDraft(d => ({ ...d, name }))} />
                     </div>
+
+                    <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                            <h3 style={heading}>Start with</h3>
+                            <span style={descriptionText}>Used once each at the start, in this order. Skipped when you do not have it. Nothing waits for them, for example a rune.</span>
+                        </div>
+                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
+                            {draft.startWith.map((s, si) => (
+                                <div
+                                    key={s.itemId}
+                                    data-plan-row
+                                    data-line={START_LIST}
+                                    data-index={si}
+                                    style={{ display: "grid", gridTemplateColumns: START_COLUMNS, gap: 8, alignItems: "center" }}
+                                >
+                                    <DragHandle label="Reorder item" visible onPointerDownHandle={startDrag(START_LIST, si)} onMoveUp={() => move(START_LIST, si, si - 1)} onMoveDown={() => move(START_LIST, si, si + 1)} />
+                                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                                        <ItemIcon item={items.find(i => i.id === s.itemId)} />
+                                        <span style={{ ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(s.itemId)}</span>
+                                    </div>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                                        <div style={{ width: 52, flexShrink: 0 }}><NumberField value={s.perUse} label={`${nameOf(s.itemId)} at a time`} onChange={n => setStart(si, n)} /></div>
+                                        <span style={{ ...descriptionText, whiteSpace: "nowrap" }}>at a time</span>
+                                    </div>
+                                    <SmallIconButton tooltip={`Remove ${nameOf(s.itemId)}`} onClick={() => setDraft(d => ({ ...d, startWith: d.startWith.filter((_, i) => i !== si) }))}><CloseGlyph /></SmallIconButton>
+                                </div>
+                            ))}
+                            <div style={{ width: 240 }}>
+                                <DropSelect
+                                    placeholder="+ Add item"
+                                    options={[...items.filter(i => !startTaken.has(i.id)).map(i => ({ value: i.id, label: i.name })), { value: NEW_ITEM, label: "New item…" }]}
+                                    onChange={addStart}
+                                />
+                            </div>
+                        </div>
+                    </section>
 
                     <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

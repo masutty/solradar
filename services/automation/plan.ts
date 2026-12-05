@@ -21,11 +21,23 @@ export function startLines(plan: Plan): LineState[] {
     return plan.lines.map(line => ({ items: line.items.map(i => ({ itemId: i.itemId, left: i.limit ?? Infinity, perUse: i.perUse, wait: i.wait, out: false })) }));
 }
 
+/** True when the plan uses this item in a line or in its start list. */
+export const planUses = (plan: Plan, itemId: string): boolean =>
+    plan.startWith.some(s => s.itemId === itemId) || plan.lines.some(l => l.items.some(i => i.itemId === itemId));
+
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
 
 /** Why a plan cannot run, or null. */
 export function planProblem(plan: Plan, items: Item[]): string | null {
     if (!plan.lines.length) return "The routine has no lines";
+    const started = new Set<string>();
+    for (const s of plan.startWith) {
+        const item = items.find(i => i.id === s.itemId);
+        if (!item) return "Start with uses an item that no longer exists";
+        if (started.has(s.itemId)) return `${item.name} is in Start with more than once`;
+        started.add(s.itemId);
+        if (!isCount(s.perUse)) return `${item.name}: the amount per use must be a whole number above 0`;
+    }
     const seen = new Set<string>();
     for (const [n, line] of plan.lines.entries()) {
         if (!line.items.length) return `Line ${n + 1} has no items`;
@@ -68,6 +80,12 @@ function qualifiers(it: PlanItem): string {
 /** The "In short" sentence of a plan. */
 export function describePlan(plan: Plan, nameOf: (itemId: string) => string): string {
     const sentences: string[] = [];
+    const start: string[] = [];
+    if (plan.startWith.length) {
+        const names = plan.startWith.map(s => nameOf(s.itemId) + (s.perUse > 1 ? ` (${s.perUse} at a time)` : ""));
+        const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+        start.push(`Start with ${list}, if you have them.`);
+    }
     for (const line of plan.lines) {
         const [first, ...rest] = line.items;
         if (!first) continue;
@@ -78,5 +96,5 @@ export function describePlan(plan: Plan, nameOf: (itemId: string) => string): st
         else sentences.push(`${also}${sentences.length ? "use" : "Use"} ${nameOf(first.itemId)}${per} one after another${limit}.`);
         if (rest.length) sentences.push(`When it runs out, use ${rest.map(i => nameOf(i.itemId) + qualifiers(i)).join(", then ")}.`);
     }
-    return sentences.join(" ");
+    return [...start, ...sentences].join(" ");
 }
