@@ -49,7 +49,8 @@ interface Ctx {
     item: Item | null;
     amount: number;
     slot: { index: number; pitchX: number; nameArea: Area; } | null;
-    amountArea: Area | null;
+    // Set once the amount was typed in this item pass
+    amountTyped: boolean;
     // Where the details panel shows the first line of the selected item's description
     selectedInfo: Area | null;
     // Set once a step that may spend the item passed the Use gate in this item pass
@@ -250,12 +251,9 @@ async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: A
 
 // --- Checks ---
 
-async function textHolds(ctx: Ctx, area: Area, ref: TextRef, reads: string[]): Promise<boolean> {
-    if ("item" in ref && ref.item === "amount") {
-        // The typed amount is trusted, because the clear holds Ctrl+A. A lone digit cannot be read through the see-through box
-        ctx.amountArea = area;
-        return true;
-    }
+async function textHolds(ctx: Ctx, ref: TextRef, reads: string[]): Promise<boolean> {
+    // The typed amount is trusted, because the clear holds Ctrl+A. A lone digit cannot be read through the see-through box
+    if ("item" in ref && ref.item === "amount") return true;
     return nameMatches(reads, textOf(ctx, ref));
 }
 
@@ -282,7 +280,7 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
             ok = await colorHolds(ctx, check);
         } else {
             const area = place(ctx, check.area);
-            ok = await textHolds(ctx, area, check.text, reads[texts.indexOf(check)]);
+            ok = await textHolds(ctx, check.text, reads[texts.indexOf(check)]);
             if (!ok && check.fixBySpot) {
                 // A test must not change the game, such as turning Auto roll on outside a biome
                 if (ctx.test) throw stopFail("Turn Auto roll on first");
@@ -290,7 +288,7 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
                 await click(ctx, check.fixBySpot);
                 await pause(ctx, 400);
                 await snap(ctx);
-                ok = await textHolds(ctx, area, check.text, (await readAreas(ctx, [area]))[0]);
+                ok = await textHolds(ctx, check.text, (await readAreas(ctx, [area]))[0]);
             }
         }
         if (!ok) throw { failed: check.onFail } satisfies Fail;
@@ -299,11 +297,11 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
 
 // The last gate before an item is spent: one fresh frame, with the slot tile and the selected item's description read from it
 async function checkBeforeUse(ctx: Ctx): Promise<void> {
-    const { item, slot, amountArea, selectedInfo } = ctx;
+    const { item, slot, selectedInfo } = ctx;
     if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
     if (!selectedInfo) refuse(ctx, "Refused to use: where the selected item description shows is not set");
     if (item && !item.describe) refuse(ctx, `Refused to use: the description of ${item.name} is not set`);
-    if (!amountArea) refuse(ctx, "Refused to use: the amount was never typed");
+    if (!ctx.amountTyped) refuse(ctx, "Refused to use: the amount was never typed");
 
     await snap(ctx);
     const count = ctx.countArea && place(ctx, ctx.countArea);
@@ -367,7 +365,7 @@ async function holds(ctx: Ctx, when: NonNullable<Step["when"]>): Promise<boolean
     await snap(ctx);
     const area = place(ctx, when.area);
     let present = true;
-    if (when.text) present = await textHolds(ctx, area, when.text, (await readAreas(ctx, [area]))[0]);
+    if (when.text) present = await textHolds(ctx, when.text, (await readAreas(ctx, [area]))[0]);
     else if (when.image) present = (await bestMatch(ctx, await pictures(ctx, when.image), area)).score >= 0.8;
     return present === when.present;
 }
@@ -397,6 +395,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
         case "type":
             if (step.enterAfter) await beforeClick(ctx, step.noSpend);
             await send(ctx, { op: "type", pid: ctx.pid, text: textOf(ctx, step.text), clear: step.clearFirst, enter: step.enterAfter });
+            if ("item" in step.text && step.text.item === "amount") ctx.amountTyped = true;
             await pause(ctx, 150);
             return;
         case "key": {
@@ -413,7 +412,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const area = place(ctx, step.area);
             const ok = await waitUntil(ctx, step.timeoutMs, async () => {
                 await snap(ctx);
-                return textHolds(ctx, area, step.text, (await readAreas(ctx, [area]))[0]);
+                return textHolds(ctx, step.text, (await readAreas(ctx, [area]))[0]);
             });
             if (!ok) throw { failed: step.onFail } satisfies Fail;
             return;
@@ -617,7 +616,7 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
             ctx.item = entry.item;
             ctx.amount = amount;
             ctx.slot = null;
-            ctx.amountArea = null;
+            ctx.amountTyped = false;
             ctx.baseline = null;
             ctx.countBefore = null;
             ctx.spent = false;
@@ -674,7 +673,7 @@ function open(routine: Routine, snipeId: number | null, say: Say, report: { snip
 async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; }): Promise<void> {
     const { routine, entries, uri, say, test } = opts;
     const ctx: Ctx = {
-        token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
+        token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
         usedRound: [], loaded: new Set(), recheck: null,
         countArea: routine.loop?.perItem.find(s => s.kind === "waitChange")?.area ?? null, countBefore: null,
