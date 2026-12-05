@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 10;
+export const TEMPLATE_REV = 11;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -20,8 +20,6 @@ export const SLOT_NAME: Area = { x: 41.82, y: 41.82, w: 4.79, h: 3.96 };
 const SLOT_CLICK: Spot = { x: 44.22, y: 46.58 };
 const SLOT_PITCH = 5.31;
 // Only the white count text of the slot is compared, not the see-through tile
-// Wide enough for the whole count such as x105022, which sits right-aligned under the name
-const SLOT_COUNT: Area = { x: 42.24, y: 45.6, w: 4.17, h: 2.2, slot: true };
 export const AMOUNT_CLICK: Spot = { x: 29.48, y: 53.72 };
 export const SELECTED_INFO: Area = { x: 25.5, y: 57.4, w: 14.1, h: 1.9 };
 export const AMOUNT_AREA: Area = { x: 27.08, y: 51.93, w: 4.95, h: 3.77 };
@@ -74,7 +72,6 @@ export function solsRngPopTemplate(): Routine {
                 { kind: "type", text: { item: "amount" }, clearFirst: true, enterAfter: false },
                 { kind: "checkText", area: AMOUNT_AREA, text: { item: "amount" }, onFail: stop("Could not set the amount") },
                 { kind: "click", spot: USE, afterMs: 0 },
-                { kind: "waitChange", area: SLOT_COUNT, timeoutMs: 5000, onFail: stop("The item was not used") },
                 { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "seen", minScore: 0.8, timeoutMs: 5000, grid: BUFF_GRID, onFail: stop("Could not see the item icon after using it") },
             ],
             afterRound: [

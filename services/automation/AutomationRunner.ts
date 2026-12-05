@@ -13,7 +13,7 @@ import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, readCount, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES } from "./template";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
@@ -65,10 +65,6 @@ interface Ctx {
     loaded: Set<string>;
     // Re-reads the guards. Set while the run waits for the round to end.
     recheck: (() => Promise<void>) | null;
-    // The area of the first "wait for change" in the item steps, where the slot shows how many are left
-    countArea: Area | null;
-    // The count read there on the gate frame, so the change after Use is read as a number
-    countBefore: number | null;
 }
 
 // What the webhook needs about the run that is going. Null for test runs, which send nothing.
@@ -304,12 +300,10 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     if (!ctx.amountTyped) refuse(ctx, "Refused to use: the amount was never typed");
 
     await snap(ctx);
-    const count = ctx.countArea && place(ctx, ctx.countArea);
-    const [tile, panel, left] = await readAreas(ctx, count ? [slot.nameArea, selectedInfo, count] : [slot.nameArea, selectedInfo]);
+    const [tile, panel] = await readAreas(ctx, [slot.nameArea, selectedInfo]);
     if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
     // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
     if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
-    ctx.countBefore = left ? readCount(left) : null;
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
 
@@ -450,24 +444,6 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             if (ctx.baseline === null) {
                 await snap(ctx);
                 ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
-            }
-            // A count read before the click is compared as a number: one digit going from 6 to 5 changes too few pixels to see
-            const before = ctx.countBefore;
-            if (before !== null) {
-                const planned = before - ctx.amount;
-                let last: number | null = null;
-                const ok = await waitUntil(ctx, step.timeoutMs, async () => {
-                    await snap(ctx);
-                    const now = readCount((await readAreas(ctx, [area]))[0]);
-                    // Two reads in a row agree, so one OCR slip never counts as a Use
-                    const prev = last;
-                    last = now;
-                    if (now === null || now !== prev) return false;
-                    if (now < planned) refuse(ctx, `Used more than planned: ${before - now} instead of ${ctx.amount}`);
-                    return now === planned;
-                });
-                if (!ok) throw { failed: step.onFail } satisfies Fail;
-                return;
             }
             // Against the frame from before the click, so background motion that stops again does not count
             let streak = 0;
@@ -618,7 +594,6 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
             ctx.slot = null;
             ctx.amountTyped = false;
             ctx.baseline = null;
-            ctx.countBefore = null;
             ctx.spent = false;
             ctx.iconSeen.delete(entry.item.id);
             ctx.onSpend = () => {
@@ -676,7 +651,6 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
         token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
         usedRound: [], loaded: new Set(), recheck: null,
-        countArea: routine.loop?.perItem.find(s => s.kind === "waitChange")?.area ?? null, countBefore: null,
     };
     routineRun.update({ totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])) });
 
