@@ -296,7 +296,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     );
 }
 
-/** Opens the routine editor. Without a routine it starts a new one. `onSaved` gets the routine after Save. */
+// Opens the routine editor. Without a routine it starts a new one. `onSaved` gets the routine after Save.
 export function openPlanEditor(plan?: Plan, onSaved?: (plan: Plan) => void): void {
     openModal(p => <PlanEditor modalProps={p} plan={plan} onSaved={onSaved} />);
 }

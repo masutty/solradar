@@ -28,7 +28,7 @@ function Row({ title, description, children }: { title: React.ReactNode; descrip
 
 export type OcrStatus = { ready: boolean; language?: string; error?: string; };
 
-/** Asks the helper whether Windows can read text. Null while it checks. */
+// Asks the helper whether Windows can read text. Null while it checks.
 export function useOcrStatus() {
     const [status, setStatus] = React.useState<OcrStatus | null>(null);
     const [checking, setChecking] = React.useState(false);

@@ -9,7 +9,7 @@ import { planProblem } from "../../services/automation/plan";
 import { TEMPLATE_ROUTINE_ID } from "../../services/automation/template";
 import { AutomationStore, Item, Plan } from "../../stores/AutomationStore";
 
-/** Why a routine cannot run. `itemId` is set when one item is the cause, so Fix can open it. */
+// Why a routine cannot run. `itemId` is set when one item is the cause, so Fix can open it.
 export type PlanIssue = { message: string; itemId?: string; };
 
 // The same checks as a real run, so the screens warn before the run refuses
@@ -32,7 +32,7 @@ export function planIssue(plan: Plan, items: Item[]): PlanIssue | null {
 export const itemsOf = (plan: Plan, items: Item[]): Item[] =>
     plan.lines.flatMap(l => l.items).map(i => items.find(x => x.id === i.itemId)).filter((i): i is Item => !!i);
 
-/** "Warp, then Transcendence and Heavenly II": each line joined with then, the lines joined with and. */
+// "Warp, then Transcendence and Heavenly II": each line joined with then, the lines joined with and.
 export function planLines(plan: Plan, items: Item[]): string {
     const name = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
     return plan.lines.map(l => l.items.map(i => name(i.itemId)).join(", then ")).filter(Boolean).join(" and ");

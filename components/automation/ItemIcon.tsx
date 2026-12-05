@@ -7,7 +7,7 @@
 import type { Item } from "../../stores/AutomationStore";
 import { COLORS } from "../ui/styles";
 
-/** The buff icon of an item, or a flask when it has none. */
+// The buff icon of an item, or a flask when it has none.
 export function ItemIcon({ item, size = 32 }: { item?: Pick<Item, "icon">; size?: number; }) {
     const box = { width: size, height: size, borderRadius: 8, flexShrink: 0 } as const;
 
