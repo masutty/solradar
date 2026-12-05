@@ -71,7 +71,7 @@ test("an empty expected description never matches", () => {
     assert.ok(!describeMatches(["Gives you 1 minute of [Lucky]"], ""));
 });
 
-test("readCount takes the number most reads agree on", () => {
+test("readCount needs two reads that agree", () => {
     assert.equal(readCount(["x105025A", "x105025", "x105025A"]), 105025);
     assert.equal(readCount(["x1,234", "x1234", "x12"]), 1234);
     assert.equal(readCount(["", "abc"]), null);

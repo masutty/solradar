@@ -31,7 +31,7 @@ export function describeMatches(reads: string[], expected: string): boolean {
     return reads.some(read => normalizeDescribe(read) === want);
 }
 
-/** The number most OCR variants agree on, such as 105025 from "x105025", or null when none reads one. */
+/** The number at least two OCR variants agree on, such as 105025 from "x105025", or null when none does. */
 export function readCount(reads: string[]): number | null {
     const tally = new Map<number, number>();
     for (const read of reads) {
@@ -40,7 +40,7 @@ export function readCount(reads: string[]): number | null {
     }
     let best: number | null = null, votes = 0;
     for (const [n, v] of tally) if (v > votes) { best = n; votes = v; }
-    return best;
+    return votes >= 2 ? best : null;
 }
 
 function levenshtein(a: string, b: string): number {

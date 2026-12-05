@@ -455,14 +455,17 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             // A count read before the click is compared as a number: one digit going from 6 to 5 changes too few pixels to see
             const before = ctx.countBefore;
             if (before !== null) {
+                const planned = before - ctx.amount;
                 let last: number | null = null;
                 const ok = await waitUntil(ctx, step.timeoutMs, async () => {
                     await snap(ctx);
                     const now = readCount((await readAreas(ctx, [area]))[0]);
                     // Two reads in a row agree, so one OCR slip never counts as a Use
-                    const done = now !== null && now < before && now === last;
+                    const prev = last;
                     last = now;
-                    return done;
+                    if (now === null || now !== prev) return false;
+                    if (now < planned) refuse(ctx, `Used more than planned: ${before - now} instead of ${ctx.amount}`);
+                    return now === planned;
                 });
                 if (!ok) throw { failed: step.onFail } satisfies Fail;
                 return;
