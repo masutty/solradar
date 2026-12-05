@@ -20,6 +20,7 @@ import { TriggerIcon } from "../tabs/stats/parts";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
 import { CloseGlyph, SmallIconButton } from "../ui/IconButton";
+import { DropEdge, DropLine, draggedRow, useFlip } from "../ui/reorder";
 import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { badge, card, chip, COLORS, descriptionText, labelText } from "../ui/styles";
@@ -224,6 +225,10 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const [draft, setDraft] = React.useState<Plan>(() => plan ? structuredClone(plan) : newPlan());
     const [testError, setTestError] = React.useState<string | null>(null);
     const dragging = React.useRef<number | null>(null);
+    const [drag, setDrag] = React.useState<{ index: number; edge: DropEdge; } | null>(null);
+    // A key for every row, so a row that moves keeps its element and can slide
+    const [keys, setKeys] = React.useState(() => draft.steps.map(() => crypto.randomUUID()));
+    const rows = useFlip<HTMLDivElement>(keys);
 
     const stored = AutomationStore.plan(draft.id);
     const unchanged = !!stored && JSON.stringify(stored) === JSON.stringify(draft);
@@ -251,7 +256,10 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
 
     const setMode = (step: ItemStep, index: number, mode: StepMode) => setStep(index, mode === "once" ? { ...step, mode, count: null } : { ...step, mode });
 
-    const pushStep = (step: PlanStep) => setDraft(d => ({ ...d, steps: [...d.steps, step] }));
+    const pushStep = (step: PlanStep) => {
+        setDraft(d => ({ ...d, steps: [...d.steps, step] }));
+        setKeys(k => [...k, crypto.randomUUID()]);
+    };
 
     const addStep = (choice: string) => {
         if (choice === NEW_ITEM) return openItemEditor();
@@ -264,9 +272,15 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
         pushStep({ kind: "item", itemId: choice, mode: "spam", count: null });
     };
 
-    const removeStep = (index: number) => setDraft(d => ({ ...d, steps: d.steps.filter((_, i) => i !== index) }));
+    const removeStep = (index: number) => {
+        setDraft(d => ({ ...d, steps: d.steps.filter((_, i) => i !== index) }));
+        setKeys(k => k.filter((_, i) => i !== index));
+    };
 
-    const move = (from: number, to: number) => setDraft(d => ({ ...d, steps: reorder(d.steps, from, to) }));
+    const move = (from: number, to: number) => {
+        setDraft(d => ({ ...d, steps: reorder(d.steps, from, to) }));
+        setKeys(k => reorder(k, from, to));
+    };
 
     // A drag outlives the render that started it, so it calls the latest move
     const moveRef = React.useRef(move);
@@ -274,6 +288,8 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
 
     const startDrag = (index: number) => () => {
         dragging.current = index;
+        setDrag({ index, edge: "top" });
+        document.body.style.cursor = "grabbing";
         const onMove = (ev: PointerEvent) => {
             const from = dragging.current;
             const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-plan-row]");
@@ -282,9 +298,12 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
             if (to === from) return;
             moveRef.current(from, to);
             dragging.current = to;
+            setDrag({ index: to, edge: to > from ? "bottom" : "top" });
         };
         const end = () => {
             dragging.current = null;
+            setDrag(null);
+            document.body.style.cursor = "";
             window.removeEventListener("pointermove", onMove);
         };
         window.addEventListener("pointermove", onMove);
@@ -362,19 +381,27 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
 
                     <Section title="Steps" hint="Runs from top to bottom, then stops.">
                         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
-                            {draft.steps.map((step, si) => (
-                                <div
-                                    key={si}
-                                    data-plan-row
-                                    data-index={si}
-                                    style={{ display: "grid", gridTemplateColumns: ROW_COLUMNS, gap: 8, alignItems: "center", ...(si > 0 && { paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }) }}
-                                >
-                                    <DragHandle label="Reorder step" visible onPointerDownHandle={startDrag(si)} onMoveUp={() => move(si, si - 1)} onMoveDown={() => move(si, si + 1)} />
-                                    <span style={badge()}>{si + 1}</span>
-                                    <StepFields step={step} items={items} onChange={next => setStep(si, next)} setMode={mode => step.kind === "item" && setMode(step, si, mode)} />
-                                    <SmallIconButton danger tooltip={`Remove step ${si + 1}`} onClick={() => removeStep(si)}><CloseGlyph /></SmallIconButton>
-                                </div>
-                            ))}
+                            <div ref={rows} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                {draft.steps.map((step, si) => (
+                                    <div
+                                        key={keys[si]}
+                                        data-plan-row
+                                        data-index={si}
+                                        data-flip-key={keys[si]}
+                                        style={{
+                                            position: "relative", display: "grid", gridTemplateColumns: ROW_COLUMNS, gap: 8, alignItems: "center",
+                                            ...(si > 0 && { paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }),
+                                            ...(drag?.index === si && draggedRow),
+                                        }}
+                                    >
+                                        {drag?.index === si && <DropLine edge={drag.edge} />}
+                                        <DragHandle label="Reorder step" visible onPointerDownHandle={startDrag(si)} onMoveUp={() => move(si, si - 1)} onMoveDown={() => move(si, si + 1)} />
+                                        <span style={badge()}>{si + 1}</span>
+                                        <StepFields step={step} items={items} onChange={next => setStep(si, next)} setMode={mode => step.kind === "item" && setMode(step, si, mode)} />
+                                        <SmallIconButton danger tooltip={`Remove step ${si + 1}`} onClick={() => removeStep(si)}><CloseGlyph /></SmallIconButton>
+                                    </div>
+                                ))}
+                            </div>
                             <div style={{ width: 240, ...(draft.steps.length > 0 && { marginTop: 4 }) }}>
                                 <DropSelect
                                     placeholder="+ Add step"
