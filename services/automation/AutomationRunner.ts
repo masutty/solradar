@@ -707,23 +707,32 @@ export function startRoutineRun(snipe: Snipe): void {
 }
 
 /** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
-export async function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {
+export function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {
+    return testRun(routineId, itemId, 1, true);
+}
+
+/** Runs every round of a routine like a real run, with a test item used once per round, up to 3 times. Not tied to a snipe, so it sends no webhook. Returns why it refused, or null once it ran. */
+export function testRoutineFull(routineId: string, itemId: string, total: number): Promise<string | null> {
+    return testRun(routineId, itemId, Math.min(3, Math.max(1, Math.floor(total))), false);
+}
+
+async function testRun(routineId: string, itemId: string, total: number, test: boolean): Promise<string | null> {
     const say: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
     const refuseTest = (why: string) => {
         say.logWarn(`Routine: test refused, ${why}`);
         return why;
     };
-    const found = lookup(routineId, [{ itemId, total: 1, perUse: 1 }]);
+    const found = lookup(routineId, [{ itemId, total, perUse: 1 }]);
     if (typeof found === "string") return refuseTest(found);
     if (!found.entries[0].item.testItem) return refuseTest(`${found.entries[0].item.name} is not marked as a test item`);
     if (!isTestItemName(found.entries[0].item.readName)) return refuseTest(TEST_ITEMS_NOTE);
     if (!settings.store.inputAutomationEnabled) return refuseTest("input automation is off");
-    const reason = problem(found.routine, found.entries, true);
+    const reason = problem(found.routine, found.entries, test);
     if (reason) return refuseTest(reason);
 
     const token = open(found.routine, null, say, null);
     // The click on the test button must not count as the user coming back
     await armDisengage();
-    await run(token, { ...found, uri: "", say, test: true });
+    await run(token, { ...found, uri: "", say, test });
     return null;
 }

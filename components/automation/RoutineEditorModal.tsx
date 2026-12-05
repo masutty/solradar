@@ -10,7 +10,7 @@ import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
-import { routineProblem, stopRoutineRun, testRoutineOnce, useRoutineRun } from "../../services/automation/AutomationRunner";
+import { routineProblem, stopRoutineRun, testRoutineFull, testRoutineOnce, useRoutineRun } from "../../services/automation/AutomationRunner";
 import { isTestItemName, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { settings } from "../../settings";
 import { AutomationStore, Routine, Step, useAutomation } from "../../stores/AutomationStore";
@@ -84,7 +84,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
     const chosen = tests.find(i => i.id === pick) ?? tests[0];
     const running = run.status === "running";
 
-    const test = async () => {
+    const test = async (rounds: number) => {
         if (!chosen) return;
         const reason = validate(routine) ?? (settings.store.inputAutomationEnabled ? null : "Turn on Input automation first.");
         if (reason) return setError(reason);
@@ -92,7 +92,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
         // The runner reads the stored routine, so unsaved changes are saved first
         if (dirty) AutomationStore.saveRoutine({ ...routine, name: routine.name.trim() });
         try {
-            const refused = await testRoutineOnce(routine.id, chosen.id);
+            const refused = rounds > 1 ? await testRoutineFull(routine.id, chosen.id, rounds) : await testRoutineOnce(routine.id, chosen.id);
             if (refused) setError(`Test refused: ${refused}`);
         } catch (err) {
             setError(`Test failed: ${(err as Error)?.message ?? String(err)}`);
@@ -102,7 +102,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 14px", borderRadius: 8, background: "var(--background-mod-subtle)" }}>
             <span style={labelText}>Test once</span>
-            <span style={descriptionText}>Runs the Before steps and one round with one test item. It does not wait after the round. Do not touch the mouse while it runs.{dirty && " Your changes are saved first."}</span>
+            <span style={descriptionText}>Runs the Before steps and one round with one test item. It does not wait after the round. Test 2 rounds runs like a real run: it uses the item, waits for its effect to end, and uses one more. Do not touch the mouse while it runs.{dirty && " Your changes are saved first."}</span>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 {tests.length > 0 && (
                     <select
@@ -114,7 +114,8 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
                         {tests.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
                     </select>
                 )}
-                <Button size="small" variant="primary" disabled={!chosen || running} onClick={test}>Test once</Button>
+                <Button size="small" variant="primary" disabled={!chosen || running} onClick={() => test(1)}>Test once</Button>
+                <Button size="small" variant="secondary" disabled={!chosen || running} onClick={() => test(2)}>Test 2 rounds</Button>
                 {running && <Button size="small" variant="dangerSecondary" onClick={() => stopRoutineRun("stopped by you")}>Stop</Button>}
                 {!chosen && <span style={descriptionText}>{TEST_ITEMS_NOTE}. Add one and mark it as a test item first.</span>}
             </div>
