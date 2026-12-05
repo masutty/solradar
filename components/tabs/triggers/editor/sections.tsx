@@ -11,6 +11,7 @@ import { copyToClipboard } from "@utils/clipboard";
 import { React, Select, showToast, TextInput, Tooltip, useEffect, useState } from "@webpack/common";
 
 import { settings } from "../../../../settings";
+import { AutomationStore } from "../../../../stores/AutomationStore";
 import { isLocalIcon, resolveIcon, saveIconFile } from "../../../../stores/IconStore";
 import { DEFAULT_BIOME, effectiveLockMode, getFolder, hasBiomeCheck, JoinLockUntil, lockModeBlockedReason, Trigger, TriggerType, TYPE_COLORS } from "../../../../stores/TriggerStore";
 import { TourAnchor, tourAnchor } from "../../../tour/TourAnchor";
@@ -19,6 +20,7 @@ import { KeywordsInput } from "../../../ui/KeywordsInput";
 import { Note } from "../../../ui/Note";
 import { descriptionText, labelText } from "../../../ui/styles";
 import { HelpTip } from "../../settings/Setting";
+import { AutomationSection, automationSummary } from "./AutomationSection";
 import { BYPASSES } from "./bypasses";
 import { AudioField, NumberField, RoleChipInput, rowStacked, sectionHeading, SwitchRow, TextAreaField, TextField } from "./fields";
 import { AccentField, FloatingPreview, FormatFields, MatchTimingField, ShowFields } from "./forwardEditor";
@@ -474,6 +476,11 @@ export const SECTIONS: EditorSection[] = [
     },
     { id: "sound", label: "Sound", group: "optional", visible: d => d.state.notify, summary: d => d.state.notificationSound ? "Plays a custom sound" : null, Component: SoundSection },
     { id: "biome", label: "Biome check", group: "optional", visible: d => hasBiomeCheck(d.type), summary: d => d.biome?.detectionEnabled ? "Checks the biome after joining" : null, Component: BiomeSection },
+    {
+        id: "automation", label: "Automation", group: "optional", visible: d => hasBiomeCheck(d.type),
+        summary: d => automationSummary(d, d.automation && AutomationStore.routine(d.automation.routineId)?.name),
+        Component: AutomationSection,
+    },
     {
         id: "forwarding", label: "Forwarding", group: "optional", visible: () => true,
         summary: d => {
