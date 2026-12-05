@@ -21,6 +21,7 @@ import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
 import { Note } from "../../ui/Note";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
+import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
@@ -896,6 +897,18 @@ export function SettingsTab() {
                         { key: "automationDigits", search: "amount digits teach test item", node: <DigitsRow /> },
                         { key: "automationItems", search: "items potion search name buff icon test item", node: <ItemsList /> },
                         { key: "automationRoutines", search: "routines steps needs picture", node: <RoutinesList /> },
+                    ],
+                },
+                {
+                    key: "automationWebhook",
+                    title: "Automation webhook",
+                    subtitle: "Tell a Discord webhook what the routine did",
+                    entries: [
+                        { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
+                        { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
+                        { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
+                        { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
+                        { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
                     ],
                 },
             ] as Entry[],

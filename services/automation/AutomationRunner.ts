@@ -7,7 +7,7 @@
 import { Logger } from "../../logger";
 import type { Snipe } from "../../models/Snipe";
 import type { WinInputCommand } from "../../native";
-import { settings } from "../../settings";
+import { AutomationEvent, settings } from "../../settings";
 import { Area, AutomationStore, CheckColor, CheckText, Digit, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
@@ -15,6 +15,7 @@ import { armDisengage, isUserBack, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
 import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, sizeMismatch } from "./match";
 import { routineRun } from "./RoutineRunState";
+import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
 export { routineRun, useRoutineRun } from "./RoutineRunState";
 
@@ -57,6 +58,10 @@ interface Ctx {
     warnedAmount: boolean;
 }
 
+// What the webhook needs about the run that is going. Null for test runs, which send nothing.
+interface Hook { snipe: Snipe | null; entries: Entry[]; pid: number; started: boolean; ended: boolean; }
+
+let hook: Hook | null = null;
 let currentSay: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
 
 const gone = (): Stop => ({ stop: "superseded" });
@@ -73,8 +78,47 @@ async function setRun(runId: number): Promise<boolean> {
     }
 }
 
+const STORAGE_FULL = /storage is full/i;
+const OUT_OF_ITEM = /^out of the item/i;
+
+function reportLines(reason?: string): string[] {
+    const { routineName, round, used } = routineRun.get();
+    const lines = [`Routine: ${routineName}`];
+    if (round) lines.push(`Round: ${round}`);
+    for (const { item, total } of hook?.entries ?? []) lines.push(`${item.name}: used ${used[item.name] ?? 0} of ${total}`);
+    if (reason) lines.push(`Reason: ${reason}`);
+    return lines;
+}
+
+// Fire and forget: a slow or broken webhook must never hold up the runner. A screenshot is taken now, while Roblox is still in front.
+function notify(kind: AutomationEvent, title: string, reason?: string, extra: string[] = []): void {
+    const h = hook;
+    if (!h || !eventEnabled(kind)) return;
+    const lines = [...extra, ...reportLines(reason)];
+    const shot = wantsScreenshot(kind) && h.pid
+        // No run id, so the picture is still taken after the run has stopped
+        ? call<{ png?: string; }>({ op: "snapshot", pid: h.pid, save: true }).then(r => r.png, () => undefined)
+        : Promise.resolve(undefined);
+    void shot
+        .then(png => sendAutomationEvent(kind, { snipe: h.snipe ?? undefined, title, lines, png }))
+        .catch(err => logger.warn(`Webhook failed: ${(err as Error).message}`));
+}
+
+// Every started run gets one closing message: the failure that ended it, or this one
+function announceEnd(reason: string): void {
+    const h = hook;
+    if (h && !h.ended) announce(h, reason);
+    hook = null;
+}
+
+function announce(h: Hook, reason: string): void {
+    if (reason === "you came back") notify("userBack", "You came back, routine stopped");
+    else if (h.started) notify("finished", "Routine finished", reason);
+}
+
 function end(reason: string, warn: boolean): void {
     if (!routineRun.end(reason)) return;
+    announceEnd(reason);
     void setRun(0);
     (warn ? currentSay.logWarn : currentSay.logInfo).call(currentSay, `Routine: stopped, ${reason}`);
 }
@@ -255,8 +299,8 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
 // The last gate before an item is spent: a fresh read of the slot name and the amount box
 async function checkBeforeUse(ctx: Ctx): Promise<void> {
     const { item, slot, amountArea } = ctx;
-    if (!item || !slot) throw { stop: "Refused to use: no slot was found for the item" } satisfies Stop;
-    if (!amountArea) throw { stop: "Refused to use: the amount was never checked" } satisfies Stop;
+    if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
+    if (!amountArea) refuse(ctx, "Refused to use: the amount was never checked");
 
     await snap(ctx);
     const [name, amount] = await readAreas(ctx, [slot.nameArea, amountArea]);
@@ -280,8 +324,24 @@ async function explainFailure(ctx: Ctx): Promise<string | null> {
     return null;
 }
 
+// A stop because a check or the Use gate said no
+function failRun(ctx: Ctx, reason: string): void {
+    // A run that was replaced must not speak for the new one
+    if (!routineRun.isCurrent(ctx.token)) return;
+    const kind = STORAGE_FULL.test(reason) ? "storageFull" : OUT_OF_ITEM.test(reason) ? "outOfItem" : "checkFailed";
+    notify(kind, kind === "storageFull" ? "Aura storage is full" : kind === "outOfItem" ? "Out of the item" : "A check failed", reason);
+    if (hook) hook.ended = true;
+}
+
 async function giveUp(ctx: Ctx, onFail: OnFail): Promise<never> {
-    throw { stop: await explainFailure(ctx) ?? onFail.reason } satisfies Stop;
+    const reason = await explainFailure(ctx) ?? onFail.reason;
+    failRun(ctx, reason);
+    throw { stop: reason } satisfies Stop;
+}
+
+function refuse(ctx: Ctx, reason: string): never {
+    failRun(ctx, reason);
+    throw { stop: reason } satisfies Stop;
 }
 
 // --- Steps ---
@@ -477,6 +537,10 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
     const state = entries.map(e => ({ itemId: e.item.id, left: e.total, perUse: e.perUse, out: false }));
     const used: Record<string, number> = {};
 
+    if (hook) {
+        hook.started = true;
+        notify("started", "Routine started");
+    }
     routineRun.update({ step: "Checking the game" });
     await runGuards(ctx, routine);
     await runSteps(ctx, routine.before);
@@ -503,11 +567,13 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
             if (result === "out") {
                 row.out = true;
                 ctx.say.logInfo(`Routine: out of ${entry.item.name}`);
+                if (routineRun.isCurrent(ctx.token)) notify("outOfItem", `Out of ${entry.item.name}`, undefined, [`Item: ${entry.item.name}`]);
             } else if (result === "done") {
                 row.left -= amount;
                 used[entry.item.name] = (used[entry.item.name] ?? 0) + amount;
                 ctx.usedRound.push({ item: entry.item, amount });
                 routineRun.update({ used: { ...used } });
+                if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${entry.item.name}`, undefined, [`Used ${amount} ${entry.item.name}`]);
             } else {
                 break;
             }
@@ -538,12 +604,13 @@ function open(routine: Routine, snipeId: number | null, say: Say): number {
     return token;
 }
 
-async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; }): Promise<void> {
+async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; snipe: Snipe | null; }): Promise<void> {
     const { routine, entries, uri, say, test } = opts;
     const ctx: Ctx = {
         token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
         usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
     };
+    hook = test ? null : { snipe: opts.snipe, entries, pid: 0, started: false, ended: false };
 
     try {
         // A stop during the start must not leave this token as the helper's run
@@ -559,6 +626,7 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
         await watchUser(ctx);
 
         await prepare(ctx, routine, uri);
+        if (hook) hook.pid = ctx.pid;
         await playRounds(ctx, routine, entries);
     } catch (err) {
         if (!routineRun.isCurrent(token)) return;
@@ -590,7 +658,7 @@ export function startRoutineRun(snipe: Snipe): void {
     if (reason || typeof found === "string") return snipe.logWarn(`Routine: not started, ${reason}`);
 
     const token = open(found.routine, snipe.id, snipe);
-    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false });
+    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false, snipe });
 }
 
 /** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
@@ -610,6 +678,6 @@ export async function testRoutineOnce(routineId: string, itemId: string): Promis
     const token = open(found.routine, null, say);
     // The click on the test button must not count as the user coming back
     await armDisengage();
-    await run(token, { ...found, uri: "", say, test: true });
+    await run(token, { ...found, uri: "", say, test: true, snipe: null });
     return null;
 }

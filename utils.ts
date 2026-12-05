@@ -46,8 +46,8 @@ export function getEffectiveKillTargets(): KillTargets {
     };
 }
 
-export async function sendWebhook(url: string, body: string, iconDataUrl?: string): Promise<void> {
-    if (iconDataUrl) return await Native.sendWebhookWithIcon(url, body, iconDataUrl);
+export async function sendWebhook(url: string, body: string, iconDataUrl?: string, fileName?: string): Promise<void> {
+    if (iconDataUrl) return await Native.sendWebhookWithIcon(url, body, iconDataUrl, fileName);
     return await Native.sendWebhook(url, body);
 }
 

@@ -23,6 +23,9 @@ export const ACTION_OPTIONS = [
 const actionOptions = (defaultValue: string) =>
     ACTION_OPTIONS.map(o => ({ ...o, default: o.value === defaultValue }));
 
+export const AUTOMATION_WEBHOOK_EVENTS = { started: true, finished: true, storageFull: true, outOfItem: true, checkFailed: true, userBack: true, itemUsed: false };
+export type AutomationEvent = keyof typeof AUTOMATION_WEBHOOK_EVENTS;
+
 // Known macros and how to find their process.
 // key: setting value. label: shown in the dropdown. matchValue: comma-separated.
 // matchBy: "name" for the process name, "title" for the window title
@@ -388,6 +391,28 @@ export const settings = definePluginSettings({
         type: OptionType.STRING,
         description: "Fallback webhook URL used when a trigger has forwarding enabled but no webhook configured. Triggers with their own webhook URL will use that instead.",
         default: "",
+        hidden: true,
+    },
+    automationWebhookEnabled: {
+        type: OptionType.BOOLEAN,
+        description: "Post to a webhook when an item routine starts, ends or fails.",
+        default: false,
+        hidden: true,
+    },
+    automationWebhookUrl: {
+        type: OptionType.STRING,
+        description: "Webhook for routine events. Empty uses the global webhook.",
+        default: "",
+        hidden: true,
+    },
+    automationWebhookEvents: {
+        type: OptionType.CUSTOM,
+        default: AUTOMATION_WEBHOOK_EVENTS as Record<AutomationEvent, boolean>,
+    },
+    automationWebhookScreenshot: {
+        type: OptionType.BOOLEAN,
+        description: "Attach a screenshot of the game when a check fails.",
+        default: true,
         hidden: true,
     },
     censorWebhooks: {
