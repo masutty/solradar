@@ -11,10 +11,12 @@ import { Alerts, React, Tooltip } from "@webpack/common";
 import { call } from "../../services/automation/helper";
 import { teachDigits } from "../../services/automation/teach";
 import { settings } from "../../settings";
-import { AutomationStore, ImageRef, Item, Routine, Step, useAutomation } from "../../stores/AutomationStore";
+import { AutomationStore, Item, Routine, Step, useAutomation } from "../../stores/AutomationStore";
 import { Native } from "../../utils";
 import { COLORS, descriptionText, labelText, rowCard } from "../ui/styles";
 import { openItemEditor } from "./ItemEditorModal";
+import { openRoutineEditor } from "./RoutineEditorModal";
+import { needsPicture } from "./stepInfo";
 
 const tag: React.CSSProperties = {
     fontSize: 10,
@@ -171,10 +173,6 @@ export function ItemsList() {
 
 const allSteps = (r: Routine): Step[] => [...r.before, ...(r.loop ? [...r.loop.guards, ...r.loop.perItem, ...r.loop.afterRound] : [])];
 
-const lacksPng = (ref?: ImageRef) => !!ref && "templateId" in ref && !ref.png;
-
-const needsPicture = (step: Step) => lacksPng("image" in step ? step.image : undefined) || lacksPng(step.when?.image);
-
 export function RoutinesList() {
     const { routines } = useAutomation();
 
@@ -189,9 +187,7 @@ export function RoutinesList() {
                         title={r.name}
                         description={<>{steps.length} steps{missing > 0 && <span style={{ color: COLORS.warning }}> · Needs picture ({missing})</span>}</>}
                     >
-                        <Tooltip text="Coming in the routine editor">
-                            {props => <span {...props}><Button size="small" variant="secondary" disabled>Edit</Button></span>}
-                        </Tooltip>
+                        <Button size="small" variant="secondary" onClick={() => openRoutineEditor(r)}>Edit</Button>
                     </Row>
                 );
             })}

@@ -447,6 +447,11 @@ function problem(routine: Routine, entries: Entry[], test: boolean): string | nu
         if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of a round cannot be seen`;
         if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
     }
+    return routineProblem(routine);
+}
+
+/** The part of the validity check that needs no trigger, so the editor can show the same message. */
+export function routineProblem(routine: Routine): string | null {
     if (!routine.loop) return "the routine has no loop";
     const steps = routine.loop.perItem;
     const found = steps.findIndex(step => step.kind === "findSlot");
