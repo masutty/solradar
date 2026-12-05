@@ -914,6 +914,9 @@ export type Spot = { x: number; y: number; };
 /** Equal cells in a row: the first cell starts at `first` and each next one is `pitchX` further (negative goes left). */
 export type Grid = { first: Spot; pitchX: number; cells: number; };
 
+/** How an area is prepared before OCR: `invert` makes light text dark, `stretch` also spreads the area's own brightness range. */
+export type OcrVariant = { prep: "none" | "invert" | "stretch"; scale: number; };
+
 export type WinInputCommand =
     | { op: "reset" | "arm" | "idleInfo"; }
     | { op: "info" | "focus" | "maximize"; pid: number; }
@@ -925,7 +928,9 @@ export type WinInputCommand =
     | { op: "pixel"; at: Spot; runId?: number; }
     | { op: "loadTemplate"; templateId: string; png: string; runId?: number; }
     | { op: "findImage"; templateId: string; area: Area; grid?: Grid; runId?: number; }
-    | { op: "frameDiff"; area: Area; since: number; runId?: number; };
+    | { op: "frameDiff"; area: Area; since: number; runId?: number; }
+    | { op: "readText"; areas: Area[]; variants: OcrVariant[]; runId?: number; }
+    | { op: "ocrStatus"; };
 
 let inputHost: ChildProcessWithoutNullStreams | null = null;
 let hostReady: Promise<void> | null = null;
@@ -1741,6 +1746,42 @@ public static class W {
     return count == 0 ? 0 : sum / (double)count;
   }
 
+  // Crops the area from the current frame, scales it and returns BGRA bytes for the OCR engine.
+  // invert: dark text on white from the brightest channel (keeps colored text as light as white text).
+  // stretch: the same, after stretching the crop's own brightness range to 0..255.
+  public static byte[] OcrPrep(double ax, double ay, double aw, double ah, double scale, string prep, out int ow, out int oh) {
+    int fw = cur.Width, fh = cur.Height;
+    int x0 = Math.Max(0, Math.Min(fw - 1, Px(ax, fw))), y0 = Math.Max(0, Math.Min(fh - 1, Px(ay, fh)));
+    int cw = Math.Max(1, Math.Min(fw, Px(ax + aw, fw)) - x0), ch = Math.Max(1, Math.Min(fh, Px(ay + ah, fh)) - y0);
+    ow = Math.Max(1, (int)(cw * scale)); oh = Math.Max(1, (int)(ch * scale));
+    byte[] buf = new byte[ow * oh * 4];
+    using (Bitmap b = new Bitmap(ow, oh, PixelFormat.Format32bppArgb)) {
+      using (Graphics g = Graphics.FromImage(b)) {
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.DrawImage(cur, new Rectangle(0, 0, ow, oh), new Rectangle(x0, y0, cw, ch), GraphicsUnit.Pixel);
+      }
+      BitmapData d = b.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+      for (int y = 0; y < oh; y++) Marshal.Copy(IntPtr.Add(d.Scan0, y * d.Stride), buf, y * ow * 4, ow * 4);
+      b.UnlockBits(d);
+    }
+    if (prep != "none") {
+      int lo = 255, hi = 0;
+      if (prep == "stretch") {
+        for (int i = 0; i < buf.Length; i += 4) {
+          int v = Math.Max(buf[i], Math.Max(buf[i + 1], buf[i + 2]));
+          if (v < lo) lo = v; if (v > hi) hi = v;
+        }
+      } else { lo = 0; hi = 255; }
+      int range = Math.Max(1, hi - lo);
+      for (int i = 0; i < buf.Length; i += 4) {
+        int v = 255 - (Math.Max(buf[i], Math.Max(buf[i + 1], buf[i + 2])) - lo) * 255 / range;
+        buf[i] = buf[i + 1] = buf[i + 2] = (byte)v;
+      }
+    }
+    for (int i = 3; i < buf.Length; i += 4) buf[i] = 255;
+    return buf;
+  }
+
   public static IntPtr FindRobloxWindow(uint pid) {
     IntPtr found = IntPtr.Zero;
     EnumWindows(delegate(IntPtr h, IntPtr l) {
@@ -1756,6 +1797,45 @@ public static class W {
 '@
 [W]::SetProcessDPIAware() | Out-Null
 [W]::StartHook()
+
+# --- Windows OCR ---
+# Loaded once, and allowed to fail: without WinRT or an OCR language the helper still serves clicks and images, and readText reports why.
+$script:ocr = $null
+$script:ocrError = 'OCR is not loaded'
+$script:asTask = $null
+
+function InitOcr() {
+  try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+    $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType = WindowsRuntime]
+    $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime]
+    $null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
+    $script:asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' } | Select-Object -First 1
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'en-US'))
+    if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+    if (-not $engine) { throw 'No OCR language is installed' }
+    $script:ocr = $engine
+  } catch { $script:ocrError = $_.Exception.Message }
+}
+
+function Await($op, [Type]$t) {
+  $task = $script:asTask.MakeGenericMethod($t).Invoke($null, @($op))
+  $task.Wait(-1) | Out-Null
+  return $task.Result
+}
+
+function ReadOne($a, $v) {
+  $w = 0; $h = 0
+  $bytes = [W]::OcrPrep([double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h, [double]$v.scale, [string]$v.prep, [ref]$w, [ref]$h)
+  if ($w -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension -or $h -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension) { return '' }
+  $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
+  $soft = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer($buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, $w, $h)
+  try { $res = Await ($script:ocr.RecognizeAsync($soft)) ([Windows.Media.Ocr.OcrResult]) } finally { $soft.Dispose() }
+  return (($res.Lines | ForEach-Object { $_.Text }) -join ' ')
+}
+
+InitOcr
 
 function Info($procId) {
   $h = [W]::FindRobloxWindow([uint32]$procId)
@@ -1915,6 +1995,21 @@ function Memory($c) {
            else { [W]::FindImage([string]$c.templateId, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h, $false, 0.0, 0.0, 0) }
       if ($r[0] -lt -1) { return @{ ok = $false; error = 'The template does not fit the search area' } }
       return @{ ok = $true; score = [Math]::Round($r[0], 4); at = @{ x = $r[1]; y = $r[2] } }
+    }
+    'ocrStatus' {
+      $lang = if ($script:ocr) { $script:ocr.RecognizerLanguage.LanguageTag } else { $null }
+      return @{ ok = $true; ready = ($null -ne $script:ocr); language = $lang; error = $(if ($script:ocr) { $null } else { $script:ocrError }) }
+    }
+    'readText' {
+      if (-not $script:ocr) { return @{ ok = $false; error = "OCR is not available: $($script:ocrError)" } }
+      if ([W]::FrameId -eq 0) { return @{ ok = $false; error = 'No snapshot yet' } }
+      $rows = New-Object System.Collections.ArrayList
+      foreach ($a in $c.areas) {
+        $row = New-Object System.Collections.ArrayList
+        foreach ($v in $c.variants) { $row.Add((ReadOne $a $v)) | Out-Null }
+        $rows.Add([string[]]$row.ToArray()) | Out-Null
+      }
+      return @{ ok = $true; texts = $rows.ToArray() }
     }
     'frameDiff' {
       if ([W]::FrameId -eq 0 -or -not [W]::HasFrame([int]$c.since)) { return @{ ok = $false; error = 'That frame is no longer kept' } }

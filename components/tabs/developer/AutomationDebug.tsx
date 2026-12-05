@@ -80,6 +80,27 @@ function CaptureDebug() {
         return "Typed";
     });
 
+    const ocrStatus = () => run(async () => {
+        const res = await call<{ ready: boolean; language: string | null; error: string | null; }>({ op: "ocrStatus" });
+        return res.ready ? `OCR ready (${res.language})` : `OCR not ready: ${res.error}`;
+    });
+
+    const readArea = () => run(async () => {
+        const variants = [
+            { prep: "none", scale: 2 },
+            { prep: "invert", scale: 4 },
+            { prep: "stretch", scale: 4 },
+        ] as const;
+        const start = performance.now();
+        const res = await call<{ texts: string[][]; }>({
+            op: "readText",
+            areas: [{ x: +area.x, y: +area.y, w: +area.w, h: +area.h }],
+            variants: [...variants],
+        });
+        const ms = Math.round(performance.now() - start);
+        return `${variants.map((v, i) => `${v.prep} x${v.scale}: "${res.texts[0][i]}"`).join(" | ")} (${ms} ms)`;
+    });
+
     const paste = async (e: React.ClipboardEvent) => {
         const png = await pngFromClipboard(e);
         if (!png) return setResult("The clipboard has no PNG image");
@@ -97,7 +118,7 @@ function CaptureDebug() {
     return (
         <div style={{ ...rowCard, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={labelText}>Capture, find and type</span>
+                <span style={labelText}>Capture, find, read and type</span>
                 <span style={descriptionText}>{result}</span>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -115,6 +136,8 @@ function CaptureDebug() {
                 {numberField(grid.pitch, pitch => setGrid({ ...grid, pitch }), "Grid pitch x %")}
                 {numberField(grid.cells, cells => setGrid({ ...grid, cells }), "Grid cells (0 = no grid)")}
                 <Button size="small" variant="secondary" disabled={!hasTemplate} onClick={find}>Find</Button>
+                <Button size="small" variant="secondary" onClick={readArea}>Read area</Button>
+                <Button size="small" variant="secondary" onClick={ocrStatus}>OCR status</Button>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 {numberField(spot.x, x => setSpot({ ...spot, x }), "Pixel x %")}
