@@ -18,7 +18,7 @@ import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./ent
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { layoutProblem } from "./layout";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { planForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
@@ -68,6 +68,10 @@ interface Ctx {
     slot: { index: number; pitchX: number; nameArea: Area; } | null;
     // Set once the amount was typed in this item pass
     amountTyped: boolean;
+    // Set once the amount box was read as the wanted amount in this item pass
+    amountRead: boolean;
+    // Set once the amount check passed in this item pass, because the amount was typed or read. The Use gate needs it.
+    amountVerified: boolean;
     // Where the details panel shows the first line of the selected item's description
     selectedInfo: Area | null;
     // Set once a step that may spend the item passed the Use gate in this item pass
@@ -346,8 +350,12 @@ async function activeIcons(ctx: Ctx, items: Item[]): Promise<Set<string>> {
 // --- Checks ---
 
 async function textHolds(ctx: Ctx, ref: TextRef, reads: string[]): Promise<boolean> {
-    // The typed amount is trusted, because the clear holds Ctrl+A. A lone digit cannot be read through the see-through box
-    if ("item" in ref && ref.item === "amount") return true;
+    // A typed amount is trusted, because the clear holds Ctrl+A. A lone digit cannot always be read through the see-through box,
+    // so an amount that was neither typed nor read as the wanted one this pass never passes.
+    if ("item" in ref && ref.item === "amount") {
+        ctx.amountVerified = ctx.amountTyped || ctx.amountRead;
+        return ctx.amountVerified;
+    }
     return nameMatches(reads, textOf(ctx, ref));
 }
 
@@ -395,7 +403,7 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
     if (!selectedInfo) refuse(ctx, "Refused to use: where the selected item description shows is not set");
     if (item && !item.describe) refuse(ctx, `Refused to use: the description of ${item.name} is not set`);
-    if (!ctx.amountTyped) refuse(ctx, "Refused to use: the amount was never typed");
+    if (!ctx.amountVerified) refuse(ctx, "Refused to use: the amount was not checked in this item pass");
 
     await snap(ctx);
     const [tile, panel] = await readAreas(ctx, [slot.nameArea, selectedInfo]);
@@ -460,7 +468,11 @@ async function holds(ctx: Ctx, when: NonNullable<Step["when"]>): Promise<boolean
     await snap(ctx);
     const area = place(ctx, when.area);
     let present = true;
-    if (when.text) present = await textHolds(ctx, when.text, (await readAreas(ctx, [area]))[0]);
+    if (when.text && "item" in when.text && when.text.item === "amount") {
+        // A real read of the box: it only counts when it shows the wanted amount. Anything else, even no read, means the amount is typed.
+        present = amountReadMatches((await readAreas(ctx, [area]))[0], ctx.amount);
+        ctx.amountRead = present;
+    } else if (when.text) present = await textHolds(ctx, when.text, (await readAreas(ctx, [area]))[0]);
     else if (when.image) present = (await bestMatch(ctx, await pictures(ctx, when.image), area)).score >= 0.8;
     return present === when.present;
 }
@@ -691,6 +703,8 @@ async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, sp
     ctx.amount = amount;
     ctx.slot = null;
     ctx.amountTyped = false;
+    ctx.amountRead = false;
+    ctx.amountVerified = false;
     ctx.baseline = null;
     ctx.spent = false;
     ctx.iconSeen.delete(item.id);
@@ -896,7 +910,7 @@ function open(name: string, snipeId: number | null, say: Say, report: { snipe: S
 async function run(token: number, opts: { routine: Routine; plan: Plan; items: Map<string, Item>; entries: Entry[]; uri: string; say: Say; rec: string; test: boolean; }): Promise<void> {
     const { routine, plan, items, entries, uri, say, rec, test } = opts;
     const ctx: Ctx = {
-        token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
+        token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false, amountRead: false, amountVerified: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(), spam: false,
         iconStep: iconStepOf(routine), loaded: new Set(), recheck: null,
     };

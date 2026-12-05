@@ -20,6 +20,12 @@ export function nameMatches(reads: string[], expected: string): boolean {
     return reads.some(read => normalizeName(read) === want);
 }
 
+/** True when every non-empty read of the amount box is the wanted whole number, and at least one is. Look-alikes of 1 fold to 1. A read with any other digit never matches, so 10 never passes for 1. */
+export function amountReadMatches(reads: string[], amount: number): boolean {
+    const seen = reads.map(r => r.replace(/[l|I]/g, "1").replace(/\s+/g, "")).filter(r => r !== "");
+    return seen.length > 0 && seen.every(r => r === String(amount));
+}
+
 export function normalizeDescribe(s: string): string {
     return s.toLowerCase().replace(/[l1|]/g, "i").replace(/[^a-z0-9]/g, " ").replace(/\s+/g, " ").trim();
 }

@@ -9,7 +9,7 @@ import { effectiveLayout } from "./layout";
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 13;
+export const TEMPLATE_REV = 14;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -26,6 +26,8 @@ export function solsRngPopTemplate(layout: GameLayout | null = null): Routine {
     const AUTO_ROLL_CLICK = { x: AUTO_ROLL_AREA.x + AUTO_ROLL_AREA.w / 2, y: AUTO_ROLL_AREA.y + AUTO_ROLL_AREA.h / 2 };
     const SLOT_CLICK = spot("SLOT_CLICK");
     const SLOT_NAME = area("SLOT_NAME");
+    // The amount box keeps its value between items, so it is only clicked and typed when it does not already read the wanted amount
+    const amountWrong = { area: area("AMOUNT_AREA"), text: { item: "amount" as const }, present: false };
     const guards: CheckText[] = [
         { kind: "checkText", area: area("ROLL_AREA"), text: { literal: "Roll" }, onFail: stop("Aura Storage is full") },
         { kind: "checkText", area: AUTO_ROLL_AREA, text: { literal: "Auto roll : ON" }, fixBySpot: AUTO_ROLL_CLICK, noSpend: true, onFail: stop("Could not turn auto roll on") },
@@ -53,8 +55,8 @@ export function solsRngPopTemplate(layout: GameLayout | null = null): Routine {
                 { kind: "findSlot", nameArea: SLOT_NAME, clickSpot: SLOT_CLICK, pitchX: L.slotPitch, count: 6, text: { item: "name" }, timeoutMs: 10_000, onFail: { action: "skip", reason: "Out of the item" } },
                 { kind: "click", spot: { ...SLOT_CLICK, slot: true }, afterMs: 300, noSpend: true },
                 { kind: "checkText", area: { ...SLOT_NAME, slot: true }, text: { item: "name" }, onFail: stop("The selected slot is not the item") },
-                { kind: "click", spot: spot("AMOUNT_CLICK"), afterMs: 200, noSpend: true },
-                { kind: "type", text: { item: "amount" }, clearFirst: true, enterAfter: false },
+                { kind: "click", spot: spot("AMOUNT_CLICK"), afterMs: 200, noSpend: true, when: amountWrong },
+                { kind: "type", text: { item: "amount" }, clearFirst: true, enterAfter: false, when: amountWrong },
                 { kind: "checkText", area: area("AMOUNT_AREA"), text: { item: "amount" }, onFail: stop("Could not set the amount") },
                 { kind: "click", spot: spot("USE"), afterMs: 0 },
                 { kind: "waitImage", area: area("BUFF_BAR"), image: { item: "icon" }, until: "seen", minScore: 0.8, timeoutMs: 5000, grid: L.buffGrid, onFail: stop("Could not see the item icon after using it") },

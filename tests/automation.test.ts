@@ -2,7 +2,7 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
+import { amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
 
@@ -301,3 +301,8 @@ test("other stops keep their outcome", () => {
     assert.equal(outcomeOf("you came back", false), "cameBack");
     assert.equal(outcomeOf("a check failed", true), "failed");
 });
+
+test("an amount box that reads 1 matches 1", () => assert.ok(amountReadMatches(["1", "1", "l"], 1)));
+test("an amount box that reads 10 never matches 1", () => assert.ok(!amountReadMatches(["10"], 1)));
+test("one read of another amount blocks the skip", () => assert.ok(!amountReadMatches(["1", "11"], 1)));
+test("an unreadable amount box never matches", () => assert.ok(!amountReadMatches(["", " "], 1)));

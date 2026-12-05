@@ -106,3 +106,16 @@ test("with no layout, a pick at another size clears the built-in points", () => 
     assert.deepEqual(out.layout.spots, { SLOT_NAME: { x: 1, y: 2, w: 3, h: 4 } });
     assert.ok(layoutProblem(out.layout));
 });
+
+test("the amount click and type run only when the amount box does not read the wanted amount, and the check always runs", () => {
+    const steps = solsRngPopTemplate(null).loop.perItem;
+    const type = steps.find(s => s.kind === "type" && s.text.item === "amount");
+    const click = steps[steps.indexOf(type) - 1];
+    for (const s of [click, type]) {
+        assert.equal(s.when.present, false);
+        assert.deepEqual(s.when.text, { item: "amount" });
+        assert.deepEqual(s.when.area, steps[steps.indexOf(type) + 1].area);
+    }
+    assert.equal(steps[steps.indexOf(type) + 1].kind, "checkText");
+    assert.equal(steps[steps.indexOf(type) + 1].when, undefined);
+});
