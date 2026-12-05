@@ -49,12 +49,6 @@ export function looksLike(read: string, expected: string): boolean {
     return levenshtein(letters(read), want) <= Math.max(2, want.length / 4);
 }
 
-export function planRound(items: { itemId: string; left: number; perUse: number; out: boolean; }[]): { itemId: string; amount: number; }[] {
-    return items
-        .filter(item => item.left > 0 && !item.out)
-        .map(item => ({ itemId: item.itemId, amount: Math.min(item.perUse, item.left) }));
-}
-
 /** The index of the first slot whose OCR reads (one list per slot, one read per variant) match the name, or -1. */
 export function firstSlotMatching(reads: string[][], expected: string): number {
     return reads.findIndex(slot => nameMatches(slot, expected));

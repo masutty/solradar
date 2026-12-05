@@ -10,7 +10,7 @@ import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
-import { routineProblem, stopRoutineRun, testRoutineFull, testRoutineOnce, useRoutineRun } from "../../services/automation/AutomationRunner";
+import { routineProblem, stopRoutineRun, testRoutineOnce, testRoutineTwice, useRoutineRun } from "../../services/automation/AutomationRunner";
 import { isTestItemName, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { settings } from "../../settings";
 import { AutomationStore, Routine, Step, useAutomation } from "../../stores/AutomationStore";
@@ -24,7 +24,7 @@ import { PickAreaField } from "./StepFields";
 type Loop = NonNullable<Routine["loop"]>;
 type Selected = { block: Block; index: number; };
 
-const EMPTY_LOOP: Loop = { guards: [], perItem: [], afterRound: [] };
+const EMPTY_LOOP: Loop = { guards: [], perItem: [] };
 
 const getList = (r: Routine, block: Block): Step[] => block === "before" ? r.before : r.loop?.[block] ?? [];
 
@@ -86,13 +86,12 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
 
     const test = async (rounds: number) => {
         if (!chosen) return;
-        const reason = validate(routine) ?? (settings.store.inputAutomationEnabled ? null : "Turn on Input automation first.");
+        // The runner reads the stored routine, and a test must not save it
+        const reason = dirty ? "Save first, the test runs the saved routine." : validate(routine) ?? (settings.store.inputAutomationEnabled ? null : "Turn on Input automation first.");
         if (reason) return setError(reason);
         setError(null);
-        // The runner reads the stored routine, so unsaved changes are saved first
-        if (dirty) AutomationStore.saveRoutine({ ...routine, name: routine.name.trim() });
         try {
-            const refused = rounds > 1 ? await testRoutineFull(routine.id, chosen.id, rounds) : await testRoutineOnce(routine.id, chosen.id);
+            const refused = rounds > 1 ? await testRoutineTwice(routine.id, chosen.id) : await testRoutineOnce(routine.id, chosen.id);
             if (refused) setError(`Test refused: ${refused}`);
         } catch (err) {
             setError(`Test failed: ${(err as Error)?.message ?? String(err)}`);
@@ -102,7 +101,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 14px", borderRadius: 8, background: "var(--background-mod-subtle)" }}>
             <span style={labelText}>Test once</span>
-            <span style={descriptionText}>Runs the Before steps and one round with one test item. It does not wait after the round. Test 2 rounds runs like a real run: it uses the item, waits for its effect to end, and uses one more. Do not touch the mouse while it runs.{dirty && " Your changes are saved first."}</span>
+            <span style={descriptionText}>Runs the Before steps and uses one test item once. It does not wait for the effect. Test twice runs like a real run: it uses the item, waits for its effect to end, and uses it once more. Do not touch the mouse while it runs.</span>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 {tests.length > 0 && (
                     <select
@@ -115,7 +114,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
                     </select>
                 )}
                 <Button size="small" variant="primary" disabled={!chosen || running} onClick={() => test(1)}>Test once</Button>
-                <Button size="small" variant="secondary" disabled={!chosen || running} onClick={() => test(2)}>Test 2 rounds</Button>
+                <Button size="small" variant="secondary" disabled={!chosen || running} onClick={() => test(2)}>Test twice</Button>
                 {running && <Button size="small" variant="dangerSecondary" onClick={() => stopRoutineRun("stopped by you")}>Stop</Button>}
                 {!chosen && <span style={descriptionText}>{TEST_ITEMS_NOTE}. Add one and mark it as a test item first.</span>}
             </div>
@@ -123,7 +122,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
             {(running || run.endedBecause) && (
                 <span style={descriptionText}>
                     {running
-                        ? `Running "${run.routineName}", round ${run.round || "-"}: ${run.step || "working"}`
+                        ? `Running "${run.routineName}": ${run.step || "working"}`
                         : `Ended: ${run.endedBecause}`}
                 </span>
             )}
@@ -138,7 +137,7 @@ function RoutineEditor({ modalProps, routine }: { modalProps: ModalProps; routin
     const dragging = React.useRef<Selected | null>(null);
 
     const stored = AutomationStore.routine(routine.id) ?? routine;
-    const dirty = JSON.stringify(draft) !== JSON.stringify(stored);
+    const dirty = !AutomationStore.routine(routine.id) || JSON.stringify(draft) !== JSON.stringify(stored);
     const step = selected ? getList(draft, selected.block)[selected.index] : undefined;
 
     const setStep = (next: Step) => {

@@ -7,14 +7,13 @@
 import type { Area, ImageRef, OnFail, Step, TextRef } from "../../stores/AutomationStore";
 import { BUILTIN_PICTURES } from "../../services/automation/template";
 
-export type Block = "before" | "guards" | "perItem" | "afterRound";
+export type Block = "before" | "guards" | "perItem";
 export type Kind = Step["kind"];
 
 export const BLOCKS: { id: Block; title: string; hint: string; }[] = [
     { id: "before", title: "Before", hint: "Runs once when the run starts." },
-    { id: "guards", title: "Guards", hint: "Checked at the start of every round. A failed guard stops the run." },
-    { id: "perItem", title: "Per item", hint: "Runs once for each item that has some left, in every round." },
-    { id: "afterRound", title: "After round", hint: "Runs once per round, after every item was used." },
+    { id: "guards", title: "Guards", hint: "Checked before every potion and every few seconds while waiting. A failed guard stops the run." },
+    { id: "perItem", title: "Per item", hint: "Runs each time a line needs its potion." },
 ];
 
 const COMMON: Kind[] = ["click", "clickIfSeen", "type", "key", "wait", "waitText", "checkText", "checkColor", "waitImage", "waitChange"];
@@ -24,7 +23,6 @@ export const KINDS_BY_BLOCK: Record<Block, Kind[]> = {
     before: COMMON,
     guards: ["checkText", "checkColor"],
     perItem: [...COMMON, "findSlot"],
-    afterRound: COMMON,
 };
 
 export const KIND_LABEL: Record<Kind, string> = {

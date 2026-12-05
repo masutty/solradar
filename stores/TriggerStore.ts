@@ -191,8 +191,7 @@ export interface TriggerForwarding {
 
 export interface TriggerAutomation {
     enabled: boolean;
-    routineId: string;
-    items: { itemId: string; total: number; perUse: number; }[];
+    planId: string;
 }
 
 export interface Trigger {
@@ -207,7 +206,7 @@ export interface Trigger {
     conditions: TriggerConditions;
     forwarding: TriggerForwarding;
     biome?: TriggerBiome;
-    /** An item routine to run once the biome is confirmed. Local to this PC: never exported or shared. */
+    /** A routine to run once the biome is confirmed. Local to this PC: never exported or shared. */
     automation?: TriggerAutomation;
     /** Rev of the default this trigger was imported or last updated from. Absent on user-made triggers. */
     defaultRev?: number;
@@ -412,11 +411,8 @@ function migrateTrigger(raw: any, adoptIcons = true): Trigger {
 }
 
 function migrateAutomation(raw: any): TriggerAutomation | undefined {
-    const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
-    if (typeof raw?.enabled !== "boolean" || typeof raw.routineId !== "string" || !Array.isArray(raw.items)) return undefined;
-    const valid = raw.items.every((i: any) => typeof i?.itemId === "string" && isCount(i.total) && isCount(i.perUse));
-    if (!valid) return undefined;
-    return { enabled: raw.enabled, routineId: raw.routineId, items: raw.items.map((i: any) => ({ itemId: i.itemId, total: i.total, perUse: i.perUse })) };
+    if (typeof raw?.enabled !== "boolean" || typeof raw.planId !== "string") return undefined;
+    return { enabled: raw.enabled, planId: raw.planId };
 }
 
 const isColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);

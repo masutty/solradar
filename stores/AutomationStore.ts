@@ -68,12 +68,12 @@ export interface Routine {
     /** Once per run. */
     before: Step[];
     loop?: {
-        /** Once per round. */
+        /** Before every potion, and every few seconds while the run waits. */
         guards: (CheckText | CheckColor)[];
-        /** Once per round for each item with some left. */
+        /** Each time a line needs its potion. */
         perItem: Step[];
-        /** Once per round, after every item was used. */
-        afterRound: Step[];
+        /** Not used by plan runs. Kept so a routine stored by an older version still loads. */
+        afterRound?: Step[];
     };
 }
 
@@ -93,12 +93,46 @@ export interface Item {
     testItem: boolean;
 }
 
+export interface PlanItem {
+    itemId: string;
+    /** null: as many as the game has */
+    limit: number | null;
+    perUse: number;
+}
+
+export interface PlanLine { items: PlanItem[]; }
+
+/** What the user calls a routine: lines that each keep one potion active, all at the same time. */
+export interface Plan {
+    id: string;
+    name: string;
+    lines: PlanLine[];
+}
+
 export interface AutomationData {
     routines: Routine[];
     items: Item[];
+    plans: Plan[];
 }
 
-let data: AutomationData = { routines: [], items: [] };
+const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+
+function cleanPlan(raw: any): Plan | null {
+    if (typeof raw?.id !== "string" || typeof raw.name !== "string" || !Array.isArray(raw.lines)) return null;
+    const lines: PlanLine[] = [];
+    for (const line of raw.lines) {
+        if (!Array.isArray(line?.items)) return null;
+        const items: PlanItem[] = [];
+        for (const it of line.items) {
+            if (typeof it?.itemId !== "string" || !isCount(it.perUse) || (it.limit !== null && !isCount(it.limit))) return null;
+            items.push({ itemId: it.itemId, limit: it.limit, perUse: it.perUse });
+        }
+        lines.push({ items });
+    }
+    return { id: raw.id, name: raw.name, lines };
+}
+
+let data: AutomationData = { routines: [], items: [], plans: [] };
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
@@ -107,6 +141,7 @@ export const automationStoreReady: Promise<void> = (async () => {
         data = {
             routines: Array.isArray(stored?.routines) ? stored.routines : [],
             items: Array.isArray(stored?.items) ? stored.items : [],
+            plans: Array.isArray(stored?.plans) ? stored.plans.map(cleanPlan).filter((p): p is Plan => p !== null) : [],
         };
     } catch (e) {
         logger.error("Failed to load automation data:", e);
@@ -153,11 +188,19 @@ export const AutomationStore = {
     item: (id: string) => data.items.find(i => i.id === id),
     saveRoutine: (r: Routine) => change({ ...data, routines: upsert(data.routines, { ...clone(r), edited: true }) }),
     deleteRoutine: (id: string) => change({ ...data, routines: data.routines.filter(r => r.id !== id) }),
+    plan: (id: string) => data.plans.find(p => p.id === id),
+    savePlan: (p: Plan) => change({ ...data, plans: upsert(data.plans, clone(p)) }),
+    deletePlan: (id: string) => change({ ...data, plans: data.plans.filter(p => p.id !== id) }),
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
-    /** The triggers that point at this routine or item, so a delete can ask first. */
-    triggersUsing: (kind: "routine" | "item", id: string): Trigger[] => getTriggers().filter(t =>
-        kind === "routine" ? t.automation?.routineId === id : t.automation?.items.some(i => i.itemId === id)),
+    /** The routines that use this item, so a delete can ask first. */
+    plansUsing: (itemId: string): Plan[] => data.plans.filter(p => p.lines.some(l => l.items.some(i => i.itemId === itemId))),
+    /** The triggers that run this routine, or a routine that uses this item, so a delete can ask first. */
+    triggersUsing: (kind: "plan" | "item", id: string): Trigger[] => getTriggers().filter(t => {
+        const planId = t.automation?.planId;
+        if (!planId) return false;
+        return kind === "plan" ? planId === id : !!AutomationStore.plan(planId)?.lines.some(l => l.items.some(i => i.itemId === id));
+    }),
     subscribe(fn: () => void): () => void {
         listeners.add(fn);
         return () => { listeners.delete(fn); };
@@ -174,4 +217,8 @@ export function useAutomation(): AutomationData {
     }, []);
 
     return current;
+}
+
+export function usePlans(): Plan[] {
+    return useAutomation().plans;
 }

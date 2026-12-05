@@ -478,7 +478,7 @@ export const SECTIONS: EditorSection[] = [
     { id: "biome", label: "Biome check", group: "optional", visible: d => hasBiomeCheck(d.type), summary: d => d.biome?.detectionEnabled ? "Checks the biome after joining" : null, Component: BiomeSection },
     {
         id: "automation", label: "Automation", group: "optional", visible: d => hasBiomeCheck(d.type),
-        summary: d => automationSummary(d, d.automation && AutomationStore.routine(d.automation.routineId)?.name),
+        summary: d => automationSummary(d, d.automation && AutomationStore.plan(d.automation.planId)?.name),
         Component: AutomationSection,
     },
     {

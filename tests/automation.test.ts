@@ -2,8 +2,9 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
+import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { outcomeOf, pruneRuns, usedSummary } from "../services/automation/history.ts";
+import { describePlan, nextInLine, planProblem, startLines } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -13,9 +14,6 @@ test("Heavenly Potion is not Heavenly Potion I", () => assert.ok(!nameMatches(["
 test("empty read never matches", () => assert.ok(!nameMatches(["", "Vortune"], "Fortune Potion III")));
 test("popup title read loosely", () => assert.ok(looksLike("noily Rewords", "Daily Rewards")));
 test("unrelated text is not a popup", () => assert.ok(!looksLike("Inventory", "Daily Rewards")));
-test("plan uses min(perUse, left) and skips out items", () => assert.deepEqual(
-    planRound([{ itemId: "h", left: 7, perUse: 10, out: false }, { itemId: "o", left: 10, perUse: 1, out: true }, { itemId: "b", left: 0, perUse: 1, out: false }]),
-    [{ itemId: "h", amount: 7 }]));
 test("first matching slot skips Lucky Potion L and XL", () => assert.equal(
     firstSlotMatching([["Lucky Potion L"], ["Lucky Potion XL"], ["Lucky Potion"]], "Lucky Potion"), 2));
 test("no slot matches", () => assert.equal(firstSlotMatching([["Speed Potion"], [""]], "Lucky Potion"), -1));
@@ -93,3 +91,58 @@ test("pruning keeps the newest runs", () => {
 });
 test("used summary shows the totals", () => assert.equal(
     usedSummary({ "Lucky Potion": 2 }, { "Lucky Potion": 2, "Speed Potion": 3 }), "Lucky Potion 2/2, Speed Potion 0/3"));
+
+const NAMES = { w: "Warp Potion", t: "Transcendence", s: "Tidal Shifter", h: "Heavenly Potion II", o: "Oblivion Potion" };
+const nameOf = id => NAMES[id];
+const it = (itemId, limit = null, perUse = 1) => ({ itemId, limit, perUse });
+const plan = (...lines) => ({ id: "p", name: "Plan", lines: lines.map(items => ({ items })) });
+const stock = ids => ids.map(id => ({ id, name: NAMES[id] ?? id }));
+
+test("a line uses the first item with some left, min(perUse, left)", () => {
+    const line = { items: [{ itemId: "h", left: 7, perUse: 10, out: false }, { itemId: "o", left: 10, perUse: 1, out: false }] };
+    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 7 });
+});
+test("a line skips out items and items with nothing left", () => {
+    const line = { items: [{ itemId: "h", left: 3, perUse: 1, out: true }, { itemId: "t", left: 0, perUse: 1, out: false }, { itemId: "o", left: Infinity, perUse: 2, out: false }] };
+    assert.deepEqual(nextInLine(line), { itemId: "o", amount: 2 });
+});
+test("a line with every item out or used up is done", () => {
+    assert.equal(nextInLine({ items: [{ itemId: "h", left: 0, perUse: 1, out: false }, { itemId: "o", left: 4, perUse: 1, out: true }] }), null);
+    assert.equal(nextInLine({ items: [] }), null);
+});
+test("no limit starts as Infinity and stays usable", () => {
+    const [line] = startLines(plan([it("w"), it("t", 5, 2)]));
+    assert.deepEqual(line.items.map(i => i.left), [Infinity, 5]);
+    line.items[0].left -= 1;
+    assert.deepEqual(nextInLine(line), { itemId: "w", amount: 1 });
+});
+
+test("one line reads one after another, then the next items", () => {
+    assert.equal(
+        describePlan(plan([it("w"), it("t"), it("s")]), nameOf),
+        "Keep Warp Potion on, one after another. When it runs out, use Transcendence, then Tidal Shifter.");
+});
+test("lines run at the same time", () => {
+    assert.equal(
+        describePlan(plan([it("w"), it("t")], [it("h", 50), it("o")]), nameOf),
+        "Keep Warp Potion on, one after another. When it runs out, use Transcendence. At the same time, keep Heavenly Potion II on (up to 50). When it runs out, use Oblivion Potion.");
+});
+test("an amount per use shows N at a time", () => {
+    assert.equal(
+        describePlan(plan([it("w", null, 2), it("t", 6, 3)]), nameOf),
+        "Keep Warp Potion (2 at a time) on, one after another. When it runs out, use Transcendence (3 at a time, up to 6).");
+});
+
+test("a plan needs lines, items, known items and whole numbers", () => {
+    const items = stock(["w", "t"]);
+    assert.equal(planProblem(plan([it("w")]), items), null);
+    assert.equal(planProblem(plan(), items), "The routine has no lines");
+    assert.equal(planProblem(plan([it("w")], []), items), "Line 2 has no items");
+    assert.match(planProblem(plan([it("x")]), items), /no longer exists/);
+    assert.match(planProblem(plan([it("w")], [it("w")]), items), /more than once/);
+    assert.match(planProblem(plan([it("w"), it("w")]), items), /more than once/);
+    assert.match(planProblem(plan([it("w", 0)]), items), /limit/);
+    assert.match(planProblem(plan([it("w", 1.5)]), items), /limit/);
+    assert.match(planProblem(plan([it("w", null, 0)]), items), /per use/);
+    assert.equal(planProblem(plan([it("w", null, 3)]), items), null);
+});

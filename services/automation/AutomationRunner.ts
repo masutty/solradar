@@ -8,7 +8,7 @@ import { Logger } from "../../logger";
 import type { Snipe } from "../../models/Snipe";
 import type { WinInputCommand } from "../../native";
 import { AutomationEvent, settings } from "../../settings";
-import { Area, AutomationStore, CheckColor, CheckText, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
+import { Area, AutomationStore, CheckColor, CheckText, ImageRef, Item, OnFail, Plan, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
 import { RunHistoryStore } from "../../stores/RunHistoryStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/TriggerStore";
 import { Native } from "../../utils";
@@ -16,9 +16,10 @@ import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { LineState, nextInLine, planProblem, startLines } from "./plan";
 import { routineRun } from "./RoutineRunState";
-import { BUILTIN_PICTURES } from "./template";
+import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
 export { routineRun, useRoutineRun } from "./RoutineRunState";
@@ -31,6 +32,9 @@ const GUARD_RECHECK_MS = 10_000;
 // Share of count-text pixels whose bright state changed, on this many probes in a row, for "the item was used"
 const BRIGHT_MIN = 0.04;
 const CHANGE_CONFIRMS = 2;
+// How often the wait looks at the buff bar, and the longest pause between two looks that still counts as continuous
+const PROBE_MS = 1000;
+const PROBE_GAP_MS = 3000;
 
 const DAILY_TITLE: Area = { x: 43.75, y: 34.19, w: 12.5, h: 3.57 };
 const DAILY_BUTTON: Area = { x: 45.83, y: 60.95, w: 8.33, h: 3.57 };
@@ -38,7 +42,9 @@ const DAILY_BUTTON: Area = { x: 45.83, y: 60.95, w: 8.33, h: 3.57 };
 const VK: Record<string, number> = { Escape: 0x1B, Enter: 0x0D, Tab: 0x09, Backspace: 0x08, Space: 0x20 };
 
 type Fail = { failed: OnFail; };
-type Entry = { item: Item; total: number; perUse: number; };
+// `total` is null for an item with no limit
+type Entry = { item: Item; total: number | null; perUse: number; };
+type IconStep = Extract<Step, { kind: "waitImage"; }>;
 type Cmd = WinInputCommand extends infer C ? C extends unknown ? Omit<C, "runId"> : never : never;
 
 interface Ctx {
@@ -64,11 +70,12 @@ interface Ctx {
     gated: boolean;
     // Counts the amount as used, at the moment the gate lets the click through
     onSpend: (() => void) | null;
-    // The items whose buff icon was seen after their Use in this round
+    // The items whose buff icon was seen after their Use in this item pass
     iconSeen: Set<string>;
-    usedRound: { item: Item; amount: number; }[];
+    // The per-item step that waits for the buff icon, which also tells what is active
+    iconStep: IconStep | null;
     loaded: Set<string>;
-    // Re-reads the guards. Set while the run waits for the round to end.
+    // Re-reads the guards. Set while the run waits for an effect to end.
     recheck: (() => Promise<void>) | null;
 }
 
@@ -104,10 +111,9 @@ const STORAGE_FULL = /storage is full/i;
 const OUT_OF_ITEM = /^out of the item/i;
 
 function reportLines(reason?: string): string[] {
-    const { routineName, round, used } = routineRun.get();
+    const { routineName, used } = routineRun.get();
     const lines = [`Routine: ${routineName}`];
-    if (round) lines.push(`Round: ${round}`);
-    for (const { item, total } of hook?.entries ?? []) lines.push(`${item.name}: used ${used[item.name] ?? 0} of ${total}`);
+    for (const { item, total } of hook?.entries ?? []) lines.push(`${item.name}: used ${used[item.name] ?? 0}${total === null ? "" : ` of ${total}`}`);
     if (reason) lines.push(`Reason: ${reason}`);
     return lines;
 }
@@ -274,10 +280,9 @@ async function ensureTemplate(ctx: Ctx, id: string, png: string): Promise<void> 
     ctx.loaded.add(id);
 }
 
-// The items whose buff icon an "item icon" reference stands for: the items used this round when no item is being used
+// The items whose buff icon an "item icon" reference stands for: the item that is being used
 function iconItems(ctx: Ctx): Item[] {
-    const items = ctx.item ? [ctx.item] : ctx.usedRound.filter(u => u.item.lasts === "roll").map(u => u.item);
-    return items.filter(i => i.icon);
+    return ctx.item?.icon ? [ctx.item] : [];
 }
 
 async function pictures(ctx: Ctx, ref: ImageRef): Promise<{ id: string; png: string; }[]> {
@@ -288,19 +293,38 @@ async function pictures(ctx: Ctx, ref: ImageRef): Promise<{ id: string; png: str
     return iconItems(ctx).map(i => ({ id: `icon-${i.id}`, png: i.icon! }));
 }
 
-async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: Area, grid?: Extract<Step, { kind: "waitImage"; }>["grid"]) {
+async function matchPicture(ctx: Ctx, pic: { id: string; png: string; }, area: Area, grid?: IconStep["grid"]) {
+    await ensureTemplate(ctx, pic.id, pic.png);
+    return send<{ score: number; at: { x: number; y: number; }; }>(ctx, {
+        op: "findImage",
+        templateId: pic.id,
+        area,
+        grid: grid && { first: place(ctx, grid.first), pitchX: grid.pitchX, cells: grid.cells },
+    });
+}
+
+async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: Area, grid?: IconStep["grid"]) {
     let best = { score: -1, at: { x: 0, y: 0 }, png: "" };
     for (const pic of pics) {
-        await ensureTemplate(ctx, pic.id, pic.png);
-        const res = await send<{ score: number; at: { x: number; y: number; }; }>(ctx, {
-            op: "findImage",
-            templateId: pic.id,
-            area,
-            grid: grid && { first: place(ctx, grid.first), pitchX: grid.pitchX, cells: grid.cells },
-        });
+        const res = await matchPicture(ctx, pic, area, grid);
         if (res.score > best.score) best = { score: res.score, at: res.at, png: pic.png };
     }
     return best;
+}
+
+// One snapshot, then each item's icon is looked for in the buff bar. Items with no icon never show as active.
+async function activeIcons(ctx: Ctx, items: Item[]): Promise<Set<string>> {
+    const showing = new Set<string>();
+    const step = ctx.iconStep;
+    const withIcon = items.filter(i => i.icon);
+    if (!step || !withIcon.length) return showing;
+    const area = place(ctx, step.area);
+    await snap(ctx);
+    for (const item of withIcon) {
+        const { score } = await matchPicture(ctx, { id: `icon-${item.id}`, png: item.icon! }, area, step.grid);
+        if (score >= step.minScore) showing.add(item.id);
+    }
+    return showing;
 }
 
 // --- Checks ---
@@ -584,22 +608,24 @@ function isGated(step: Step): boolean {
     }
 }
 
-function problem(routine: Routine, entries: Entry[], test: boolean): string | null {
-    if (!entries.length) return "the trigger has no items";
-    for (const { item } of entries) {
+function iconStepOf(routine: Routine): IconStep | null {
+    return routine.loop?.perItem.find((s): s is IconStep => s.kind === "waitImage" && s.until === "seen" && "item" in s.image) ?? null;
+}
+
+// `once` is a test that ends after the first use, so it never waits for an effect to end
+function problem(routine: Routine, plan: Plan, items: Item[], once: boolean): string | null {
+    const invalid = planProblem(plan, items);
+    if (invalid) return invalid;
+    for (const item of items) {
         if (!item.describe) return `Set the description of ${item.name} first`;
     }
-    for (const { item } of entries) {
-        if (test) break;
-        if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of a round cannot be seen`;
+    for (const item of items) {
+        if (once) break;
+        if (item.lasts === "roll" && !iconStepOf(routine)) return `${item.name} lasts for rolls, but the click path has no step that waits for the buff icon`;
+        if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of its effect cannot be seen`;
         if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
     }
-    const invalid = routineProblem(routine);
-    if (invalid) return invalid;
-    // Without this wait the next round could use the item again while the effect still runs
-    const waitsForBuff = routine.loop!.afterRound.some(s => s.kind === "waitImage" && s.until === "gone" && "item" in s.image);
-    if (!test && entries.some(e => e.item.lasts === "roll") && !waitsForBuff) return "This routine has no wait for the buff to end";
-    return null;
+    return routineProblem(routine);
 }
 
 /** The part of the validity check that needs no trigger, so the editor can show the same message. */
@@ -625,10 +651,14 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
     }
 }
 
-async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise<void> {
-    const loop = routine.loop!;
-    const state = entries.map(e => ({ itemId: e.item.id, left: e.total, perUse: e.perUse, out: false }));
+// A line that was freed uses its next potion. A line is only freed by its own effect ending, so a line with an active effect is never used again.
+type Active = { itemId: string; /** Timer items: when the effect ends. Null: it ends when its icon is gone. */ until: number | null; since: number | null; };
+
+async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineState[], items: Map<string, Item>): Promise<void> {
+    const perItem = routine.loop!.perItem;
     const used: Record<string, number> = {};
+    const active: (Active | null)[] = lines.map(() => null);
+    let lastProbe: number | null = null;
 
     if (hook) {
         hook.started = true;
@@ -638,69 +668,114 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
     await runGuards(ctx, routine);
     await runSteps(ctx, routine.before);
 
-    for (let round = 1; ; round++) {
+    // A potion that already runs is not used again. A test wants a use, so it skips this.
+    if (!ctx.test) {
+        const showing = await activeIcons(ctx, [...items.values()]);
+        lines.forEach((line, i) => {
+            const on = line.items.find(it => showing.has(it.itemId));
+            if (!on) return;
+            active[i] = { itemId: on.itemId, until: null, since: null };
+            ctx.say.logInfo(`Routine: ${items.get(on.itemId)!.name} is already on`);
+        });
+    }
+
+    const probe = async (): Promise<boolean> => {
+        const now = Date.now();
+        let freed = false;
+        active.forEach((a, i) => {
+            if (a?.until != null && now >= a.until) {
+                active[i] = null;
+                freed = true;
+            }
+        });
+        const watching = active.filter((a): a is Active => !!a && a.until === null && !!items.get(a.itemId)?.icon);
+        if (!watching.length || (lastProbe !== null && now - lastProbe < PROBE_MS)) return freed;
+
+        // The hold counts only probes that followed each other closely
+        if (lastProbe !== null && now - lastProbe > PROBE_GAP_MS) watching.forEach(a => { a.since = null; });
+        lastProbe = now;
+        const showing = await activeIcons(ctx, watching.map(a => items.get(a.itemId)!));
+        const at = Date.now();
+        for (const a of watching) {
+            const settled = settleGone(a.since, !showing.has(a.itemId), at);
+            a.since = settled.since;
+            if (settled.settled) {
+                active[active.indexOf(a)] = null;
+                freed = true;
+            }
+        }
+        return freed;
+    };
+
+    for (; ;) {
         ctx.recheck = null;
-        await runGuards(ctx, routine);
 
-        const plan = planRound(state);
-        if (!plan.length) return end("every item was used or is out", false);
+        for (let li = 0; li < lines.length; li++) {
+            if (active[li]) continue;
+            // An item that is out hands the line to the next one in the same pass
+            for (let next = nextInLine(lines[li]); next; next = nextInLine(lines[li])) {
+                await runGuards(ctx, routine);
 
-        routineRun.update({ round });
-        ctx.usedRound = [];
-        for (const { itemId, amount } of plan) {
-            const entry = entries.find(e => e.item.id === itemId)!;
-            const row = state.find(s => s.itemId === itemId)!;
-            ctx.item = entry.item;
-            ctx.amount = amount;
-            ctx.slot = null;
-            ctx.amountTyped = false;
-            ctx.baseline = null;
-            ctx.spent = false;
-            ctx.iconSeen.delete(entry.item.id);
-            ctx.onSpend = () => {
-                row.left -= amount;
-                used[entry.item.name] = (used[entry.item.name] ?? 0) + amount;
-                ctx.usedRound.push({ item: entry.item, amount });
-                routineRun.update({ used: { ...used } });
-            };
+                const item = items.get(next.itemId)!;
+                const row = lines[li].items.find(r => r.itemId === next!.itemId)!;
+                const amount = next.amount;
+                ctx.item = item;
+                ctx.amount = amount;
+                ctx.slot = null;
+                ctx.amountTyped = false;
+                ctx.baseline = null;
+                ctx.spent = false;
+                ctx.iconSeen.delete(item.id);
+                ctx.onSpend = () => {
+                    row.left -= amount;
+                    used[item.name] = (used[item.name] ?? 0) + amount;
+                    routineRun.update({ used: { ...used } });
+                };
 
-            const result = await runSteps(ctx, loop.perItem);
-            if (result === "out") {
-                row.out = true;
-                ctx.say.logInfo(`Routine: out of ${entry.item.name}`);
-                if (routineRun.isCurrent(ctx.token)) notify("outOfItem", `Out of ${entry.item.name}`, undefined, [`Item: ${entry.item.name}`]);
-            } else if (result === "done") {
-                // An item that was never used would be planned again forever
-                if (!ctx.spent) throw { stop: `The routine finished ${entry.item.name} without using it` } satisfies Stop;
-                if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${entry.item.name}`, undefined, [`Used ${amount} ${entry.item.name}`]);
-            } else {
+                const result = await runSteps(ctx, perItem);
+                ctx.item = null;
+                ctx.slot = null;
+                ctx.onSpend = null;
+
+                if (result === "out") {
+                    row.out = true;
+                    ctx.say.logInfo(`Routine: out of ${item.name}`);
+                    if (routineRun.isCurrent(ctx.token)) notify("outOfItem", `Out of ${item.name}`, undefined, [`Item: ${item.name}`]);
+                    continue;
+                }
+                if (result === "nextRound") throw { stop: `A step skipped ${item.name}, which a routine with lines cannot do` } satisfies Stop;
+                // An item that was never used would be used again forever
+                if (!ctx.spent) throw { stop: `The click path finished ${item.name} without using it` } satisfies Stop;
+
+                ctx.say.logInfo(`Routine: used ${amount} ${item.name}`);
+                if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${item.name}`, undefined, [`Used ${amount} ${item.name}`]);
+                active[li] = { itemId: item.id, until: item.lasts === "timer" ? Date.now() + amount * (item.durationSec ?? 0) * 1000 : null, since: null };
+                // The hold counts only probes made since this use
+                active.forEach(a => { if (a) a.since = null; });
+                lastProbe = null;
+                if (ctx.test) return end("test round done", false);
                 break;
             }
         }
-        ctx.item = null;
-        ctx.slot = null;
-        ctx.onSpend = null;
 
-        ctx.say.logInfo(`Routine: round ${round}, used ${ctx.usedRound.map(u => `${u.amount} ${u.item.name}`).join(", ") || "nothing"}`);
-        if (ctx.test) return end("test round done", false);
+        // A line that is free here has no item left to use
+        if (active.every(a => !a)) return end("every item was used or is out", false);
 
+        const waiting = active.filter((a): a is Active => !!a).map(a => items.get(a.itemId)!.name).join(", ");
+        routineRun.update({ step: `Waiting for ${waiting}` });
         ctx.recheck = () => runGuards(ctx, routine);
-        await runSteps(ctx, loop.afterRound);
-
-        const timers = ctx.usedRound.filter(u => u.item.lasts === "timer");
-        if (timers.length) {
-            routineRun.update({ step: "Waiting for the timers" });
-            const ms = Math.max(...timers.map(u => u.amount * (u.item.durationSec ?? 0) * 1000));
-            if (ms > 0) await waitUntil(ctx, ms, async () => false);
-        }
+        await waitUntil(ctx, 0, probe);
     }
 }
 
+// Only an item with a limit has a total
+const totalsOf = (entries: Entry[]) => Object.fromEntries(entries.filter(e => e.total !== null).map(e => [e.item.name, e.total!]));
+
 // Takes the run slot before any await, so a stop that comes while the run is still starting finds it.
 // Returns the say the run must use, which also writes every line to the run's record.
-function open(routine: Routine, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null, entries: Entry[], test: boolean): { token: number; rec: string; say: Say; } {
+function open(name: string, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null, entries: Entry[], test: boolean): { token: number; rec: string; say: Say; } {
     if (routineRun.get().status === "running") stopRoutineRun("superseded");
-    const token = routineRun.begin(snipeId, routine.name, "Starting");
+    const token = routineRun.begin(snipeId, name, "Starting");
     currentSay = say;
     // Taken with the token, so a stop during the start still announces its end
     hook = report && { ...report, pid: 0, started: false, ended: false };
@@ -708,10 +783,10 @@ function open(routine: Routine, snipeId: number | null, say: Say, report: { snip
     const trigger = report?.snipe?.trigger;
     const rec = RunHistoryStore.begin({
         test,
-        routineName: routine.name,
+        routineName: name,
         triggerName: trigger?.name ?? null,
         biome: trigger && hasBiomeCheck(trigger.type) ? formatBiomes(expectedBiomes(trigger)) : null,
-        totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])),
+        totals: totalsOf(entries),
     });
     let lastStep = "Starting";
     const unsubscribe = routineRun.subscribe(s => {
@@ -728,14 +803,14 @@ function open(routine: Routine, snipeId: number | null, say: Say, report: { snip
     return { token, rec, say: recorded };
 }
 
-async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; rec: string; test: boolean; }): Promise<void> {
-    const { routine, entries, uri, say, rec, test } = opts;
+async function run(token: number, opts: { routine: Routine; plan: Plan; items: Map<string, Item>; entries: Entry[]; uri: string; say: Say; rec: string; test: boolean; }): Promise<void> {
+    const { routine, plan, items, entries, uri, say, rec, test } = opts;
     const ctx: Ctx = {
         token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
-        usedRound: [], loaded: new Set(), recheck: null,
+        iconStep: iconStepOf(routine), loaded: new Set(), recheck: null,
     };
-    routineRun.update({ totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])) });
+    routineRun.update({ totals: totalsOf(entries) });
 
     try {
         // The first helper call comes before the run id is set: a helper that starts now forgets the id
@@ -755,7 +830,7 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
         if (recording?.id === rec) recording.pid = ctx.pid;
         await snap(ctx);
         await recordShot(ctx, "Started");
-        await playRounds(ctx, routine, entries);
+        await playLines(ctx, routine, plan, startLines(plan), items);
     } catch (err) {
         if (!routineRun.isCurrent(token)) return;
         if (!isStop(err)) return end(`error: ${(err as Error)?.message ?? String(err)}`, true);
@@ -766,16 +841,19 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
     }
 }
 
-function lookup(routineId: string, itemIds: { itemId: string; total: number; perUse: number; }[]) {
+function lookup(plan: Plan, routineId = TEMPLATE_ROUTINE_ID) {
     const routine = AutomationStore.routine(routineId);
-    if (!routine) return "the routine no longer exists";
-    const entries: Entry[] = [];
-    for (const { itemId, total, perUse } of itemIds) {
-        const item = AutomationStore.item(itemId);
-        if (!item) return "an item no longer exists";
-        entries.push({ item, total, perUse });
+    if (!routine) return "the click path no longer exists";
+    const items = new Map<string, Item>();
+    for (const { items: line } of plan.lines) {
+        for (const { itemId } of line) {
+            const item = AutomationStore.item(itemId);
+            if (!item) return "an item no longer exists";
+            items.set(itemId, item);
+        }
     }
-    return { routine, entries };
+    const entries: Entry[] = plan.lines.flatMap(l => l.items.map(i => ({ item: items.get(i.itemId)!, total: i.limit, perUse: i.perUse })));
+    return { routine, plan, items, entries };
 }
 
 /** Runs the trigger's routine on the Roblox window of this snipe. Does nothing unless every start rule holds. */
@@ -783,41 +861,55 @@ export function startRoutineRun(snipe: Snipe): void {
     const auto = snipe.trigger.automation;
     if (!settings.store.inputAutomationEnabled || !auto?.enabled) return;
 
-    const found = lookup(auto.routineId, auto.items);
-    const reason = typeof found === "string" ? found : problem(found.routine, found.entries, false);
-    if (reason || typeof found === "string") return snipe.logWarn(`Routine: not started, ${reason}`);
+    const plan = AutomationStore.plan(auto.planId);
+    const found = plan ? lookup(plan) : "the routine no longer exists";
+    if (typeof found === "string") return snipe.logWarn(`Routine: not started, ${found}`);
+    const reason = problem(found.routine, found.plan, [...found.items.values()], false);
+    if (reason) return snipe.logWarn(`Routine: not started, ${reason}`);
 
-    const { token, rec, say } = open(found.routine, snipe.id, snipe, { snipe, entries: found.entries }, found.entries, false);
+    const { token, rec, say } = open(found.plan.name, snipe.id, snipe, { snipe, entries: found.entries }, found.entries, false);
     void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say, rec, test: false });
 }
 
-/** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
+/** Runs a routine as a test with only test items, every limit capped at 2. With `once` it ends after the first use, with no wait. Not tied to a snipe, so it sends no webhook. Returns why it refused, or null once it ran. */
+export function testPlan(planId: string, once: boolean): Promise<string | null> {
+    const plan = AutomationStore.plan(planId);
+    return testRun(TEMPLATE_ROUTINE_ID, plan, once);
+}
+
+const onePotion = (itemId: string, limit: number): Plan => ({ id: "test", name: "Test", lines: [{ items: [{ itemId, limit, perUse: 1 }] }] });
+
+/** Runs the click path once with a test item and amount 1, with no wait after it. Not tied to a snipe. Returns why it refused, or null once it ran. */
 export function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {
-    return testRun(routineId, itemId, 1, true);
+    return testRun(routineId, onePotion(itemId, 1), true);
 }
 
-/** Runs every round of a routine like a real run, with a test item used once per round, up to 3 times. Not tied to a snipe, so it sends no webhook. Returns why it refused, or null once it ran. */
-export function testRoutineFull(routineId: string, itemId: string, total: number): Promise<string | null> {
-    return testRun(routineId, itemId, Math.min(3, Math.max(1, Math.floor(total))), false);
+/** Uses a test item twice like a real run: it waits for the effect to end before the second use. Not tied to a snipe, so it sends no webhook. Returns why it refused, or null once it ran. */
+export function testRoutineTwice(routineId: string, itemId: string): Promise<string | null> {
+    return testRun(routineId, onePotion(itemId, 2), false);
 }
 
-async function testRun(routineId: string, itemId: string, total: number, test: boolean): Promise<string | null> {
+async function testRun(routineId: string, stored: Plan | undefined, once: boolean): Promise<string | null> {
     const say: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
     const refuseTest = (why: string) => {
         say.logWarn(`Routine: test refused, ${why}`);
         return why;
     };
-    const found = lookup(routineId, [{ itemId, total, perUse: 1 }]);
+    if (!stored) return refuseTest("the routine no longer exists");
+    const plan: Plan = { ...stored, lines: stored.lines.map(l => ({ items: l.items.map(i => ({ ...i, limit: Math.min(i.limit ?? 2, 2) })) })) };
+    const found = lookup(plan, routineId);
     if (typeof found === "string") return refuseTest(found);
-    if (!found.entries[0].item.testItem) return refuseTest(`${found.entries[0].item.name} is not marked as a test item`);
-    if (!isTestItemName(found.entries[0].item.readName)) return refuseTest(TEST_ITEMS_NOTE);
+    for (const item of found.items.values()) {
+        if (!item.testItem) return refuseTest(`${item.name} is not marked as a test item`);
+        if (!isTestItemName(item.readName)) return refuseTest(TEST_ITEMS_NOTE);
+    }
     if (!settings.store.inputAutomationEnabled) return refuseTest("input automation is off");
-    const reason = problem(found.routine, found.entries, test);
+    const reason = problem(found.routine, found.plan, [...found.items.values()], once);
     if (reason) return refuseTest(reason);
 
-    const started = open(found.routine, null, say, null, found.entries, true);
+    const started = open(plan.name, null, say, null, found.entries, true);
     // The click on the test button must not count as the user coming back
     await armDisengage();
-    await run(started.token, { ...found, uri: "", say: started.say, rec: started.rec, test });
+    await run(started.token, { ...found, uri: "", say: started.say, rec: started.rec, test: once });
     return null;
 }

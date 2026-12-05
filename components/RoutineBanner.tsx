@@ -55,7 +55,7 @@ export function RoutineBanner({ style, className }: RoutineBannerProps) {
             <DrainBanner
                 accent="var(--green-400)"
                 icon={<TimerIcon size={21} />}
-                title={run.round > 0 ? `Routine ${run.routineName}, round ${run.round}` : `Routine ${run.routineName}`}
+                title={`Routine ${run.routineName}`}
                 subtitle={used || run.step || "Starting"}
                 time={clock(Date.now() - (run.startedAt ?? Date.now()))}
                 action="Stop"

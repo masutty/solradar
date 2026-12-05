@@ -76,12 +76,14 @@ export function OcrStatusRow() {
 
 function confirmDeleteItem(item: Item): void {
     const triggers = AutomationStore.triggersUsing("item", item.id);
+    const plans = AutomationStore.plansUsing(item.id);
     Alerts.show({
         title: "Delete item",
         body: (
             <Paragraph>
                 Delete "{item.name}"?
-                {triggers.length > 0 && ` It is used by ${triggers.map(t => `"${t.name}"`).join(", ")}. Their routines will not run until the item is replaced.`}
+                {plans.length > 0 && ` It is used by the routines ${plans.map(p => `"${p.name}"`).join(", ")}, which will not run until the item is replaced.`}
+                {triggers.length > 0 && ` Triggers that run them: ${triggers.map(t => `"${t.name}"`).join(", ")}.`}
             </Paragraph>
         ),
         confirmText: "Delete",
@@ -117,7 +119,7 @@ export function ItemsList() {
     );
 }
 
-const allSteps = (r: Routine): Step[] => [...r.before, ...(r.loop ? [...r.loop.guards, ...r.loop.perItem, ...r.loop.afterRound] : [])];
+const allSteps = (r: Routine): Step[] => [...r.before, ...(r.loop ? [...r.loop.guards, ...r.loop.perItem] : [])];
 
 export function RoutinesList() {
     const { routines } = useAutomation();

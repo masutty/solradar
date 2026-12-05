@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 11;
+export const TEMPLATE_REV = 12;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -73,9 +73,6 @@ export function solsRngPopTemplate(): Routine {
                 { kind: "checkText", area: AMOUNT_AREA, text: { item: "amount" }, onFail: stop("Could not set the amount") },
                 { kind: "click", spot: USE, afterMs: 0 },
                 { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "seen", minScore: 0.8, timeoutMs: 5000, grid: BUFF_GRID, onFail: stop("Could not see the item icon after using it") },
-            ],
-            afterRound: [
-                { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "gone", minScore: 0.8, timeoutMs: 0, grid: BUFF_GRID, onFail: stop("The item effect never ended") },
             ],
         },
     };
