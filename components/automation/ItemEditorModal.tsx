@@ -9,23 +9,26 @@ import "../ui/modal.css";
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { Paragraph } from "@components/Paragraph";
-import { Alerts, React, TextInput } from "@webpack/common";
+import { Alerts, Checkbox, React, TextInput } from "@webpack/common";
 
 import { isTestItemName, normalizeDescribe, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { readSelectedInfo } from "../../services/automation/teach";
 import { settings } from "../../settings";
 import { AutomationStore, Item } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
-import { badge, COLORS, descriptionText } from "../ui/styles";
+import { Chevron } from "../tabs/settings/Block";
+import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
 import { openBuffPicker } from "./BuffPickerModal";
 import { openPicker } from "./PickerModal";
 
+const block: React.CSSProperties = { ...card, border: "1px solid var(--background-mod-strong)", padding: 14 };
+
 function Step({ n, done, title, children }: { n: number; done: boolean; title: string; children: React.ReactNode; }) {
     return (
-        <div style={{ display: "flex", gap: 14 }}>
+        <div style={{ ...block, display: "flex", gap: 14 }}>
             <span style={badge(done)}>{done ? "✓" : n}</span>
-            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-                <span style={{ color: COLORS.text, fontSize: 15, fontWeight: 600 }}>{title}</span>
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+                <span style={{ color: COLORS.text, fontSize: 15, fontWeight: 600, lineHeight: "26px" }}>{title}</span>
                 {children}
             </div>
         </div>
@@ -130,26 +133,34 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
             </ModalHeader>
 
             <ModalContent>
-                <div style={{ display: "flex", flexDirection: "column", gap: 18, padding: "12px 0" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "12px 0" }}>
                     <Step n={1} done={!!shownName} title="Its name in the game">
                         <TextInput value={name} placeholder="Heavenly Potion" onChange={setName} />
                         <span style={descriptionText}>The routine searches this and checks the slot shows it.</span>
-                        <div>
-                            <Button size="small" variant="secondary" onClick={() => setAdvanced(a => !a)}>
-                                {advanced ? "Hide advanced" : "Advanced"}
-                            </Button>
-                        </div>
-                        {advanced && (
-                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                <span style={descriptionText}>Search text: typed in the inventory search box to find the item. Empty uses the name.</span>
-                                <TextInput value={search} placeholder={shownName || "Heavenly"} onChange={setSearch} />
-                                <span style={descriptionText}>Name to read: the whole name the game shows for the selected item. It must match, or nothing is used. Empty uses the name.</span>
-                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                    <div style={{ flex: 1 }}><TextInput value={readName} placeholder={shownName || "Heavenly Potion"} onChange={setReadName} /></div>
-                                    <Button size="small" variant="secondary" onClick={pickName}>Pick on screen</Button>
-                                </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                            <div
+                                role="button"
+                                tabIndex={0}
+                                aria-expanded={advanced}
+                                onClick={() => setAdvanced(a => !a)}
+                                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAdvanced(a => !a); } }}
+                                style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", color: COLORS.label, fontSize: 13, fontWeight: 600, userSelect: "none" }}
+                            >
+                                <Chevron expanded={advanced} />
+                                <span>Advanced: different search text</span>
                             </div>
-                        )}
+                            {advanced && (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginLeft: 9, padding: "12px 14px", borderLeft: "2px solid var(--background-mod-strong)", borderRadius: 4, background: "var(--background-mod-normal)" }}>
+                                    <span style={descriptionText}>Search text: typed in the inventory search box to find the item. Empty uses the name.</span>
+                                    <TextInput value={search} placeholder={shownName || "Heavenly"} onChange={setSearch} />
+                                    <span style={descriptionText}>Name to read: the whole name the game shows for the selected item. It must match, or nothing is used. Empty uses the name.</span>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                        <div style={{ flex: 1 }}><TextInput value={readName} placeholder={shownName || "Heavenly Potion"} onChange={setReadName} /></div>
+                                        <Button size="small" variant="secondary" onClick={pickName}>Pick on screen</Button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                     </Step>
 
                     <Step n={2} done={!!describe.trim()} title="Its description">
@@ -163,8 +174,10 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
 
                     <Step n={3} done={!!icon} title="Its buff icon">
                         <span style={descriptionText}>Use one in the game, then pick its icon from the buff bar. It tells when the effect is over.</span>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44 }}>
-                            {icon && <img src={`data:image/png;base64,${icon}`} style={{ height: 44, imageRendering: "pixelated", borderRadius: 6 }} />}
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 48 }}>
+                            <div style={{ width: 48, height: 48, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 6, background: "var(--background-mod-normal)", border: "1px solid var(--background-mod-strong)" }}>
+                                {icon && <img src={`data:image/png;base64,${icon}`} style={{ maxWidth: 40, maxHeight: 40, objectFit: "contain", imageRendering: "pixelated" }} />}
+                            </div>
                             <Button size="small" variant="secondary" onClick={pickIconFromBar}>{icon ? "Pick again" : "Pick from buff bar"}</Button>
                             <Button size="small" variant="secondary" onClick={pickIcon}>Pick by hand</Button>
                             {icon && <Button size="small" variant="secondary" onClick={() => setIcon(undefined)}>Remove</Button>}
@@ -189,18 +202,19 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                         </span>
                     </Step>
 
-                    <label style={{ display: "flex", gap: 10, alignItems: "center", paddingLeft: 40, color: COLORS.text, fontSize: 14, opacity: mayTest ? 1 : 0.6 }}>
-                        <input
-                            type="checkbox"
+                    <div style={{ ...block, display: "flex", flexDirection: "column", gap: 6, opacity: mayTest ? 1 : 0.6 }}>
+                        <Checkbox
+                            value={testItem && mayTest}
                             disabled={!mayTest}
-                            checked={testItem && mayTest}
-                            onChange={e => setTestItem(e.target.checked)}
-                            style={{ width: 18, height: 18, flexShrink: 0 }}
-                        />
-                        <span>
-                            Test item <span style={descriptionText}>{mayTest ? "Safe to use up while testing. Test runs only accept test items." : `${TEST_ITEMS_NOTE}.`}</span>
+                            onChange={(_, v) => setTestItem(v)}
+                            size={20}
+                        >
+                            <span style={{ ...labelText, color: COLORS.text, fontWeight: 600 }}>Test item</span>
+                        </Checkbox>
+                        <span style={{ ...descriptionText, paddingLeft: 30 }}>
+                            {mayTest ? "Safe to use up while testing. Test runs only accept test items." : `${TEST_ITEMS_NOTE}.`}
                         </span>
-                    </label>
+                    </div>
 
                     <div style={{ minHeight: 18 }}>
                         {error && <span style={{ color: COLORS.danger, fontSize: 13 }}>{error}</span>}
