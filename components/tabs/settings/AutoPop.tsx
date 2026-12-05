@@ -37,12 +37,12 @@ const NEEDS_STEP_1 = "Set up Enter the game first";
 
 const strong: React.CSSProperties = { ...labelText, fontWeight: 600 };
 
-function SectionHeader({ title, description, children }: { title: string; description?: string; children?: React.ReactNode; }) {
+// The page already shows its title, so this is only the hint and the main button
+function SectionHeader({ description, children }: { description: string; children?: React.ReactNode; }) {
     return (
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                <Heading tag="h3" style={{ margin: 0, fontSize: 16 }}>{title}</Heading>
-                {description && <span style={descriptionText}>{description}</span>}
+                <span style={descriptionText}>{description}</span>
             </div>
             {children}
         </div>
@@ -154,7 +154,7 @@ export function Routines() {
     return (
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {!ready && <Note variant="warning">{NEEDS_STEP_1}</Note>}
-            <SectionHeader title="Routines" description="What to pop, how many, and when to stop.">
+            <SectionHeader description="What to pop, and on which triggers.">
                 <span title={ready ? undefined : NEEDS_STEP_1}>
                     <Button size="small" variant="primary" disabled={!ready} onClick={() => openPlanEditor()}>New routine</Button>
                 </span>
@@ -213,7 +213,7 @@ export function Items() {
     return (
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {!ready && <Note variant="warning">{NEEDS_STEP_1}</Note>}
-            <SectionHeader title="Items" description="Potions the routines can use. Each one is taught once.">
+            <SectionHeader description="Potions the routines can use. Each one is taught once.">
                 <span title={ready ? undefined : NEEDS_STEP_1}>
                     <Button size="small" variant="primary" disabled={!ready} onClick={() => openItemEditor()}>Add item</Button>
                 </span>
