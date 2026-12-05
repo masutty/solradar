@@ -69,7 +69,8 @@ function useInputWatch(): string {
     return `${info.hookAlive ? "Watching your input" : "Not watching your input"} · last input: ${lastInput}`;
 }
 
-type Fix = { problem: string; label: string; run: () => void; };
+// No button for the master switch: turning on mouse control stays on the switch itself
+type Fix = { problem: string; label?: string; run?: () => void; };
 
 /** Shows whether Auto Pop can run. When it cannot, one line says why and one button goes where it is fixed. */
 export function StatusCard({ go }: { go?: (page: string) => void; }) {
@@ -79,7 +80,7 @@ export function StatusCard({ go }: { go?: (page: string) => void; }) {
     const watching = useInputWatch();
 
     let fix: Fix | null = null;
-    if (!inputAutomationEnabled) fix = { problem: "Input automation is off, so nothing runs", label: "Turn on", run: () => { settings.store.inputAutomationEnabled = true; } };
+    if (!inputAutomationEnabled) fix = { problem: "Input automation is off, so nothing runs" };
     else if (status && !status.ready) fix = { problem: "Windows cannot read text yet", label: "Language settings", run: () => void Native.openUri("ms-settings:regionlanguage", "shell") };
     else if (!enter.done) fix = { problem: `Enter the game is not set up: ${lowerFirst(enter.text)}`, label: "Set it up", run: () => go?.("enter") };
 
@@ -92,7 +93,7 @@ export function StatusCard({ go }: { go?: (page: string) => void; }) {
                 <span style={strong}>{fix?.problem ?? (status ? "Ready" : "Checking…")}</span>
                 <span style={descriptionText}>Any mouse move or key press stops everything until the next snipe. {watching}</span>
             </div>
-            {fix && (fix.label !== "Set it up" || go) && <Button size="small" variant="secondary" onClick={fix.run}>{fix.label}</Button>}
+            {fix?.label && fix.run && (fix.label !== "Set it up" || go) && <Button size="small" variant="secondary" onClick={fix.run}>{fix.label}</Button>}
         </div>
     );
 }
