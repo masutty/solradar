@@ -8,7 +8,7 @@ import { Button } from "@components/Button";
 import { FormSwitch } from "@components/FormSwitch";
 import { React, showToast } from "@webpack/common";
 
-import { AutomationEvent, settings } from "../../../settings";
+import { AUTOMATION_WEBHOOK_EVENTS, AutomationEvent, settings } from "../../../settings";
 import { automationWebhookUrl, sendAutomationEvent } from "../../../services/automation/webhook";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
 
@@ -23,7 +23,8 @@ const EVENTS: { key: AutomationEvent; label: string; }[] = [
 ];
 
 export function AutomationWebhookEvents() {
-    const { automationWebhookEvents: events } = settings.use(["automationWebhookEvents"]);
+    const stored = settings.use(["automationWebhookEvents"]).automationWebhookEvents;
+    const events = { ...AUTOMATION_WEBHOOK_EVENTS, ...stored };
 
     return (
         <div style={{ ...rowCard, flexDirection: "column", alignItems: "stretch" }}>

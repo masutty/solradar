@@ -91,9 +91,11 @@ function reportLines(reason?: string): string[] {
 }
 
 // Fire and forget: a slow or broken webhook must never hold up the runner. A screenshot is taken now, while Roblox is still in front.
-function notify(kind: AutomationEvent, title: string, reason?: string, extra: string[] = []): void {
+// The mid-run snapshot is safe only because it is issued between awaited steps and the helper queue is FIFO. Never issue fire-and-forget helper calls inside the Use gate.
+// Returns whether the event was queued.
+function notify(kind: AutomationEvent, title: string, reason?: string, extra: string[] = []): boolean {
     const h = hook;
-    if (!h || !eventEnabled(kind)) return;
+    if (!h || !eventEnabled(kind)) return false;
     const lines = [...extra, ...reportLines(reason)];
     const shot = wantsScreenshot(kind) && h.pid
         // No run id, so the picture is still taken after the run has stopped
@@ -102,6 +104,7 @@ function notify(kind: AutomationEvent, title: string, reason?: string, extra: st
     void shot
         .then(png => sendAutomationEvent(kind, { snipe: h.snipe ?? undefined, title, lines, png }))
         .catch(err => logger.warn(`Webhook failed: ${(err as Error).message}`));
+    return true;
 }
 
 // Every started run gets one closing message: the failure that ended it, or this one
@@ -112,8 +115,8 @@ function announceEnd(reason: string): void {
 }
 
 function announce(h: Hook, reason: string): void {
-    if (reason === "you came back") notify("userBack", "You came back, routine stopped");
-    else if (h.started) notify("finished", "Routine finished", reason);
+    if (reason === "you came back" && notify("userBack", "You came back, routine stopped")) return;
+    if (h.started) notify("finished", "Routine finished", reason);
 }
 
 function end(reason: string, warn: boolean): void {
@@ -329,8 +332,8 @@ function failRun(ctx: Ctx, reason: string): void {
     // A run that was replaced must not speak for the new one
     if (!routineRun.isCurrent(ctx.token)) return;
     const kind = STORAGE_FULL.test(reason) ? "storageFull" : OUT_OF_ITEM.test(reason) ? "outOfItem" : "checkFailed";
-    notify(kind, kind === "storageFull" ? "Aura storage is full" : kind === "outOfItem" ? "Out of the item" : "A check failed", reason);
-    if (hook) hook.ended = true;
+    // When the event is off, the run end still sends "finished" with the reason
+    if (notify(kind, kind === "storageFull" ? "Aura storage is full" : kind === "outOfItem" ? "Out of the item" : "A check failed", reason) && hook) hook.ended = true;
 }
 
 async function giveUp(ctx: Ctx, onFail: OnFail): Promise<never> {
@@ -610,6 +613,7 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
         token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
         usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
     };
+    routineRun.update({ totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])) });
     hook = test ? null : { snipe: opts.snipe, entries, pid: 0, started: false, ended: false };
 
     try {
@@ -664,16 +668,16 @@ export function startRoutineRun(snipe: Snipe): void {
 /** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
 export async function testRoutineOnce(routineId: string, itemId: string): Promise<string | null> {
     const say: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
-    const refuse = (why: string) => {
+    const refuseTest = (why: string) => {
         say.logWarn(`Routine: test refused, ${why}`);
         return why;
     };
     const found = lookup(routineId, [{ itemId, total: 1, perUse: 1 }]);
-    if (typeof found === "string") return refuse(found);
-    if (!found.entries[0].item.testItem) return refuse(`${found.entries[0].item.name} is not marked as a test item`);
-    if (!settings.store.inputAutomationEnabled) return refuse("input automation is off");
+    if (typeof found === "string") return refuseTest(found);
+    if (!found.entries[0].item.testItem) return refuseTest(`${found.entries[0].item.name} is not marked as a test item`);
+    if (!settings.store.inputAutomationEnabled) return refuseTest("input automation is off");
     const reason = problem(found.routine, found.entries, true);
-    if (reason) return refuse(reason);
+    if (reason) return refuseTest(reason);
 
     const token = open(found.routine, null, say);
     // The click on the test button must not count as the user coming back

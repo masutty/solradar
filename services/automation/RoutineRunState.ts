@@ -15,13 +15,15 @@ export type RoutineRunState = {
     step: string;
     /** Item name to the amount used so far. */
     used: Record<string, number>;
+    /** Item name to the total this run will use. */
+    totals: Record<string, number>;
     startedAt: number | null;
     /** Why the last run ended, or null while it runs. */
     endedBecause: string | null;
     endedAt: number | null;
 };
 
-const IDLE: RoutineRunState = { status: "idle", snipeId: null, routineName: "", round: 0, step: "", used: {}, startedAt: null, endedBecause: null, endedAt: null };
+const IDLE: RoutineRunState = { status: "idle", snipeId: null, routineName: "", round: 0, step: "", used: {}, totals: {}, startedAt: null, endedBecause: null, endedAt: null };
 
 let state: RoutineRunState = IDLE;
 let run = 0;

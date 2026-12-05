@@ -20,7 +20,7 @@ const STOPS_WHEN = ["The biome ends", "A new snipe starts", "You came back", "Yo
 type Auto = TriggerAutomation;
 type AutoItem = Auto["items"][number];
 
-export const BLOCKED_REASON = "Needs the biome check";
+export const BLOCKED_REASON = "Needs biome check";
 
 export function automationSummary(d: Draft, routineName: string | undefined): string | null {
     const a = d.automation;
@@ -55,6 +55,7 @@ export function AutomationSection({ draft, patch }: { draft: Draft; patch: Patch
     const auto: Auto = draft.automation ?? { enabled: false, routineId: routines[0]?.id ?? "", items: [] };
     const set = (p: Partial<Auto>) => patch({ automation: { ...auto, ...p } });
     const setItem = (i: number, p: Partial<AutoItem>) => set({ items: auto.items.map((x, j) => j === i ? { ...x, ...p } : x) });
+    const unused = items.find(x => !auto.items.some(o => o.itemId === x.id));
     const digitsTaught = Object.keys(digits).length;
 
     return (
@@ -84,11 +85,11 @@ export function AutomationSection({ draft, patch }: { draft: Draft; patch: Patch
                     <span style={labelText}>Items</span>
                     {!items.length && <span style={descriptionText}>No items yet. Add them in Settings, Input automation, Windows, Items.</span>}
                     {auto.items.map((it, i) => (
-                        <div key={i} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <div key={it.itemId} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                     <Select
-                                        options={items.map(x => ({ label: x.name, value: x.id }))}
+                                        options={items.filter(x => x.id === it.itemId || !auto.items.some(o => o.itemId === x.id)).map(x => ({ label: x.name, value: x.id }))}
                                         maxVisibleItems={5}
                                         closeOnSelect={true}
                                         placeholder="Pick an item"
@@ -112,8 +113,8 @@ export function AutomationSection({ draft, patch }: { draft: Draft; patch: Patch
                         <Button
                             size="small"
                             variant="secondary"
-                            disabled={!items.length}
-                            onClick={() => set({ items: [...auto.items, { itemId: items[0].id, total: 1, perUse: 1 }] })}
+                            disabled={!unused}
+                            onClick={() => unused && set({ items: [...auto.items, { itemId: unused.id, total: 1, perUse: 1 }] })}
                         >
                             Add item
                         </Button>

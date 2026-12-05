@@ -39,7 +39,7 @@ export function RoutineBanner({ style, className }: RoutineBannerProps) {
     }, [running, recent]);
 
     if (running) {
-        const used = Object.entries(run.used).map(([name, amount]) => `${name} ${amount}`).join(", ");
+        const used = Object.entries(run.used).map(([name, amount]) => `${name} ${amount}${run.totals[name] ? `/${run.totals[name]}` : ""}`).join(", ");
         return (
             <DrainBanner
                 accent="var(--green-400)"
@@ -49,9 +49,10 @@ export function RoutineBanner({ style, className }: RoutineBannerProps) {
                 time={clock(Date.now() - (run.startedAt ?? Date.now()))}
                 action="Stop"
                 tooltip={`${run.step || "Running"}
-Click anywhere to stop the routine.`}
+Click Stop to end the routine.`}
                 fraction={1}
                 openEnded
+                buttonOnly
                 onClick={() => stopRoutineRun("stopped by you")}
                 style={style}
                 className={className}

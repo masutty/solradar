@@ -5,7 +5,7 @@
  */
 
 import type { Snipe } from "../../models/Snipe";
-import { AutomationEvent, settings } from "../../settings";
+import { AUTOMATION_WEBHOOK_EVENTS, AutomationEvent, settings } from "../../settings";
 import { expectedBiomes, formatBiomes } from "../../stores/TriggerStore";
 import { sendWebhook } from "../../utils";
 
@@ -24,6 +24,9 @@ const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", 
 
 const SCREENSHOT_FILE = "screenshot.png";
 
+/** Whether the user wants this event. A key added later reads its default. */
+export const eventOn = (kind: AutomationEvent) => ({ ...AUTOMATION_WEBHOOK_EVENTS, ...settings.store.automationWebhookEvents })[kind];
+
 /** The webhook the routine events go to: its own, or the global one. Empty when neither is set. */
 export function automationWebhookUrl(): string {
     return settings.store.automationWebhookUrl.trim() || settings.store.globalWebhookUrl.trim();
@@ -37,7 +40,7 @@ export async function sendAutomationEvent(
 ): Promise<void> {
     const url = automationWebhookUrl();
     if (!url) return;
-    if (!force && !(settings.store.automationWebhookEnabled && settings.store.automationWebhookEvents[kind])) return;
+    if (!force && !(settings.store.automationWebhookEnabled && eventOn(kind))) return;
 
     const { snipe } = info;
     const lines = snipe
@@ -66,5 +69,5 @@ export function wantsScreenshot(kind: AutomationEvent): boolean {
 
 /** Whether an event would be posted, so the runner skips the work when it would not be. */
 export function eventEnabled(kind: AutomationEvent): boolean {
-    return settings.store.automationWebhookEnabled && settings.store.automationWebhookEvents[kind] && Boolean(automationWebhookUrl());
+    return settings.store.automationWebhookEnabled && eventOn(kind) && Boolean(automationWebhookUrl());
 }
