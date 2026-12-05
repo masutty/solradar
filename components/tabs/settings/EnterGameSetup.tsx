@@ -14,6 +14,7 @@ import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { EnterGame, PixelCheck, Spot, useAutomation } from "../../../stores/AutomationStore";
 import { openPicker } from "../../automation/PickerModal";
+import { CloseGlyph, SmallIconButton } from "../../ui/IconButton";
 import { card, COLORS, descriptionText, labelText } from "../../ui/styles";
 
 const MAX_POINTS = 3;
@@ -25,8 +26,8 @@ function PointSet({ title, help, points, onAdd, onRemove }: {
     title: string; help: string; points: PixelCheck[]; onAdd: () => void; onRemove: (i: number) => void;
 }) {
     return (
-        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={labelText}>{title}</span>
                     <span style={descriptionText}>{help}</span>
@@ -35,16 +36,21 @@ function PointSet({ title, help, points, onAdd, onRemove }: {
                     {points.length ? "Add a point" : "Pick it"}
                 </Button>
             </div>
+            {points.length > 0 && <div role="separator" style={divider} />}
             {points.map((p, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ width: 18, height: 18, borderRadius: 4, background: p.rgb, border: "1px solid var(--background-mod-strong)", flexShrink: 0 }} />
-                    <span style={{ ...descriptionText, flex: 1 }}>{`Point ${i + 1}: ${p.rgb}, at ${p.at.x}%, ${p.at.y}%`}</span>
-                    <Button size="small" variant="secondary" onClick={() => onRemove(i)}>Remove</Button>
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 30 }}>
+                    <span style={{ width: 16, height: 16, borderRadius: 4, background: p.rgb, boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.15)", flexShrink: 0 }} />
+                    <span style={{ ...labelText, fontSize: 13, width: 56, flexShrink: 0 }}>{`Point ${i + 1}`}</span>
+                    <span style={{ ...descriptionText, flex: 1, minWidth: 0, fontFamily: "var(--font-code)" }}>{`${p.rgb} · ${p.at.x}%, ${p.at.y}%`}</span>
+                    <SmallIconButton tooltip={`Remove point ${i + 1}`} onClick={() => onRemove(i)}><CloseGlyph /></SmallIconButton>
                 </div>
             ))}
         </div>
     );
 }
+
+// Inside the card padding, so it never reaches the card edges
+const divider: React.CSSProperties = { height: 1, background: "var(--background-mod-normal)", margin: "0 4px" };
 
 function verdict(inGame: boolean, play: boolean): string {
     return inGame ? "In the game" : play ? "Play button visible" : "Neither";

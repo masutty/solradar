@@ -19,6 +19,7 @@ import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
 import { TriggerIcon } from "../tabs/stats/parts";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
+import { CloseGlyph, SmallIconButton, TrashGlyph } from "../ui/IconButton";
 import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { badge, card, chip, COLORS, descriptionText, labelText } from "../ui/styles";
@@ -72,23 +73,6 @@ function NumberField({ value, label, onChange }: { value: number; label: string;
         />
     );
 }
-
-function SmallIconButton({ tooltip, children, onClick }: { tooltip: string; children: React.ReactNode; onClick: () => void; }) {
-    return (
-        <Tooltip text={tooltip}>
-            {props => (
-                <Button {...props} size="small" variant="secondary" style={{ minWidth: 30, width: 30, padding: 0 }} aria-label={tooltip} onClick={onClick}>
-                    {children}
-                </Button>
-            )}
-        </Tooltip>
-    );
-}
-
-const icon = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.4, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
-
-const CloseGlyph = () => <svg {...icon}><path d="M6 6l12 12M18 6L6 18" /></svg>;
-const TrashGlyph = () => <svg {...icon} strokeWidth={2}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>;
 
 function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
     const triggers = AutomationStore.triggersUsing("plan", plan.id);
