@@ -68,6 +68,8 @@ interface Ctx {
     slot: { index: number; pitchX: number; nameArea: Area; } | null;
     // Set once the amount was typed in this item pass
     amountTyped: boolean;
+    // The slot of the last pass that used its item, kept for a repeat use of the same item. Any click or typing in between clears it.
+    repeat: { itemId: string; slot: NonNullable<Ctx["slot"]>; } | null;
     // Set once the amount box was read as the wanted amount in this item pass
     amountRead: boolean;
     // Set once the amount check passed in this item pass, because the amount was typed or read. The Use gate needs it.
@@ -365,6 +367,7 @@ async function colorHolds(ctx: Ctx, step: CheckColor): Promise<boolean> {
 }
 
 async function click(ctx: Ctx, spot: Spot): Promise<void> {
+    ctx.repeat = null;
     const at = place(ctx, spot);
     const res = await send<{ clicked?: boolean; }>(ctx, { op: "click", pid: ctx.pid, fx: at.x, fy: at.y });
     if (!res.clicked) throw { stop: "Roblox did not come to the front, so nothing was clicked" } satisfies Stop;
@@ -500,6 +503,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             return;
         }
         case "type":
+            ctx.repeat = null;
             if (step.enterAfter) await beforeClick(ctx, step.noSpend);
             await send(ctx, { op: "type", pid: ctx.pid, text: textOf(ctx, step.text), clear: step.clearFirst, enter: step.enterAfter });
             if ("item" in step.text && step.text.item === "amount") ctx.amountTyped = true;
@@ -508,6 +512,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
         case "key": {
             const vk = VK[step.key] ?? (/^[A-Za-z0-9]$/.test(step.key) ? step.key.toUpperCase().charCodeAt(0) : undefined);
             if (vk === undefined) throw { stop: `Unknown key ${step.key}` } satisfies Stop;
+            ctx.repeat = null;
             await beforeClick(ctx, step.noSpend);
             await send(ctx, { op: "key", pid: ctx.pid, vk });
             return;
@@ -718,7 +723,9 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
 }
 
 // Runs the per-item steps for one item. `spam` skips the check for its icon after Use.
-async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, spam: boolean, onSpend: () => void): Promise<"done" | "nextRound" | "out"> {
+async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, spam: boolean, onSpend: () => void, again = false): Promise<"done" | "nextRound" | "out"> {
+    if (again && await fastRepeat(ctx, perItem, item, amount, spam, onSpend)) return "done";
+    ctx.repeat = null;
     ctx.item = item;
     ctx.amount = amount;
     ctx.slot = null;
@@ -731,7 +738,57 @@ async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, sp
     ctx.spam = spam;
     ctx.onSpend = onSpend;
     try {
-        return await runSteps(ctx, perItem);
+        const result = await runSteps(ctx, perItem);
+        if (result === "done" && ctx.spent && ctx.slot) ctx.repeat = { itemId: item.id, slot: ctx.slot };
+        return result;
+    } finally {
+        ctx.item = null;
+        ctx.slot = null;
+        ctx.onSpend = null;
+    }
+}
+
+// A repeat use of the item just used: the saved slot is reused and the search, the slot click and the amount steps are skipped.
+// Nothing is clicked or typed before the checks pass. Returns false when any read fails, and the full steps run instead.
+async function fastRepeat(ctx: Ctx, perItem: Step[], item: Item, amount: number, spam: boolean, onSpend: () => void): Promise<boolean> {
+    const kept = ctx.repeat;
+    const amountAt = perItem.findIndex(s => s.kind === "checkText" && "item" in s.text && s.text.item === "amount");
+    const amountStep = perItem[amountAt];
+    if (!kept || kept.itemId !== item.id || !ctx.selectedInfo || !item.describe || amountStep?.kind !== "checkText") return false;
+
+    ctx.repeat = null;
+    ctx.item = item;
+    ctx.amount = amount;
+    ctx.slot = kept.slot;
+    ctx.amountTyped = false;
+    ctx.amountRead = false;
+    ctx.amountVerified = false;
+    ctx.baseline = null;
+    ctx.spent = false;
+    ctx.iconSeen.delete(item.id);
+    ctx.spam = spam;
+    ctx.onSpend = onSpend;
+    try {
+        // One fresh frame: the slot name, the description panel and the amount, all of this pass
+        await snap(ctx);
+        const [tile, panel, box] = await readAreas(ctx, [kept.slot.nameArea, ctx.selectedInfo, place(ctx, amountStep.area)]);
+        const ok = nameMatches(tile, item.readName)
+            && !panel.some(read => looksLike(read, "Empty"))
+            && describeMatches(panel, item.describe)
+            && amountReadMatches(box, amount);
+        if (!ok) {
+            recordEvent(ctx.rec, "info", "Fast repeat: a read did not match, running every step");
+            return false;
+        }
+        ctx.amountRead = true;
+        ctx.amountVerified = true;
+        // The Use click still runs the whole gate, with its own fresh frame
+        const result = await runSteps(ctx, perItem.slice(amountAt + 1));
+        // The item ran out between the reads and the gate, before any click: the full steps find out
+        if (result === "out" && !ctx.spent) return false;
+        if (result !== "done" || !ctx.spent) throw { stop: `The click path finished ${item.name} without using it` } satisfies Stop;
+        ctx.repeat = { itemId: item.id, slot: kept.slot };
+        return true;
     } finally {
         ctx.item = null;
         ctx.slot = null;
@@ -740,7 +797,7 @@ async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, sp
 }
 
 // Pops one item: the guards, the per-item steps and the bookkeeping. Returns false when the item is out.
-async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: Record<string, number>): Promise<boolean> {
+async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: Record<string, number>, again = false): Promise<boolean> {
     // A stop between two pops must end the run before the next one
     await watchUser(ctx);
     await runGuards(ctx, routine);
@@ -748,7 +805,7 @@ async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: 
     const result = await useItem(ctx, routine.loop!.perItem, item, 1, spam, () => {
         used[item.name] = (used[item.name] ?? 0) + 1;
         routineRun.update({ used: { ...used } });
-    });
+    }, again);
     if (result === "out") return false;
     if (result === "nextRound") throw { stop: `A step skipped ${item.name}, which a routine cannot do` } satisfies Stop;
     // An item that was never used would be used again forever
@@ -877,7 +934,7 @@ async function playSteps(ctx: Ctx, routine: Routine, plan: Plan, items: Map<stri
         }
 
         for (let n = 0; step.count === null || n < step.count; n++) {
-            if (!await pop(ctx, routine, item, step.mode === "spam", used)) {
+            if (!await pop(ctx, routine, item, step.mode === "spam", used, n > 0)) {
                 outOfItem(ctx, item);
                 break;
             }
@@ -930,7 +987,7 @@ function open(name: string, snipeId: number | null, say: Say, report: { snipe: S
 async function run(token: number, opts: { routine: Routine; plan: Plan; items: Map<string, Item>; entries: Entry[]; uri: string; say: Say; rec: string; test: boolean; }): Promise<void> {
     const { routine, plan, items, entries, uri, say, rec, test } = opts;
     const ctx: Ctx = {
-        token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false, amountRead: false, amountVerified: false,
+        token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, repeat: null, amountTyped: false, amountRead: false, amountVerified: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(), spam: false,
         iconStep: iconStepOf(routine), loaded: new Set(), recheck: null,
     };
