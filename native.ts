@@ -1985,13 +1985,18 @@ function Run($c) {
       return @{ ok = $true }
     }
     'snapshot' {
-      if (-not (Focus $info)) { return @{ ok = $false; error = 'Roblox is not in front' } }
-      $info = Info $c.pid
-      if ($info.w -le 0 -or $info.h -le 0) { return @{ ok = $false; error = 'Roblox is not in front' } }
-      $park = if ($null -ne $c.park) { $c.park } else { @{ x = 1; y = 99 } }
-      # Only moves the cursor, so a hover tooltip does not cover the frame. Never a click.
-      [W]::SetCursorPos($info.x + [int]($info.w * $park.x / 100), $info.y + [int]($info.h * $park.y / 100)) | Out-Null
-      Start-Sleep -Milliseconds 60
+      # A look happens while you use the PC, so it never takes the focus or moves your cursor: it copies whatever shows where Roblox is
+      if ($c.look) {
+        if ($info.minimized -or $info.w -le 0 -or $info.h -le 0) { return @{ ok = $false; error = 'Roblox is minimized' } }
+      } else {
+        if (-not (Focus $info)) { return @{ ok = $false; error = 'Roblox is not in front' } }
+        $info = Info $c.pid
+        if ($info.w -le 0 -or $info.h -le 0) { return @{ ok = $false; error = 'Roblox is not in front' } }
+        $park = if ($null -ne $c.park) { $c.park } else { @{ x = 1; y = 99 } }
+        # Only moves the cursor, so a hover tooltip does not cover the frame. Never a click.
+        [W]::SetCursorPos($info.x + [int]($info.w * $park.x / 100), $info.y + [int]($info.h * $park.y / 100)) | Out-Null
+        Start-Sleep -Milliseconds 60
+      }
       $frameId = [W]::Snap($info.x, $info.y, $info.w, $info.h)
       $res = @{ ok = $true; frameId = $frameId; w = $info.w; h = $info.h }
       if ($c.save) { $res.png = [W]::FramePng() }

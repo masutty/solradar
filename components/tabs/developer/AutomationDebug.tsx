@@ -57,7 +57,7 @@ function CaptureDebug() {
     };
 
     const snapshot = () => run(async () => {
-        const res = await call<{ frameId: number; w: number; h: number; png: string; }>({ op: "snapshot", pid: await newestRobloxPid(), save: true });
+        const res = await call<{ frameId: number; w: number; h: number; png: string; }>({ op: "snapshot", pid: await newestRobloxPid(), save: true, look: true });
         setFrame(`data:image/png;base64,${res.png}`);
         return `Frame ${res.frameId}, ${res.w}x${res.h}`;
     });
