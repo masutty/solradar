@@ -9,17 +9,9 @@ import { FormSwitch } from "@components/FormSwitch";
 import { React, TextInput } from "@webpack/common";
 
 import { Area, Condition, ImageRef, OnFail, Spot, TextRef } from "../../stores/AutomationStore";
+import { DropSelect } from "../ui/DropSelect";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
 import { openPicker } from "./PickerModal";
-
-const selectStyle: React.CSSProperties = {
-    background: "var(--background-mod-subtle)",
-    color: COLORS.label,
-    border: "1px solid var(--background-mod-normal)",
-    borderRadius: 4,
-    padding: "6px 8px",
-    fontSize: 13,
-};
 
 const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" };
 
@@ -35,9 +27,9 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 export function Select<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void; }) {
     return (
-        <select value={value} onChange={e => onChange(e.target.value as T)} style={selectStyle}>
-            {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-        </select>
+        <div style={{ minWidth: 190 }}>
+            <DropSelect value={value} options={options.map(([v, label]) => ({ value: v, label }))} onChange={onChange} />
+        </div>
     );
 }
 

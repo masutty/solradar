@@ -14,6 +14,7 @@ import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
 import { AutomationStore, Item } from "../../../stores/AutomationStore";
 import { Native } from "../../../utils";
 import { openPicker } from "../../automation/PickerModal";
+import { DropSelect } from "../../ui/DropSelect";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
 
 interface IdleInfo { lastRealInputAt: number; userBack: boolean; hookAlive: boolean; }
@@ -222,12 +223,13 @@ function PickerDebug() {
                 <span style={{ ...descriptionText, wordBreak: "break-all" }}>{result}</span>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
-                    <option value="spot">Spot</option>
-                    <option value="area">Area to read</option>
-                    <option value="picture">Picture</option>
-                    <option value="color">Color</option>
-                </select>
+                <div style={{ width: 170 }}>
+                    <DropSelect
+                        value={mode}
+                        options={[{ value: "spot", label: "Spot" }, { value: "area", label: "Area to read" }, { value: "picture", label: "Picture" }, { value: "color", label: "Color" }]}
+                        onChange={setMode}
+                    />
+                </div>
                 <Button size="small" variant="secondary" onClick={open}>Open</Button>
             </div>
         </div>

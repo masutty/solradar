@@ -16,6 +16,7 @@ import { settings } from "../../settings";
 import { AutomationStore, Routine, Step, useAutomation } from "../../stores/AutomationStore";
 import { DragHandle } from "../ui/DragHandle";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
+import { DropSelect } from "../ui/DropSelect";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
 import { Block, BLOCKS, describeStep, Kind, KIND_LABEL, KINDS_BY_BLOCK, needsPicture, newStep } from "./stepInfo";
 import { StepDetail } from "./StepDetail";
@@ -39,14 +40,13 @@ function validate(r: Routine): string | null {
 
 function AddStep({ block, onAdd }: { block: Block; onAdd: (kind: Kind) => void; }) {
     return (
-        <select
-            value=""
-            onChange={e => e.target.value && onAdd(e.target.value as Kind)}
-            style={{ background: "var(--background-mod-subtle)", color: COLORS.label, border: "1px solid var(--background-mod-normal)", borderRadius: 4, padding: "4px 8px", fontSize: 12 }}
-        >
-            <option value="">Add step</option>
-            {KINDS_BY_BLOCK[block].map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-        </select>
+        <div style={{ width: 180 }}>
+            <DropSelect<Kind>
+                placeholder="Add step"
+                options={KINDS_BY_BLOCK[block].map(k => ({ value: k, label: KIND_LABEL[k] }))}
+                onChange={onAdd}
+            />
+        </div>
     );
 }
 
@@ -104,14 +104,9 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
             <span style={descriptionText}>Runs the Before steps and uses one test item once. It does not wait for the effect. Test twice runs like a real run: it uses the item, waits for its effect to end, and uses it once more. Do not touch the mouse while it runs.</span>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 {tests.length > 0 && (
-                    <select
-                        value={chosen?.id}
-                        onChange={e => setPick(e.target.value)}
-                        disabled={running}
-                        style={{ background: "var(--background-mod-normal)", color: COLORS.label, border: "1px solid var(--background-mod-strong)", borderRadius: 4, padding: "5px 8px", fontSize: 13 }}
-                    >
-                        {tests.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-                    </select>
+                    <div style={{ minWidth: 200 }}>
+                        <DropSelect value={chosen?.id} options={tests.map(i => ({ value: i.id, label: i.name }))} disabled={running} onChange={setPick} />
+                    </div>
                 )}
                 <Button size="small" variant="primary" disabled={!chosen || running} onClick={() => test(1)}>Test once</Button>
                 <Button size="small" variant="secondary" disabled={!chosen || running} onClick={() => test(2)}>Test twice</Button>
