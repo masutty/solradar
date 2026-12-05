@@ -15,7 +15,7 @@ import { stopRoutineRun, testPlan, useRoutineRun } from "../../services/automati
 import { describePlan, isItemStep, NOTE_MAX, planProblem, TEST_WAIT_SECONDS } from "../../services/automation/plan";
 import { takenTriggers, tickOf, toggleTriggerIds } from "../../services/automation/runsOn";
 import { AutomationStore, Item, ItemStep, Plan, PlanStep, StepMode, useAutomation } from "../../stores/AutomationStore";
-import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
+import { hasBiomeCheck, Trigger, useFolders, useTriggers } from "../../stores/TriggerStore";
 import { TriggerIcon } from "../tabs/stats/parts";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
@@ -23,7 +23,7 @@ import { CloseGlyph, SmallIconButton } from "../ui/IconButton";
 import { DropEdge, DropLine, draggedRow, useFlip } from "../ui/reorder";
 import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
-import { badge, card, chip, COLORS, descriptionText, labelText } from "../ui/styles";
+import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
 import { ItemIcon } from "./ItemIcon";
 import { openItemEditor } from "./ItemEditorModal";
 import { itemsOf } from "./planStatus";
@@ -55,12 +55,15 @@ function reorder<T>(list: T[], from: number, to: number): T[] {
     return next;
 }
 
-function Section({ title, hint, first, children }: { title: string; hint: string; first?: boolean; children: React.ReactNode; }) {
+function Section({ title, hint, first, action, children }: { title: string; hint: string; first?: boolean; action?: React.ReactNode; children: React.ReactNode; }) {
     return (
         <section style={{ display: "flex", flexDirection: "column", gap: 10, padding: "20px 0", ...(first ? { paddingTop: 8 } : { borderTop: "1px solid var(--background-mod-strong)" }) }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <h3 style={heading}>{title}</h3>
-                <span style={descriptionText}>{hint}</span>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                    <h3 style={heading}>{title}</h3>
+                    <span style={descriptionText}>{hint}</span>
+                </div>
+                {action}
             </div>
             {children}
         </section>
@@ -89,6 +92,23 @@ function GlyphTile({ kind }: { kind: "clock" | "camera"; }) {
                 ? <svg {...glyph}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
                 : <svg {...glyph}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>}
         </span>
+    );
+}
+
+function TriggerRow({ trigger, folder, onRemove }: { trigger: Trigger; folder?: string; onRemove: () => void; }) {
+    const [hover, setHover] = React.useState(false);
+    return (
+        <div
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={() => setHover(false)}
+            style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 40, padding: "4px 8px", borderRadius: 6, background: hover ? "var(--background-mod-strong)" : "transparent" }}
+        >
+            <TriggerIcon src={trigger.iconUrl} size={22} />
+            <span style={{ ...labelText, flexShrink: 0 }}>{trigger.name}</span>
+            {folder && <span style={{ ...descriptionText, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folder}</span>}
+            <span style={{ flex: folder ? undefined : 1 }} />
+            <SmallIconButton danger tooltip={`Remove ${trigger.name}`} onClick={onRemove}><CloseGlyph /></SmallIconButton>
+        </div>
     );
 }
 
@@ -235,6 +255,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const used = itemsOf(draft, items);
     const nameOf = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
     const allTriggers = useTriggers();
+    const folders = useFolders();
     // An id of a deleted trigger stays in the routine but is not shown
     const runsOn = draft.triggerIds.map(id => allTriggers.find(t => t.id === id)).filter((t): t is Trigger => !!t);
 
@@ -356,26 +377,21 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                         <TextInput value={draft.name} placeholder="Cyber" onChange={name => setDraft(d => ({ ...d, name }))} />
                     </Section>
 
-                    <Section title="Runs on" hint="The triggers this routine runs on, after the biome is confirmed.">
-                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 10, padding: "12px 16px" }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, minHeight: 28 }}>
-                                {runsOn.length === 0 && <span style={descriptionText}>No trigger picked yet.</span>}
-                                {runsOn.map(t => (
-                                    <span key={t.id} style={{ ...chip(COLORS.text), display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "4px 6px 4px 10px" }}>
-                                        <TriggerIcon src={t.iconUrl} size={14} />
-                                        {t.name}
-                                        <button
-                                            type="button"
-                                            aria-label={`Remove ${t.name}`}
-                                            onClick={() => setDraft(d => ({ ...d, triggerIds: d.triggerIds.filter(id => id !== t.id) }))}
-                                            style={{ display: "flex", padding: 2, border: "none", background: "transparent", color: "inherit", cursor: "pointer" }}
-                                        >
-                                            <CloseGlyph />
-                                        </button>
-                                    </span>
-                                ))}
-                            </div>
-                            <div><Button size="small" variant="secondary" onClick={openPicker}>+ Pick triggers</Button></div>
+                    <Section
+                        title="Runs on"
+                        hint="The triggers this routine runs on, after the biome is confirmed. A trigger runs one routine at most."
+                        action={<Button size="small" variant="secondary" onClick={openPicker}>Pick triggers</Button>}
+                    >
+                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 2, padding: 6 }}>
+                            {runsOn.length === 0 && <span style={{ ...descriptionText, padding: "10px 8px" }}>No trigger yet. This routine only runs from Test.</span>}
+                            {runsOn.map(t => (
+                                <TriggerRow
+                                    key={t.id}
+                                    trigger={t}
+                                    folder={folders.find(f => f.id === t.folderId)?.name}
+                                    onRemove={() => setDraft(d => ({ ...d, triggerIds: d.triggerIds.filter(id => id !== t.id) }))}
+                                />
+                            ))}
                         </div>
                     </Section>
 
