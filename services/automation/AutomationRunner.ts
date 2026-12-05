@@ -241,6 +241,7 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
             const area = place(ctx, check.area);
             ok = await textHolds(ctx, area, check.text, reads[texts.indexOf(check)]);
             if (!ok && check.fixBySpot) {
+                await beforeClick(ctx, check.noSpend);
                 await click(ctx, check.fixBySpot);
                 await pause(ctx, 400);
                 await snap(ctx);
@@ -264,7 +265,7 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
 
-// With an item slot selected any click may spend the item, so each one passes the gate unless it opts out
+// With an item slot selected any click or key may spend the item, so each one passes the gate unless it opts out
 async function beforeClick(ctx: Ctx, noSpend?: true): Promise<void> {
     if (ctx.slot && !noSpend) await checkBeforeUse(ctx);
 }
@@ -317,12 +318,14 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             return;
         }
         case "type":
+            if (step.enterAfter) await beforeClick(ctx, step.noSpend);
             await send(ctx, { op: "type", pid: ctx.pid, text: textOf(ctx, step.text), clear: step.clearFirst, enter: step.enterAfter });
             await pause(ctx, 150);
             return;
         case "key": {
             const vk = VK[step.key] ?? (/^[A-Za-z0-9]$/.test(step.key) ? step.key.toUpperCase().charCodeAt(0) : undefined);
             if (vk === undefined) throw { stop: `Unknown key ${step.key}` } satisfies Stop;
+            await beforeClick(ctx, step.noSpend);
             await send(ctx, { op: "key", pid: ctx.pid, vk });
             return;
         }
@@ -426,6 +429,17 @@ async function runGuards(ctx: Ctx, routine: Routine): Promise<void> {
 
 // --- The run ---
 
+// Typing without Enter does not spend, every other input step is gated while a slot is selected
+function isGated(step: Step): boolean {
+    if ("noSpend" in step && step.noSpend) return false;
+    switch (step.kind) {
+        case "click": case "clickIfSeen": case "key": return true;
+        case "type": return step.enterAfter;
+        case "checkText": return !!step.fixBySpot;
+        default: return false;
+    }
+}
+
 function problem(routine: Routine, entries: Entry[], test: boolean): string | null {
     if (!entries.length) return "the trigger has no items";
     for (const { item } of entries) {
@@ -436,7 +450,7 @@ function problem(routine: Routine, entries: Entry[], test: boolean): string | nu
     if (!routine.loop) return "the routine has no loop";
     const steps = routine.loop.perItem;
     const found = steps.findIndex(step => step.kind === "findSlot");
-    if (found < 0 || !steps.slice(found + 1).some(step => step.kind === "click" && !step.noSpend)) return "This routine has no Use step after the item check";
+    if (found < 0 || !steps.slice(found + 1).some(isGated)) return "This routine has no Use step after the item check";
     return null;
 }
 

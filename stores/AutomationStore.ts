@@ -35,15 +35,15 @@ export type Condition = { area: Area; text?: TextRef; image?: ImageRef; present:
 
 type Base = { when?: Condition; };
 
-export type CheckText = { kind: "checkText"; area: Area; text: TextRef; onFail: OnFail; /** Clicked once, then the text is read again, before onFail applies. */ fixBySpot?: Spot; } & Base;
+export type CheckText = { kind: "checkText"; area: Area; text: TextRef; onFail: OnFail; /** Clicked once, then the text is read again, before onFail applies. */ fixBySpot?: Spot; noSpend?: true; } & Base;
 export type CheckColor = { kind: "checkColor"; point: Spot; color: string; tolerance: number; onFail: OnFail; } & Base;
 
 export type Step =
-    // While an item slot is selected, every click may spend the item, so the runner first re-reads the slot name and the amount. `noSpend` opts a click out.
+    // While an item slot is selected, every click, key and typed Enter may spend the item, so the runner first re-reads the slot name and the amount. `noSpend` opts a click out.
     | ({ kind: "click"; spot: Spot; afterMs: number; noSpend?: true; } & Base)
     | ({ kind: "clickIfSeen"; area: Area; image: ImageRef; minScore: number; } & Base)
-    | ({ kind: "type"; text: TextRef; clearFirst: boolean; enterAfter: boolean; } & Base)
-    | ({ kind: "key"; key: "Escape" | "Enter" | string; } & Base)
+    | ({ kind: "type"; text: TextRef; clearFirst: boolean; enterAfter: boolean; noSpend?: true; } & Base)
+    | ({ kind: "key"; key: "Escape" | "Enter" | string; noSpend?: true; } & Base)
     | ({ kind: "wait"; ms: number; } & Base)
     | ({ kind: "waitText"; area: Area; text: TextRef; timeoutMs: number; onFail: OnFail; } & Base)
     | CheckText
