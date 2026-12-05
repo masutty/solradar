@@ -20,6 +20,7 @@ import { formatElapsedTime } from "../../../utils";
 import { GlitchCoreBanner } from "../../GlitchCoreBanner";
 import { JoinLockBanner } from "../../JoinLockBanner";
 import { PendingActionBanner } from "../../PendingActionBanner";
+import { RoutineBanner } from "../../RoutineBanner";
 import { tourAnchor } from "../../tour/TourAnchor";
 import { useAutoTour } from "../../tour/useAutoTour";
 import { DeleteButton } from "../../ui/buttons/DeleteButton";
@@ -448,6 +449,7 @@ export function RecentJoinsTab() {
                 <PendingActionBanner />
                 <JoinLockBanner />
                 <GlitchCoreBanner />
+                <RoutineBanner />
             </div>
 
             <ScrollerThin style={{ flex: 1, paddingRight: 8 }}>

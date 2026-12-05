@@ -18,9 +18,10 @@ export type RoutineRunState = {
     startedAt: number | null;
     /** Why the last run ended, or null while it runs. */
     endedBecause: string | null;
+    endedAt: number | null;
 };
 
-const IDLE: RoutineRunState = { status: "idle", snipeId: null, routineName: "", round: 0, step: "", used: {}, startedAt: null, endedBecause: null };
+const IDLE: RoutineRunState = { status: "idle", snipeId: null, routineName: "", round: 0, step: "", used: {}, startedAt: null, endedBecause: null, endedAt: null };
 
 let state: RoutineRunState = IDLE;
 let run = 0;
@@ -50,7 +51,7 @@ export const routineRun = {
     end(reason: string): boolean {
         if (state.status === "idle") return false;
         run++;
-        set({ ...state, status: "idle", step: "", endedBecause: reason });
+        set({ ...state, status: "idle", step: "", endedBecause: reason, endedAt: Date.now() });
         return true;
     },
 };

@@ -8,6 +8,7 @@ import { Button } from "@components/Button";
 import { React, showToast } from "@webpack/common";
 
 import { AutoPlayStore, useAutoPlayState } from "../../services/AutoPlayState";
+import { stopRoutineRun, useRoutineRun } from "../../services/automation/AutomationRunner";
 import { emulatorAutoPlay, stopAutoPlay } from "../../services/EmulatorAutoPlay";
 import { forceKillAutomation } from "../../services/InputAutomation";
 import { stopWindowsAutoPlay, windowsAutoPlay } from "../../services/WindowsAutoPlay";
@@ -42,6 +43,29 @@ function AutoPlayRow({ title, store, onStop }: { title: string; store: AutoPlayS
     );
 }
 
+function RoutineRow() {
+    const { status, routineName, round, step, endedBecause } = useRoutineRun();
+    const running = status === "running";
+
+    const detail = running
+        ? [`${routineName}${round > 0 ? `, round ${round}` : ""}`, step].filter(Boolean).join(" · ")
+        : endedBecause ? `Last run ended: ${endedBecause}` : "Has not run yet";
+
+    return (
+        <div style={rowCard}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                <span style={{ ...labelText, display: "flex", alignItems: "center", gap: 8 }}>
+                    Routine <Pill variant={running ? "green" : "muted"} size="small">{running ? "Running" : "Idle"}</Pill>
+                </span>
+                <span style={descriptionText}>{detail}</span>
+            </div>
+            <Button size="small" variant="secondary" disabled={!running} onClick={() => stopRoutineRun("stopped by you")}>
+                Stop
+            </Button>
+        </div>
+    );
+}
+
 /** Live state of the Play clicking on the emulator and on this PC, with a force kill for when it goes wrong. */
 export function AutoPlayControls() {
     const forceKill = async () => {
@@ -55,6 +79,7 @@ export function AutoPlayControls() {
         <>
             <AutoPlayRow title="Emulator taps" store={emulatorAutoPlay} onStop={stopAutoPlay} />
             <AutoPlayRow title="Windows clicks" store={windowsAutoPlay} onStop={stopWindowsAutoPlay} />
+            <RoutineRow />
             <div style={rowCard}>
                 <span style={descriptionText}>Stops every click, the capture, the input helper and every adb.exe.</span>
                 <Button size="small" variant="dangerPrimary" onClick={forceKill}>Force kill everything</Button>
