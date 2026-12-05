@@ -15,6 +15,7 @@ import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
 import { amountMatches, atSlot, colorNear, describeMatches, digitWins, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
+import { BUILTIN_PICTURES } from "./template";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
 export { routineRun, useRoutineRun } from "./RoutineRunState";
@@ -224,7 +225,10 @@ function iconItems(ctx: Ctx): Item[] {
 }
 
 async function pictures(ctx: Ctx, ref: ImageRef): Promise<{ id: string; png: string; }[]> {
-    if ("templateId" in ref) return ref.png ? [{ id: `img-${ref.templateId}`, png: ref.png }] : [];
+    if ("templateId" in ref) {
+        const png = ref.png ?? BUILTIN_PICTURES[ref.templateId];
+        return png ? [{ id: `img-${ref.templateId}`, png }] : [];
+    }
     return iconItems(ctx).map(i => ({ id: `icon-${i.id}`, png: i.icon! }));
 }
 

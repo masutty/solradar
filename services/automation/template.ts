@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 4;
+export const TEMPLATE_REV = 5;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -34,8 +34,13 @@ export const BUFF_GRID = { first: { x: 97.27, y: 95.94 }, pitchX: -2.79, cells: 
 export const BUFF_ICON_STRIP = { dx: 0.16, w: 1.77, y: 96.33, h: 1.09 };
 // The whole tile as the gallery shows it
 export const BUFF_CELL_VIEW = { dx: -0.2, y: 94.3, h: 5.3 };
-// Placeholder: the user picks the real picture and area, until then the steps are skipped
-const DAILY_REWARDS_WINDOW: Area = { x: 40, y: 28, w: 30, h: 14 };
+// Only where the collapsed bar shows its +, because across the whole bar the + scores 0.86 on the - of the open bar
+const BUFF_PLUS_AREA: Area = { x: 78.02, y: 95.34, w: 1.77, h: 2.97 };
+
+/** Pictures that come with the plugin, cut from a 1920x1009 frame. A step that names one needs no picture from the user. */
+export const BUILTIN_PICTURES: Record<string, string> = {
+    "buff-bar-plus": "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAIAAADZrBkAAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsIAAA7CARUoSoAAAAHtSURBVDhPfZPdbtowHMV7i+vE+XCcOCEJwcTZECla1ZeoilSxTWTSkotWKly0D9KLXvahxqi4pBQQ18C2d5iS8NU2VDrKheWfz/k7x0eirwm1VGL2LRDDAtNeCx+JG+AglpGwqkJXga4KPZxhfgps4WIx7biigLIEKCoZInSUNfbeTfRJLqGmwSoGtgQsBKtYqGrAlLKQG8MtIwUGbXrl0xptelJgQE8pmQjYkugTxNOzUiy32sdw3WolX/vDQStu488mcOSShaCnIk5QFqF4NhI6US8ZTcZRLyENGzhSZqXlVim2tTqE6aEDq+pxRU6tttg2pBJQXLdI6JDQcc94cnc9nc+Su2v3jBsnLg1dvW7pdXszWxYS+cRsehdxu9ONo14S317dPz4sVsv7x4f49irqxlE3vky+WWFF5YbM9XVIievlL6w/HIwm49FkPJ3PFqvln39/F6vldD7LF/vDgXNaw5yKnrr+Acgn9AO3XtLpxhdxmzY95BPZ13c3+cFs+SKuW3JAX3XywE0+R92EhM5+e/awTb92WMPu3PwcvTx3bmLSsNOtBdg7N/WTef7j8tfT7/PvLYUZaRXfYkVVFplGuGU2KvTEQ56Wtt5VIMvgNyF3GMPAkUFZEhiWAl3kRGAaoAhQlD82gWn/AT5frA2bGdO3AAAAAElFTkSuQmCC",
+};
 
 /** The "Pop potion (Sol's RNG)" routine, with spots from a 1920x1009 maximized window. */
 export function solsRngPopTemplate(): Routine {
@@ -50,11 +55,10 @@ export function solsRngPopTemplate(): Routine {
         rev: TEMPLATE_REV,
         selectedInfo: SELECTED_INFO,
         before: [
-            { kind: "clickIfSeen", area: DAILY_REWARDS_WINDOW, image: { templateId: "daily-rewards-x" }, minScore: 0.8, noSpend: true },
             { kind: "click", spot: INVENTORY_BUTTON, afterMs: 600, noSpend: true, when: { area: INVENTORY_TITLE, text: { literal: "Inventory" }, present: false } },
             { kind: "waitText", area: INVENTORY_TITLE, text: { literal: "Inventory" }, timeoutMs: 10_000, onFail: stop("The inventory did not open") },
             { kind: "click", spot: ITEMS_TAB, afterMs: 400, noSpend: true },
-            { kind: "clickIfSeen", area: BUFF_BAR, image: { templateId: "buff-bar-plus" }, minScore: 0.8, noSpend: true },
+            { kind: "clickIfSeen", area: BUFF_PLUS_AREA, image: { templateId: "buff-bar-plus" }, minScore: 0.9, noSpend: true },
         ],
         loop: {
             guards,

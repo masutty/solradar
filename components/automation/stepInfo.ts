@@ -5,6 +5,7 @@
  */
 
 import type { Area, ImageRef, OnFail, Step, TextRef } from "../../stores/AutomationStore";
+import { BUILTIN_PICTURES } from "../../services/automation/template";
 
 export type Block = "before" | "guards" | "perItem" | "afterRound";
 export type Kind = Step["kind"];
@@ -60,7 +61,7 @@ export function newStep(kind: Kind): Step {
     }
 }
 
-const lacksPng = (ref?: ImageRef) => !!ref && "templateId" in ref && !ref.png;
+const lacksPng = (ref?: ImageRef) => !!ref && "templateId" in ref && !ref.png && !BUILTIN_PICTURES[ref.templateId];
 
 export const needsPicture = (step: Step) => lacksPng("image" in step ? step.image : undefined) || lacksPng(step.when?.image);
 
