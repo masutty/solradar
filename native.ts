@@ -18,6 +18,7 @@
 
 import { DATA_DIR } from "@main/utils/constants";
 import { Logger } from "@utils/Logger";
+import { createHash } from "crypto";
 import { ChildProcessWithoutNullStreams, exec as execCb, execFile as execFileCb, spawn } from "child_process";
 import { app, BrowserWindow, dialog, IpcMainInvokeEvent, shell } from "electron";
 import * as fs from "fs";
@@ -946,10 +947,18 @@ function stopInputHost(reason: string) {
     hostWaiter = null;
 }
 
+// The script is far over the 32767 character command line limit, so it runs from a file. The BOM makes PowerShell 5.1 read it as UTF-8.
+function writeInputHostScript(): string {
+    const hash = createHash("sha1").update(INPUT_HOST_SCRIPT).digest("hex").slice(0, 10);
+    const file = path.join(os.tmpdir(), `solsradar-input-host-${hash}.ps1`);
+    if (!fs.existsSync(file)) fs.writeFileSync(file, "\uFEFF" + INPUT_HOST_SCRIPT, "utf8");
+    return file;
+}
+
 function ensureInputHost(): Promise<void> {
     if (hostReady) return hostReady;
 
-    const host = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePs(INPUT_HOST_SCRIPT)], { shell: false });
+    const host = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", writeInputHostScript()], { shell: false });
     inputHost = host;
 
     hostReady = new Promise<void>((resolve, reject) => {
@@ -1595,33 +1604,47 @@ public static class W {
     keybd_event((byte)vk, (byte)MapVirtualKey((uint)vk, 0), up ? 2u : 0u, UIntPtr.Zero);
   }
 
-  static void Tap(int vk, int holdMs) {
+  // Every tap checks that the window is still in front, so a pop-up that steals focus never gets the keys
+  static bool Tap(IntPtr win, int vk, int holdMs) {
+    if (GetForegroundWindow() != win) return false;
     Key(vk, false); Thread.Sleep(holdMs); Key(vk, true); Thread.Sleep(15);
+    return true;
   }
 
-  // Returns false when the user touched the mouse or keyboard half way, so the caller can stop
-  public static bool TypeText(string text, bool clear, bool enter) {
+  public static bool TapKey(IntPtr win, int vk) { return Tap(win, vk, 30); }
+
+  // Returns 0 when done, 1 when the user touched the mouse or keyboard half way, 2 when the window lost focus
+  public static int TypeText(IntPtr win, string text, bool clear, bool enter) {
     if (clear) {
-      Key(0x11, false); Key(0x41, false); Key(0x41, true); Key(0x11, true);
+      if (GetForegroundWindow() != win) return 2;
+      Key(0x11, false);
+      try { Key(0x41, false); Key(0x41, true); } finally { Key(0x11, true); }
       Thread.Sleep(60);
-      for (int i = 0; i < 20; i++) { if (UserBack) return false; Tap(0x08, 5); }
+      for (int i = 0; i < 20; i++) { if (UserBack) return 1; if (!Tap(win, 0x08, 5)) return 2; }
     }
     foreach (char ch in text) {
-      if (UserBack) return false;
+      if (UserBack) return 1;
       short scan = VkKeyScan(ch);
       if (scan == -1) continue;
       bool shift = (scan & 0x100) != 0;
+      if (GetForegroundWindow() != win) return 2;
       if (shift) Key(0x10, false);
-      try { Tap(scan & 0xff, 30); } finally { if (shift) Key(0x10, true); }
+      bool ok;
+      try { ok = Tap(win, scan & 0xff, 30); } finally { if (shift) Key(0x10, true); }
+      if (!ok) return 2;
     }
-    if (enter) { if (UserBack) return false; Tap(0x0D, 30); }
-    return true;
+    if (enter) { if (UserBack) return 1; if (!Tap(win, 0x0D, 30)) return 2; }
+    return 0;
   }
 
   // --- Frames and images ---
   static Bitmap cur, prev;
+  static byte[] curBytes, prevBytes;
+  static int curStride, prevStride;
   static int curId, prevId, lastId;
   static readonly Dictionary<string, Bitmap> templates = new Dictionary<string, Bitmap>();
+  static readonly Dictionary<string, byte[]> templateBytes = new Dictionary<string, byte[]>();
+  static readonly Dictionary<string, int> templateStrides = new Dictionary<string, int>();
 
   public static int FrameId { get { return curId; } }
   public static int FrameW { get { return cur == null ? 0 : cur.Width; } }
@@ -1630,10 +1653,14 @@ public static class W {
 
   public static int Snap(int x, int y, int w, int h) {
     Bitmap b = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-    using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(w, h)); }
+    try {
+      using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(w, h)); }
+    } catch { b.Dispose(); throw; }
+    int stride;
+    byte[] bytes = Bytes(b, out stride);
     if (prev != null) prev.Dispose();
-    prev = cur; prevId = curId;
-    cur = b; curId = ++lastId;
+    prev = cur; prevId = curId; prevBytes = curBytes; prevStride = curStride;
+    cur = b; curId = ++lastId; curBytes = bytes; curStride = stride;
     return curId;
   }
 
@@ -1659,6 +1686,9 @@ public static class W {
     Bitmap old;
     if (templates.TryGetValue(id, out old)) old.Dispose();
     templates[id] = b;
+    int stride;
+    templateBytes[id] = Bytes(b, out stride);
+    templateStrides[id] = stride;
   }
 
   static byte[] Bytes(Bitmap b, out int stride) {
@@ -1711,8 +1741,8 @@ public static class W {
   // Area and grid are in percent of the frame. Cell i starts at fx + i * pitch (pitch may be negative) and is |pitch| wide. Returns score, x, y (x, y in percent).
   public static double[] FindImage(string id, double ax, double ay, double aw, double ah, bool grid, double fx, double pitch, int cells) {
     Bitmap tpl = templates[id];
-    int hs, ts;
-    byte[] h = Bytes(cur, out hs); byte[] t = Bytes(tpl, out ts);
+    int hs = curStride, ts = templateStrides[id];
+    byte[] h = curBytes; byte[] t = templateBytes[id];
     int fw = cur.Width, fh = cur.Height;
     double[] res = new double[] { -2, 0, 0 };
     if (!grid) {
@@ -1734,8 +1764,8 @@ public static class W {
   public static double FrameDiff(int since, double ax, double ay, double aw, double ah) {
     Bitmap old = since == curId ? cur : prev;
     if (old.Width != cur.Width || old.Height != cur.Height) return -1;
-    int s1, s2;
-    byte[] a = Bytes(old, out s1); byte[] b = Bytes(cur, out s2);
+    int s1 = since == curId ? curStride : prevStride;
+    byte[] a = since == curId ? curBytes : prevBytes; byte[] b = curBytes;
     int x0 = Math.Max(0, Px(ax, cur.Width)), y0 = Math.Max(0, Px(ay, cur.Height));
     int x1 = Math.Min(cur.Width, Px(ax + aw, cur.Width)), y1 = Math.Min(cur.Height, Px(ay + ah, cur.Height));
     long sum = 0, count = 0;
@@ -1821,7 +1851,7 @@ function InitOcr() {
 
 function Await($op, [Type]$t) {
   $task = $script:asTask.MakeGenericMethod($t).Invoke($null, @($op))
-  $task.Wait(-1) | Out-Null
+  if (-not $task.Wait(5000)) { throw 'OCR took too long' }
   return $task.Result
 }
 
@@ -1892,15 +1922,14 @@ function Run($c) {
     }
     'key' {
       if (-not $info.foreground) { return @{ ok = $false; error = 'Roblox is not in front' } }
-      [W]::Key([int]$c.vk, $false)
-      Start-Sleep -Milliseconds 30
-      [W]::Key([int]$c.vk, $true)
+      if (-not [W]::TapKey([IntPtr]::new([long]$info.handle), [int]$c.vk)) { return @{ ok = $false; error = 'Roblox lost focus' } }
       return @{ ok = $true }
     }
     'type' {
       if (-not $info.foreground) { return @{ ok = $false; error = 'Roblox is not in front' } }
-      $done = [W]::TypeText([string]$c.text, [bool]$c.clear, [bool]$c.enter)
-      if (-not $done) { return @{ ok = $true; userBack = $true } }
+      $done = [W]::TypeText([IntPtr]::new([long]$info.handle), [string]$c.text, [bool]$c.clear, [bool]$c.enter)
+      if ($done -eq 1) { return @{ ok = $true; userBack = $true } }
+      if ($done -eq 2) { return @{ ok = $false; error = 'Roblox lost focus' } }
       return @{ ok = $true }
     }
     'snapshot' {
@@ -2039,7 +2068,7 @@ function Handle($c) {
 [Console]::Out.Flush()
 while (($line = [Console]::In.ReadLine()) -ne $null) {
   try { $res = Handle ($line | ConvertFrom-Json) } catch { $res = @{ ok = $false; error = $_.Exception.Message } }
-  [Console]::Out.WriteLine(($res | ConvertTo-Json -Compress))
+  [Console]::Out.WriteLine(($res | ConvertTo-Json -Compress -Depth 5))
   [Console]::Out.Flush()
 }
 `;

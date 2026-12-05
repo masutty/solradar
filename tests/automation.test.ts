@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { amountMatches, looksLike, nameMatches, planRound } from "../services/automation/match.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
+test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
 test("II never matches III", () => assert.ok(!nameMatches(["Fortune Potion II"], "Fortune Potion III")));
 test("size L is not the plain potion", () => assert.ok(!nameMatches(["Lucky Potion L", "Lucky Potion XL"], "Lucky Potion")));
 test("Heavenly Potion is not Heavenly Potion I", () => assert.ok(!nameMatches(["Heavenly Potion"], "Heavenly Potion I")));

@@ -16,6 +16,7 @@ export function normalizeName(s: string): string {
 
 export function nameMatches(reads: string[], expected: string): boolean {
     const want = normalizeName(expected);
+    if (!want) return false;
     return reads.some(read => normalizeName(read) === want);
 }
 

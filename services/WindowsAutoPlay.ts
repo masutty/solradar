@@ -8,7 +8,7 @@ import { Logger } from "../logger";
 import { settings } from "../settings";
 import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
-import { USER_BACK } from "./automation/disengage";
+import { USER_BACK, USER_MOVED } from "./automation/disengage";
 import { redactUserPaths } from "./paths";
 
 const logger = new Logger("SolRadar.WinAutoPlay");
@@ -21,7 +21,6 @@ const CONNECT_POLL_MS = 2_000;
 /** Clicks that never reached a focused Roblox window in a row before it gives up. */
 const MAX_UNFOCUSED = 3;
 
-const USER_MOVED = "you moved the mouse, so you are at the PC";
 
 type Say ={ logInfo(m: string): void; logWarn(m: string): void; };
 

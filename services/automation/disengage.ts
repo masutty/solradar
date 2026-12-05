@@ -10,6 +10,7 @@ import { Native } from "../../utils";
 const logger = new Logger("SolRadar.Disengage");
 
 export const USER_BACK = "you used the mouse or keyboard, so you are at the PC";
+export const USER_MOVED = "you moved the mouse, so you are at the PC";
 
 let warned = false;
 
