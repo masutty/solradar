@@ -102,7 +102,7 @@ export function DigitsRow() {
             title="Amount digits"
             description={
                 <>
-                    {taught} of 9 taught. Open the inventory with a test item selected in the first slot, then press Teach. It types 1 to 9 into the amount box and never uses the item. Do not touch the mouse while it runs.
+                    {taught} of 9 taught. Open the inventory with a test item selected, then press Teach. It types 1 to 9 into the amount box and never uses the item. Do not touch the mouse while it runs.
                     {progress !== null && <div style={{ color: COLORS.text }}>Teaching {Math.min(progress + 1, 9)} of 9</div>}
                     {message && <div style={{ color: COLORS.text }}>{message}</div>}
                 </>

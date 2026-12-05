@@ -9,7 +9,7 @@ import { findRobloxWindow } from "../WindowsAutoPlay";
 import { cropPng } from "./crop";
 import { armDisengage } from "./disengage";
 import { call, isStop } from "./helper";
-import { isTestItemName, NAME_VARIANTS, nameMatches, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { describeMatches, isTestItemName, NAME_VARIANTS, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
 import { AMOUNT_AREA, BUFF_GRID, AMOUNT_CLICK, SELECTED_INFO, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
 
@@ -67,14 +67,15 @@ export async function readSelectedInfo(): Promise<{ text: string; } | { error: s
 
 /**
  * Types 1 to 9 into the amount box and stores each crop of the whole amount area, the same area the runner compares.
- * Refuses, typing nothing, unless slot 1 shows `item`. Never presses Enter and never clicks Use. Returns an error message, or null when done.
+ * Refuses, typing nothing, unless the details panel shows the description of `item`. Never presses Enter and never clicks Use. Returns an error message, or null when done.
  */
 export async function teachDigits(item: Item, onProgress: (done: number) => void): Promise<string | null> {
     try {
         // Arming and clicking would hit a run that is going
         if (routineRun.get().status === "running") return "A routine is running, stop it first.";
         if (!isTestItemName(item.readName)) return `${TEST_ITEMS_NOTE}.`;
-        const { amountArea, amountClick, slotName, pickedAt } = templateParts();
+        if (!item.describe) return `Set the description of ${item.name} first.`;
+        const { amountArea, amountClick, selectedInfo, pickedAt } = templateParts();
 
         // The click on the Teach button must not count as the user coming back
         await armDisengage();
@@ -86,8 +87,9 @@ export async function teachDigits(item: Item, onProgress: (done: number) => void
         if (sizeMismatch(size, pickedAt)) return `Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.`;
 
         await call({ op: "snapshot", pid });
-        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [slotName], variants: NAME_VARIANTS });
-        if (!nameMatches(texts[0], item.readName)) return `Slot 1 does not show ${item.readName}. Open the inventory with it selected in the first slot.`;
+        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [selectedInfo], variants: NAME_VARIANTS });
+        // The amount box belongs to the selected item, and only its description tells Lucky Potion from Lucky Potion L
+        if (!describeMatches(texts[0], item.describe)) return `The selected item is not ${item.name}. Open the inventory and select it first.`;
 
         for (const [i, digit] of DIGITS.entries()) {
             onProgress(i);
