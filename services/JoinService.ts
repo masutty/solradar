@@ -17,6 +17,7 @@ import { executeAction } from "./ActionExecutor";
 import { BiomeDetector } from "./BiomeDetector";
 import { startBiomeDetection } from "./BiomeWatcher";
 import { startLeaveWatch, stopLeaveWatch } from "./LeaveWatcher";
+import { armDisengage } from "./automation/disengage";
 import { stopAllAutoPlay } from "./InputAutomation";
 import { linkWaitMs, scheduleTimelineCapture } from "./JoinTimeline";
 import { redactUserPath, redactUserPaths } from "./paths";
@@ -263,6 +264,7 @@ async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> 
     const tJoinStart = performance.now();
 
     stopAllAutoPlay("a snipe started");
+    if (settings.store.inputAutomationEnabled) armDisengage().catch(err => logger.warn("Could not arm disengage:", err));
 
     const tKillStart = performance.now();
     let killDurationMs: number | null = null;

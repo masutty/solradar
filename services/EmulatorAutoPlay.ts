@@ -9,6 +9,7 @@ import { PluginNative } from "@utils/types";
 import { Logger } from "../logger";
 import { settings } from "../settings";
 import { createAutoPlayStore } from "./AutoPlayState";
+import { isUserBack, USER_BACK } from "./automation/disengage";
 
 const logger = new Logger("SolRadar.AutoPlay");
 
@@ -39,6 +40,11 @@ export async function startAutoPlay(): Promise<void> {
     emulatorAutoPlay.update({ status: "tapping", note: `Tapping (${adbPlayX}, ${adbPlayY})` });
 
     while (Date.now() < end) {
+        if (await isUserBack()) {
+            if (emulatorAutoPlay.isCurrent(mine)) stopAutoPlay(USER_BACK);
+            return;
+        }
+
         const res = await Native.emulatorTap(ldpAdbPath, ldpAdbDeviceSerial, adbPlayX, adbPlayY);
         if (!emulatorAutoPlay.isCurrent(mine)) return;
 

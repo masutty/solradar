@@ -908,7 +908,7 @@ export async function findRobloxProcesses(): Promise<{ ok: true; processes: Robl
 }
 
 export type WinInputCommand =
-    | { op: "reset"; }
+    | { op: "reset" | "arm" | "idleInfo"; }
     | { op: "info" | "focus" | "maximize"; pid: number; }
     | { op: "click"; pid: number; fx: number; fy: number; }
     | { op: "capture"; pid: number; timeoutMs: number; };
@@ -1477,6 +1477,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
+using System.Threading;
 using System.Runtime.InteropServices;
 public static class W {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -1499,6 +1500,63 @@ public static class W {
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr e);
+
+  // --- Real input hook ---
+  // Runs on its own thread with a message loop. Callbacks stay trivial: a fast mouse sends about 1000 events a second and Windows drops slow hooks.
+  public delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public int x, y; }
+  [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc p, IntPtr mod, uint tid);
+  [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int c, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, uint m, IntPtr w, IntPtr l);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
+
+  public static volatile bool Armed;
+  public static volatile bool UserBack;
+  public static long LastRealMs;
+  public static long HookSeen;
+  static uint hookTid;
+
+  static long NowMs() { return (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000; }
+
+  static void Seen(bool injected) {
+    HookSeen++;
+    if (injected) return;
+    LastRealMs = NowMs();
+    if (Armed) UserBack = true;
+  }
+
+  public static void StartHook() {
+    ManualResetEvent ready = new ManualResetEvent(false);
+    Thread t = new Thread(delegate() {
+      hookTid = GetCurrentThreadId();
+      // MSLLHOOKSTRUCT.flags is at byte 12 (LLMHF_INJECTED = 1), KBDLLHOOKSTRUCT.flags at byte 8 (LLKHF_INJECTED = 0x10)
+      HookProc mp = delegate(int c, IntPtr w, IntPtr l) {
+        if (c >= 0) Seen((Marshal.ReadInt32(l, 12) & 1) != 0);
+        return CallNextHookEx(IntPtr.Zero, c, w, l);
+      };
+      HookProc kp = delegate(int c, IntPtr w, IntPtr l) {
+        if (c >= 0) Seen((Marshal.ReadInt32(l, 8) & 0x10) != 0);
+        return CallNextHookEx(IntPtr.Zero, c, w, l);
+      };
+      IntPtr mod = GetModuleHandle(null);
+      IntPtr hm = SetWindowsHookEx(14, mp, mod, 0);
+      IntPtr hk = SetWindowsHookEx(13, kp, mod, 0);
+      ready.Set();
+      MSG m;
+      while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+      UnhookWindowsHookEx(hm); UnhookWindowsHookEx(hk);
+      GC.KeepAlive(mp); GC.KeepAlive(kp);
+    });
+    t.IsBackground = true;
+    t.Start();
+    ready.WaitOne();
+  }
+
+  public static void StopHook() { PostThreadMessage(hookTid, 0x12, IntPtr.Zero, IntPtr.Zero); }
+
   public static IntPtr FindRobloxWindow(uint pid) {
     IntPtr found = IntPtr.Zero;
     EnumWindows(delegate(IntPtr h, IntPtr l) {
@@ -1513,6 +1571,7 @@ public static class W {
 }
 '@
 [W]::SetProcessDPIAware() | Out-Null
+[W]::StartHook()
 
 function Info($procId) {
   $h = [W]::FindRobloxWindow([uint32]$procId)
@@ -1606,8 +1665,29 @@ function UserMoved() {
   return ([Math]::Abs($pt.X - $script:last.X) -gt 4) -or ([Math]::Abs($pt.Y - $script:last.Y) -gt 4)
 }
 
+# Real input is detected by the hook, so this only checks the hook still delivers events: when it has been quiet, an injected zero move must reach it
+$script:seenCount = -1
+$script:seenAt = [DateTime]::UtcNow
+
+function HookAlive() {
+  $now = [DateTime]::UtcNow
+  if ([W]::HookSeen -ne $script:seenCount) { $script:seenCount = [W]::HookSeen; $script:seenAt = $now; return $true }
+  if (($now - $script:seenAt).TotalSeconds -lt 30) { return $true }
+  for ($try = 0; $try -lt 2; $try++) {
+    $before = [W]::HookSeen
+    [W]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 50
+    if ([W]::HookSeen -ne $before) { $script:seenCount = [W]::HookSeen; $script:seenAt = [DateTime]::UtcNow; return $true }
+    if ($try -eq 0) { [W]::StopHook(); [W]::StartHook() }
+  }
+  return $false
+}
+
 function Handle($c) {
   if ($c.op -eq 'reset') { $script:last = $null; return @{ ok = $true } }
+  if ($c.op -eq 'arm') { [W]::UserBack = $false; [W]::Armed = $true; $script:last = $null; return @{ ok = $true } }
+  if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; hookAlive = (HookAlive) } }
+  if ([W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus')) { return @{ ok = $true; userBack = $true } }
   if ($c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
   if ($c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }

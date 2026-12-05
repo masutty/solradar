@@ -8,6 +8,7 @@ import { Logger } from "../logger";
 import { settings } from "../settings";
 import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
+import { USER_BACK } from "./automation/disengage";
 import { redactUserPaths } from "./paths";
 
 const logger = new Logger("SolRadar.WinAutoPlay");
@@ -114,7 +115,6 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
     if (pid === null) return fail("no Roblox window");
 
     // From here on, a cursor that is not where we left it means the user is at the PC
-    await Native.winInput({ op: "reset" });
     await Native.winInput({ op: "info", pid });
     if (!current()) return;
 
@@ -123,6 +123,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
         const res = await Native.winInput({ op: "maximize", pid });
         if (!current()) return;
         if (res.userMoved) return fail(USER_MOVED);
+        if (res.userBack) return fail(USER_BACK);
         if (!res.ok) say.logWarn(`Maximize failed: ${res.error}`);
         else if (!res.maximized) say.logWarn("Roblox is still not maximized. Clicking anyway, the position may be off.");
         else say.logInfo(res.changed ? "Maximized the Roblox window." : "Roblox was already maximized.");
@@ -140,6 +141,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
         const res = await Native.winInput({ op: "click", pid, fx: s.winPlayX, fy: s.winPlayY });
         if (!current()) return;
         if (res.userMoved) return fail(USER_MOVED);
+        if (res.userBack) return fail(USER_BACK);
         if (!res.ok) return fail(`click failed: ${res.error}`);
 
         if (res.clicked) {

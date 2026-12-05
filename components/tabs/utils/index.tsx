@@ -8,6 +8,7 @@ import { Button, ButtonVariant } from "@components/Button";
 import { PluginNative } from "@utils/types";
 import { React, showToast } from "@webpack/common";
 
+import { armDisengage } from "../../../services/automation/disengage";
 import { closeGame, emulatorJoinLink, goToHome, joinLink, prepareAdb } from "../../../services/RobloxService";
 import { settings } from "../../../settings";
 import { JoinLockStore } from "../../../stores/JoinLockStore";
@@ -115,6 +116,7 @@ export function UtilsTab() {
                     // Getting ready again means the last snipe is over, so its lock must not block the next one
                     const hadLock = JoinLockStore.msRemaining() > 0;
                     JoinLockStore.release();
+                    await armDisengage();
                     const result = await prepareAdb(hasLink ? privateServerLink : undefined);
                     toastResult(result, hadLock ? "ADB prepared, join lock cleared" : "ADB prepared", "Something went wrong");
                 }}

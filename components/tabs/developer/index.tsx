@@ -11,6 +11,7 @@ import { React, RunningGameStore, showToast, TextInput, Tooltip } from "@webpack
 
 import { Logger } from "../../../logger";
 import { getRobloxProcess, joinUri, prepareAdb, rejoinUntilBiome, RejoinUntilBiomeHandle } from "../../../services/RobloxService";
+import { armDisengage } from "../../../services/automation/disengage";
 import { startWindowsAutoPlay } from "../../../services/WindowsAutoPlay";
 import { settings } from "../../../settings";
 import { clearFakeDefaultChanges, fakeDefaultChanges } from "../../../stores/defaultTriggers";
@@ -25,6 +26,7 @@ import { Note } from "../../ui/Note";
 import { Pill } from "../../ui/Pill";
 import { card, COLORS, descriptionText, labelText, rowCard, sectionTitle, tabColumn } from "../../ui/styles";
 import { Block } from "../settings/Block";
+import { AutomationDebug } from "./AutomationDebug";
 import { GitChangelog, GitPanel } from "./GitPanel";
 import { JoinSpeedStats } from "./JoinSpeedStats";
 
@@ -135,6 +137,8 @@ const FARM_URI = "roblox://experiences/start?placeId=15532962292";
 
 /** Joins a public Sol's RNG server and runs the Windows auto play on it, like a snipe would. */
 async function testWindowsAutoPlay() {
+    // The click on the test button already happened, so it must not count as the user being back
+    await armDisengage();
     const launchedAt = Date.now();
     await joinUri(FARM_URI);
     startWindowsAutoPlay({ launchedAt, uri: FARM_URI, say: { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) } })
@@ -196,7 +200,7 @@ export function DeveloperTab() {
                     defaultLabel="prepareAdb()"
                     defaultValue="roblox://experiences/start?placeId=15532962292"
                     placeholder="roblox://experiences/start?placeId=..."
-                    onAction={data => prepareAdb(data)}
+                    onAction={async data => { await armDisengage(); return prepareAdb(data); }}
                 />
                 <Button
                     size="small"
@@ -208,6 +212,7 @@ export function DeveloperTab() {
             </div>
             <AutoPlayControls />
             <DebugRow name="testWindowsAutoPlay()" hint="Joins a public Sol's RNG server, then runs the Windows auto play on it. Needs the master switch and Windows auto play on." onRun={testWindowsAutoPlay} />
+            <AutomationDebug />
             <DebugRow name="testMaximize()" hint="Maximizes the open Roblox window if it is not already." onRun={testMaximize} />
             <span style={{ ...descriptionText, padding: "0 4px" }}>Right-click a function button to edit its label and value.</span>
             <BiomeFarmer />
