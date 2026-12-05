@@ -14,13 +14,16 @@ export type AutoPlayState = {
     note: string | null;
     /** Why the last run ended, or null while it runs. */
     endedBecause: string | null;
+    /** Windows only: whether the run saw the game start. Null while unknown. */
+    entered: boolean | null;
+    enteredAt: number | null;
 };
 
 export type AutoPlayStore = ReturnType<typeof createAutoPlayStore>;
 
 /** The live state of one auto-play (emulator or Windows) that the UI can watch. */
 export function createAutoPlayStore() {
-    let state: AutoPlayState = { status: "idle", taps: 0, lastTapAt: null, note: null, endedBecause: null };
+    let state: AutoPlayState = { status: "idle", taps: 0, lastTapAt: null, note: null, endedBecause: null, entered: null, enteredAt: null };
     let run = 0;
     const listeners = new Set<(s: AutoPlayState) => void>();
 
@@ -39,7 +42,7 @@ export function createAutoPlayStore() {
         /** Starts a new run and returns its token. Starting cancels the run before it. */
         begin(note: string): number {
             run++;
-            update({ status: "waiting", taps: 0, lastTapAt: null, note, endedBecause: null });
+            update({ status: "waiting", taps: 0, lastTapAt: null, note, endedBecause: null, entered: null, enteredAt: null });
             return run;
         },
         isCurrent: (token: number) => token === run,

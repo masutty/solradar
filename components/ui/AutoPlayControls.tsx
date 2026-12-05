@@ -22,10 +22,11 @@ const STATUS: Record<"idle" | "waiting" | "tapping", { variant: PillVariant; lab
 };
 
 function AutoPlayRow({ title, store, onStop }: { title: string; store: AutoPlayStore; onStop: (reason: string) => void; }) {
-    const { status, taps, lastTapAt, note, endedBecause } = useAutoPlayState(store);
+    const { status, taps, lastTapAt, note, endedBecause, entered, enteredAt } = useAutoPlayState(store);
 
     const detail = status === "idle"
-        ? endedBecause ? `Last run ended: ${endedBecause} (${taps} clicks)` : "Has not run yet"
+        ? entered && enteredAt ? `In the game since ${new Date(enteredAt).toLocaleTimeString()} (${taps} clicks)`
+            : endedBecause ? `Last run ended: ${endedBecause} (${taps} clicks)` : "Has not run yet"
         : [note, taps > 0 && `${taps} clicks, last at ${new Date(lastTapAt!).toLocaleTimeString()}`].filter(Boolean).join(" · ");
 
     return (

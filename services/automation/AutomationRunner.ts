@@ -14,6 +14,7 @@ import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/Trigge
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
+import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
@@ -651,6 +652,13 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
     if (sizeMismatch(size, routine.pickedAt)) {
         throw { stop: `Roblox is ${size.w}x${size.h}, the routine was set up at ${routine.pickedAt.w}x${routine.pickedAt.h}` } satisfies Stop;
     }
+
+    // A routine clicks inside the game, so it never starts anywhere else
+    const enter = AutomationStore.enterGame();
+    if (!hasEnterGame(enter)) throw { stop: NEEDS_ENTER_GAME } satisfies Stop;
+    await snap(ctx);
+    const reads = await readEnterGame(cmd => send(ctx, cmd as Cmd), enter);
+    if (!seesPixels(reads.inGame, enter.inGame)) throw { stop: "Roblox is not in the game" } satisfies Stop;
 }
 
 // A line that was freed uses its next potion. A line is only freed by its own effect ending, so a line with an active effect is never used again.
@@ -831,6 +839,8 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
             await pause(ctx, 1000);
         }
         await watchUser(ctx);
+        // A Play click that never got into the game leaves nothing for a real run to click
+        if (hook && windowsAutoPlay.get().entered === false) throw { stop: "Click Play did not get into the game" } satisfies Stop;
 
         await prepare(ctx, routine, uri);
         if (hook) hook.pid = ctx.pid;
@@ -867,6 +877,9 @@ function lookup(plan: Plan, routineId = TEMPLATE_ROUTINE_ID) {
 export function startRoutineRun(snipe: Snipe): void {
     const auto = snipe.trigger.automation;
     if (!settings.store.inputAutomationEnabled || !auto?.enabled) return;
+
+    if (!settings.store.winAutoPlay) return snipe.logWarn("Routine: not started, Click Play is off, and a routine needs it to get into the game");
+    if (!hasEnterGame(AutomationStore.enterGame())) return snipe.logWarn(`Routine: not started, ${NEEDS_ENTER_GAME}`);
 
     const plan = AutomationStore.plan(auto.planId);
     const found = plan ? lookup(plan) : "the routine no longer exists";
@@ -911,6 +924,7 @@ async function testRun(routineId: string, stored: Plan | undefined, once: boolea
         if (!isTestItemName(item.readName)) return refuseTest(TEST_ITEMS_NOTE);
     }
     if (!settings.store.inputAutomationEnabled) return refuseTest("input automation is off");
+    if (!hasEnterGame(AutomationStore.enterGame())) return refuseTest(NEEDS_ENTER_GAME);
     const reason = problem(found.routine, found.plan, [...found.items.values()], once);
     if (reason) return refuseTest(reason);
 

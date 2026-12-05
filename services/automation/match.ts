@@ -70,6 +70,14 @@ export function colorNear(read: string, want: string, tolerance: number): boolea
     return !!a && !!b && a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
 }
 
+// How far each color channel may be from the picked color, for the Play and in-game pixels
+export const PIXEL_TOLERANCE = 30;
+
+/** True when there is one read per check and every read is near its check's color. An empty set never matches. */
+export function pixelsMatch(reads: string[], checks: { rgb: string; }[], tolerance: number): boolean {
+    return checks.length > 0 && reads.length === checks.length && checks.every((c, i) => colorNear(reads[i], c.rgb, tolerance));
+}
+
 /** Width and height of a base64 PNG, read from its header. Null when it is not a PNG. */
 export function pngSize(base64: string): { w: number; h: number; } | null {
     const bytes = atob(base64.slice(0, 44));

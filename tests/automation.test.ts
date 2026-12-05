@@ -2,7 +2,7 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
+import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { outcomeOf, pruneRuns, usedSummary } from "../services/automation/history.ts";
 import { describePlan, nextInLine, planProblem, startLines } from "../services/automation/plan.ts";
 
@@ -147,4 +147,21 @@ test("a plan needs lines, items, known items and whole numbers", () => {
     assert.match(planProblem(plan([it("w", 1.5)]), items), /limit/);
     assert.match(planProblem(plan([it("w", null, 0)]), items), /per use/);
     assert.equal(planProblem(plan([it("w", null, 3)]), items), null);
+});
+
+test("every pixel near its color matches", () => {
+    const checks = [{ rgb: "#102030" }, { rgb: "#ffffff" }];
+    assert.ok(pixelsMatch(["#1a2a3a", "#f0f0f0"], checks, PIXEL_TOLERANCE));
+});
+test("one far pixel fails the set", () => {
+    const checks = [{ rgb: "#102030" }, { rgb: "#ffffff" }];
+    assert.ok(!pixelsMatch(["#102030", "#808080"], checks, PIXEL_TOLERANCE));
+});
+test("an empty set or a missing read never matches", () => {
+    assert.ok(!pixelsMatch([], [], PIXEL_TOLERANCE));
+    assert.ok(!pixelsMatch(["#102030"], [{ rgb: "#102030" }, { rgb: "#ffffff" }], PIXEL_TOLERANCE));
+});
+test("a channel just past the tolerance fails", () => {
+    assert.ok(pixelsMatch(["#303030"], [{ rgb: "#121212" }], PIXEL_TOLERANCE));
+    assert.ok(!pixelsMatch(["#313030"], [{ rgb: "#121212" }], PIXEL_TOLERANCE));
 });

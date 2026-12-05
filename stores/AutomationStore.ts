@@ -109,10 +109,16 @@ export interface Plan {
     lines: PlanLine[];
 }
 
+export type PixelCheck = { at: Spot; rgb: string; };
+
+/** Pixels that prove where Roblox is. Picked on a maximized window of `pickedAt` size. */
+export interface EnterGame { play: PixelCheck[]; inGame: PixelCheck[]; pickedAt: { w: number; h: number; }; }
+
 export interface AutomationData {
     routines: Routine[];
     items: Item[];
     plans: Plan[];
+    enterGame?: EnterGame;
 }
 
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
@@ -132,6 +138,22 @@ function cleanPlan(raw: any): Plan | null {
     return { id: raw.id, name: raw.name, lines };
 }
 
+const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
+
+function cleanPixels(raw: any): PixelCheck[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+        .filter(p => isPercent(p?.at?.x) && isPercent(p.at.y) && typeof p.rgb === "string" && /^#[0-9a-f]{6}$/i.test(p.rgb))
+        .slice(0, 3)
+        .map(p => ({ at: { x: p.at.x, y: p.at.y }, rgb: p.rgb }));
+}
+
+function cleanEnterGame(raw: any): EnterGame | undefined {
+    if (!raw || typeof raw !== "object") return undefined;
+    const w = Number(raw.pickedAt?.w), h = Number(raw.pickedAt?.h);
+    return { play: cleanPixels(raw.play), inGame: cleanPixels(raw.inGame), pickedAt: { w: w > 0 ? w : 0, h: h > 0 ? h : 0 } };
+}
+
 let data: AutomationData = { routines: [], items: [], plans: [] };
 const listeners = new Set<() => void>();
 
@@ -142,6 +164,7 @@ export const automationStoreReady: Promise<void> = (async () => {
             routines: Array.isArray(stored?.routines) ? stored.routines : [],
             items: Array.isArray(stored?.items) ? stored.items : [],
             plans: Array.isArray(stored?.plans) ? stored.plans.map(cleanPlan).filter((p): p is Plan => p !== null) : [],
+            enterGame: cleanEnterGame(stored?.enterGame),
         };
     } catch (e) {
         logger.error("Failed to load automation data:", e);
@@ -191,6 +214,8 @@ export const AutomationStore = {
     plan: (id: string) => data.plans.find(p => p.id === id),
     savePlan: (p: Plan) => change({ ...data, plans: upsert(data.plans, clone(p)) }),
     deletePlan: (id: string) => change({ ...data, plans: data.plans.filter(p => p.id !== id) }),
+    enterGame: () => data.enterGame,
+    saveEnterGame: (e: EnterGame) => change({ ...data, enterGame: clone(e) }),
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
     /** The routines that use this item, so a delete can ask first. */

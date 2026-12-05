@@ -6,9 +6,13 @@
 
 import { Logger } from "../logger";
 import { settings } from "../settings";
+import { AutomationStore, EnterGame } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
 import { USER_BACK, USER_MOVED } from "./automation/disengage";
+import { hasEnterGame, readEnterGame, seesPixels } from "./automation/enterGame";
+import { call, isStop } from "./automation/helper";
+import { sizeMismatch } from "./automation/match";
 import { redactUserPaths } from "./paths";
 
 const logger = new Logger("SolRadar.WinAutoPlay");
@@ -20,7 +24,13 @@ const CONNECT_TIMEOUT_MS = 60_000;
 const CONNECT_POLL_MS = 2_000;
 /** Clicks that never reached a focused Roblox window in a row before it gives up. */
 const MAX_UNFOCUSED = 3;
-
+// The look at the game, how long Play may stay unseen before blind clicks start, and the whole wait
+const CHECK_MS = 700;
+const AFTER_CLICK_MS = 2_000;
+const PLAY_SEEN_BY_MS = 25_000;
+const ENTER_TOTAL_MS = 60_000;
+const BLIND_CLICKS = 3;
+const BLIND_GAP_MS = 3_000;
 
 export type Say = { logInfo(m: string): void; logWarn(m: string): void; };
 
@@ -99,6 +109,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
     const current = () => windowsAutoPlay.isCurrent(mine);
     const fail = (reason: string) => {
         say.logWarn(`Windows auto play stopped: ${reason}`);
+        windowsAutoPlay.update({ entered: false });
         stopWindowsAutoPlay(reason);
     };
 
@@ -127,6 +138,11 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
         else if (!res.maximized) say.logWarn("Roblox is still not maximized. Clicking anyway, the position may be off.");
         else say.logInfo(res.changed ? "Maximized the Roblox window." : "Roblox was already maximized.");
     }
+
+    await AutomationStore.load();
+    if (!current()) return;
+    const enter = AutomationStore.enterGame();
+    if (hasEnterGame(enter)) return enterTheGame({ pid, enter, say, current, fail });
 
     windowsAutoPlay.update({ note: `Waiting ${s.winPlayDelayMs}ms for the title screen` });
     await sleep(s.winPlayDelayMs);
@@ -160,4 +176,94 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say }: { launchedA
 
     say.logInfo(`Windows auto play done after ${windowsAutoPlay.get().taps} clicks.`);
     stopWindowsAutoPlay("duration reached");
+}
+
+// Looks at the window with pixels only, and clicks Play when the title screen shows. The only clicks are
+// the Play click after a look that matched Play, and a blind click after a look that matched neither.
+// Each click follows a fresh look that did not match the game, and the first look that does ends it.
+async function enterTheGame({ pid, enter, say, current, fail }: {
+    pid: number; enter: EnterGame; say: Say; current: () => boolean; fail: (reason: string) => void;
+}): Promise<void> {
+    const s = settings.store;
+    let unfocused = 0;
+
+    const clickPlay = async (): Promise<boolean> => {
+        const res = await call<{ clicked?: boolean; x?: number; y?: number; }>({ op: "click", pid, fx: s.winPlayX, fy: s.winPlayY });
+        if (!current()) return false;
+        if (res.clicked) {
+            unfocused = 0;
+            windowsAutoPlay.update({ status: "tapping", taps: windowsAutoPlay.get().taps + 1, lastTapAt: Date.now() });
+            return true;
+        }
+        if (++unfocused >= MAX_UNFOCUSED) {
+            fail("Roblox would not come to the front (is the PC locked?), so nothing was clicked");
+            return false;
+        }
+        say.logWarn("Roblox did not come to the front, skipped a click.");
+        return true;
+    };
+
+    try {
+        const size = await call<{ w: number; h: number; }>({ op: "info", pid });
+        if (!current()) return;
+        if (enter.pickedAt.w && sizeMismatch(size, enter.pickedAt, 40)) {
+            say.logWarn(`Roblox is ${size.w}x${size.h}, the pixels were picked at ${enter.pickedAt.w}x${enter.pickedAt.h}. Checking anyway.`);
+        }
+
+        const startedAt = Date.now();
+        const endsAt = startedAt + ENTER_TOTAL_MS;
+        let playSeen = false;
+        let blind = 0;
+        let lastBlindAt = 0;
+        windowsAutoPlay.update({ note: "Looking for the Play button" });
+
+        while (Date.now() < endsAt) {
+            // A look only copies the screen, so it never moves the cursor or takes the focus
+            const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+            if (!current()) return;
+
+            if (look.visible) {
+                const reads = await readEnterGame(call, enter);
+                if (!current()) return;
+
+                if (seesPixels(reads.inGame, enter.inGame)) {
+                    say.logInfo(`In the game after ${windowsAutoPlay.get().taps} clicks.`);
+                    windowsAutoPlay.update({ entered: true, enteredAt: Date.now() });
+                    return stopWindowsAutoPlay("In the game");
+                }
+
+                if (seesPixels(reads.play, enter.play)) {
+                    if (!playSeen) say.logInfo("Saw the Play button.");
+                    playSeen = true;
+                    windowsAutoPlay.update({ note: "Clicking Play" });
+                    if (!await clickPlay()) return;
+                    say.logInfo(`Clicked Play (${windowsAutoPlay.get().taps}).`);
+                    await sleep(AFTER_CLICK_MS);
+                    if (!current()) return;
+                    windowsAutoPlay.update({ note: "Waiting for the game" });
+                    continue;
+                }
+
+                const now = Date.now();
+                if (!playSeen && now - startedAt >= PLAY_SEEN_BY_MS && blind < BLIND_CLICKS && now - lastBlindAt >= BLIND_GAP_MS) {
+                    blind++;
+                    lastBlindAt = now;
+                    windowsAutoPlay.update({ note: `Never saw Play, blind click ${blind} of ${BLIND_CLICKS}` });
+                    if (!await clickPlay()) return;
+                    say.logInfo(`Never saw the Play button, blind click ${blind} of ${BLIND_CLICKS}.`);
+                }
+            } else {
+                windowsAutoPlay.update({ note: "Roblox is hidden or covered, waiting" });
+            }
+
+            await sleep(CHECK_MS);
+            if (!current()) return;
+        }
+    } catch (err) {
+        if (!current()) return;
+        return fail(isStop(err) ? err.stop : `could not look at the game: ${(err as Error).message}`);
+    }
+
+    say.logWarn("Gave up: the game never showed.");
+    fail("Could not see the game start");
 }
