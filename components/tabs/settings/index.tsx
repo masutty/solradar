@@ -27,7 +27,7 @@ import { ChipKind } from "../../ui/IdChipInput";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { Note } from "../../ui/Note";
 import { COLORS, descriptionText } from "../../ui/styles";
-import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
+import { AutomationWebhookEvents, AutomationWebhookUrl } from "./AutomationWebhook";
 import { GroupKey, Items, Routines, sectionNavContext, StatusCard, WindowsOverview } from "./AutoPop";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
@@ -566,10 +566,9 @@ function useInputAutomationGroups(): GroupEntry[] {
                     { id: "winPlayIntervalMs", label: "Blind click: time between clicks (ms)", description: "Only used when no pixels are picked.", tech: true },
                     { id: "winPlayDurationMs", label: "Blind click: how long to keep clicking (ms)", description: "Only used when no pixels are picked. Stops so it does not keep clicking inside the game.", tech: true },
                     { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
-                    { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
+                    { key: "automationWebhookUrl", search: "webhook url send test message global", node: <AutomationWebhookUrl /> },
                     { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
                     { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
-                    { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
                     { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
                     { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
                 ] },

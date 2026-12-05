@@ -5,7 +5,7 @@
  */
 
 import { Button } from "@components/Button";
-import { Checkbox, React, showToast } from "@webpack/common";
+import { Checkbox, React, showToast, TextInput, Tooltip } from "@webpack/common";
 
 import { AUTOMATION_WEBHOOK_EVENTS, AutomationEvent, settings } from "../../../settings";
 import { automationWebhookUrl, sendAutomationEvent } from "../../../services/automation/webhook";
@@ -44,13 +44,22 @@ export function AutomationWebhookEvents() {
     );
 }
 
-export function AutomationWebhookTest() {
-    // Reads the settings so the button follows the URL fields
-    settings.use(["automationWebhookUrl", "globalWebhookUrl"]);
+// The URL field and its test button share one row
+export function AutomationWebhookUrl() {
+    const stored = settings.use(["automationWebhookUrl", "globalWebhookUrl"]).automationWebhookUrl ?? "";
+    const [raw, setRaw] = React.useState(stored);
     const [busy, setBusy] = React.useState(false);
-    const url = automationWebhookUrl();
+    React.useEffect(() => setRaw(stored), [stored]);
+
+    // Saved after a short pause, like the other text settings
+    React.useEffect(() => {
+        if (raw === stored) return;
+        const t = setTimeout(() => { settings.store.automationWebhookUrl = raw.trim(); }, 400);
+        return () => clearTimeout(t);
+    }, [raw]);
 
     const send = async () => {
+        settings.store.automationWebhookUrl = raw.trim();
         setBusy(true);
         try {
             await sendAutomationEvent("started", { title: "Routine started", lines: ["This is a test message from SolRadar."] }, true);
@@ -62,13 +71,26 @@ export function AutomationWebhookTest() {
         }
     };
 
+    const canSend = !!raw.trim() || !!automationWebhookUrl();
+
     return (
-        <div style={{ ...rowCard, justifyContent: "space-between", gap: 12 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                <span style={labelText}>Send a test message</span>
-                <span style={descriptionText}>{url ? "Posts a sample message to the webhook." : "Set a webhook URL here or a global webhook first."}</span>
+        <div style={{ ...rowCard, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={labelText}>Webhook URL</span>
+                <span style={descriptionText}>Leave empty to use the global webhook.</span>
             </div>
-            <Button size="small" variant="primary" disabled={!url || busy} onClick={send}>Send test</Button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                    <TextInput value={raw} placeholder="https://discord.com/api/webhooks/..." onChange={setRaw} />
+                </div>
+                <Tooltip text={canSend ? "Posts a sample message to the webhook" : "Set a webhook URL here or a global webhook first"}>
+                    {props => (
+                        <span {...props} style={{ flexShrink: 0 }}>
+                            <Button size="small" variant="secondary" disabled={!canSend || busy} onClick={send}>Send test</Button>
+                        </span>
+                    )}
+                </Tooltip>
+            </div>
         </div>
     );
 }
