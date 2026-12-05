@@ -2,7 +2,7 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
 
@@ -306,3 +306,6 @@ test("an amount box that reads 1 matches 1", () => assert.ok(amountReadMatches([
 test("an amount box that reads 10 never matches 1", () => assert.ok(!amountReadMatches(["10"], 1)));
 test("one read of another amount blocks the skip", () => assert.ok(!amountReadMatches(["1", "11"], 1)));
 test("an unreadable amount box never matches", () => assert.ok(!amountReadMatches(["", " "], 1)));
+test("an empty read holds the amount this run put in the box", () => assert.ok(amountHolds(["", "", ""], 1, 1)));
+test("an empty read holds nothing when the run did not set the box", () => assert.ok(!amountHolds(["", ""], 1, null)));
+test("a read of another amount never holds, even when the run set the box", () => assert.ok(!amountHolds(["", "10"], 1, 1)));

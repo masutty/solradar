@@ -26,6 +26,15 @@ export function amountReadMatches(reads: string[], amount: number): boolean {
     return seen.length > 0 && seen.every(r => r === String(amount));
 }
 
+/**
+ * Whether the amount box holds `amount`. OCR often reads a lone digit as nothing, so an empty read counts when this run
+ * itself put `known` in the box with no input since. A read of anything else never counts.
+ */
+export function amountHolds(reads: string[], amount: number, known: number | null): boolean {
+    if (amountReadMatches(reads, amount)) return true;
+    return known === amount && reads.every(r => r.trim() === "");
+}
+
 export function normalizeDescribe(s: string): string {
     return s.toLowerCase().replace(/[l1|]/g, "i").replace(/[^a-z0-9]/g, " ").replace(/\s+/g, " ").trim();
 }

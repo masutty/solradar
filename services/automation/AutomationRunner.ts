@@ -18,7 +18,7 @@ import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./ent
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { layoutProblem } from "./layout";
-import { amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { planForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
@@ -69,7 +69,8 @@ interface Ctx {
     // Set once the amount was typed in this item pass
     amountTyped: boolean;
     // The slot of the last pass that used its item, kept for a repeat use of the same item. Any click or typing in between clears it.
-    repeat: { itemId: string; slot: NonNullable<Ctx["slot"]>; } | null;
+    // The slot of the last use and the amount known to be in the box, kept only while no other input happened
+    repeat: { itemId: string; slot: NonNullable<Ctx["slot"]>; amount: number | null; } | null;
     // Set once the amount box was read as the wanted amount in this item pass
     amountRead: boolean;
     // Set once the amount check passed in this item pass, because the amount was typed or read. The Use gate needs it.
@@ -739,7 +740,7 @@ async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, sp
     ctx.onSpend = onSpend;
     try {
         const result = await runSteps(ctx, perItem);
-        if (result === "done" && ctx.spent && ctx.slot) ctx.repeat = { itemId: item.id, slot: ctx.slot };
+        if (result === "done" && ctx.spent && ctx.slot) ctx.repeat = { itemId: item.id, slot: ctx.slot, amount: ctx.amountTyped || ctx.amountRead ? ctx.amount : null };
         return result;
     } finally {
         ctx.item = null;
@@ -777,7 +778,7 @@ async function fastRepeat(ctx: Ctx, perItem: Step[], item: Item, amount: number,
             !nameMatches(tile, item.readName) && `slot name read ${JSON.stringify(tile)}`,
             panel.some(read => looksLike(read, "Empty")) && "panel shows Empty",
             !describeMatches(panel, item.describe) && `description read ${JSON.stringify(panel)}`,
-            !amountReadMatches(box, amount) && `amount read ${JSON.stringify(box)}`,
+            !amountHolds(box, amount, kept.amount) && `amount read ${JSON.stringify(box)}`,
         ].filter(Boolean);
         if (misses.length) {
             ctx.say.logInfo(`Fast repeat: running every step, ${misses.join("; ")}`);
@@ -790,7 +791,8 @@ async function fastRepeat(ctx: Ctx, perItem: Step[], item: Item, amount: number,
         // The item ran out between the reads and the gate, before any click: the full steps find out
         if (result === "out" && !ctx.spent) return false;
         if (result !== "done" || !ctx.spent) throw { stop: `The click path finished ${item.name} without using it` } satisfies Stop;
-        ctx.repeat = { itemId: item.id, slot: kept.slot };
+        // Use leaves the amount box as it was, so the known amount carries over
+        ctx.repeat = { itemId: item.id, slot: kept.slot, amount: kept.amount };
         return true;
     } finally {
         ctx.item = null;
