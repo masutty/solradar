@@ -62,7 +62,7 @@ export function AutomationWebhookUrl() {
         settings.store.automationWebhookUrl = raw.trim();
         setBusy(true);
         try {
-            await sendAutomationEvent("started", { title: "Routine started", lines: ["This is a test message from SolRadar."] }, true);
+            await sendAutomationEvent("finished", { title: "Test message", lines: ["Routine: Example routine", "Lucky Potion: used 1 of 2", "Reason: this is a test from SolRadar"] }, true);
             showToast({ text: "Test message sent", variant: "success" });
         } catch (err) {
             showToast({ text: `Could not send: ${(err as Error).message}`, variant: "critical" });

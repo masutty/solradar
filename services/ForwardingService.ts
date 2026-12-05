@@ -10,7 +10,7 @@ import { settings } from "../settings";
 import { isLocalIcon, resolveIcon } from "../stores/IconStore";
 import { hasBiomeStatus } from "../stores/TriggerStore";
 import { parseCsv, sendWebhook } from "../utils";
-import { buildForwardPayload, ForwardKind, ICON_ATTACHMENT } from "./forwardMessage";
+import { buildForwardPayload, ForwardKind, ICON_ATTACHMENT, withComponents } from "./forwardMessage";
 import { hasBypass } from "./scope";
 
 const logger = new Logger("SolRadar:Forwarding");
@@ -107,16 +107,5 @@ export async function forwardSnipe(snipe: Snipe, kind: ForwardKind = "match"): P
         const { message } = (err as Error);
         logger.error(`[${trigger.name}] Forward failed: ${message}`);
         snipe.logError(`Forward failed: ${message}`);
-    }
-}
-
-/** Webhooks that do not belong to an app only send components when the URL asks for them */
-function withComponents(url: string): string {
-    try {
-        const parsed = new URL(url);
-        parsed.searchParams.set("with_components", "true");
-        return parsed.toString();
-    } catch {
-        return url;
     }
 }

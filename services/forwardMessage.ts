@@ -93,13 +93,25 @@ const userMessageBlock = (i: ForwardInput) => {
 
 // --- Components V2 pieces ---
 
-const text = (content: string) => ({ type: 10, content });
-const separator = () => ({ type: 14, divider: true, spacing: 1 });
+export const text = (content: string) => ({ type: 10, content });
+export const separator = () => ({ type: 14, divider: true, spacing: 1 });
 const thumbnail = (url: string) => ({ type: 11, media: { url } });
 const linkButton = (label: string, url: string) => ({ type: 2, style: 5, label, url });
 const actionRow = (buttons: object[]) => ({ type: 1, components: buttons });
 const section = (content: string, accessory: object) => ({ type: 9, components: [text(content)], accessory });
-const container = (components: object[], color: number) => ({ type: 17, accent_color: color, components });
+export const container = (components: object[], color: number) => ({ type: 17, accent_color: color, components });
+export const mediaGallery = (url: string) => ({ type: 12, items: [{ media: { url } }] });
+
+/** Webhooks that do not belong to an app only send components when the URL asks for them */
+export function withComponents(url: string): string {
+    try {
+        const parsed = new URL(url);
+        parsed.searchParams.set("with_components", "true");
+        return parsed.toString();
+    } catch {
+        return url;
+    }
+}
 
 function buttonsOf(i: ForwardInput): object[] {
     const { show } = i.forwarding;

@@ -8,6 +8,7 @@ import type { Snipe } from "../../models/Snipe";
 import { AUTOMATION_WEBHOOK_EVENTS, AutomationEvent, settings } from "../../settings";
 import { expectedBiomes, formatBiomes } from "../../stores/TriggerStore";
 import { sendWebhook } from "../../utils";
+import { COMPONENTS_V2_FLAG, container, mediaGallery, separator, text, withComponents } from "../forwardMessage";
 
 const COLORS: Record<AutomationEvent, number> = {
     started: 0x5865F2,
@@ -23,6 +24,52 @@ const COLORS: Record<AutomationEvent, number> = {
 const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", "outOfItem"]);
 
 const SCREENSHOT_FILE = "screenshot.png";
+
+const EMOJI: Record<AutomationEvent, string> = {
+    started: "▶️",
+    finished: "🏁",
+    storageFull: "📦",
+    outOfItem: "🧪",
+    checkFailed: "⚠️",
+    userBack: "👋",
+    itemUsed: "✨",
+};
+
+// Lines with these labels describe the run. The other lines are per-item counts and go in their own block.
+const FACTS = ["Trigger", "Biome", "Routine", "Item"];
+
+const escapeMd = (s: string) => s.replace(/([\*_`~|[\]<>])/g, "\$1");
+
+function factLine(line: string): string | null {
+    const m = /^([^:]+): (.*)$/.exec(line);
+    return m && FACTS.includes(m[1]) ? `**${m[1]}:** ${escapeMd(m[2])}` : null;
+}
+
+/** The message as a components v2 card: title, facts, item counts, reason, picture, time. */
+function card(kind: AutomationEvent, title: string, lines: string[], picture: boolean): object {
+    const facts: string[] = [];
+    const counts: string[] = [];
+    let reason = "";
+    for (const line of lines) {
+        const fact = factLine(line);
+        if (line.startsWith("Reason: ")) reason = line.slice("Reason: ".length);
+        else if (fact) facts.push(fact);
+        else counts.push(`- ${escapeMd(line)}`);
+    }
+
+    const parts: object[] = [text(`### ${EMOJI[kind]} ${escapeMd(title)}`)];
+    if (facts.length) parts.push(separator(), text(facts.join("\n")));
+    if (counts.length) parts.push(separator(), text(["**Items**", ...counts].join("\n")));
+    if (reason) parts.push(separator(), text(`**Why**\n> ${escapeMd(reason)}`));
+    if (picture) parts.push(separator(), mediaGallery(`attachment://${SCREENSHOT_FILE}`));
+    parts.push(separator(), text(`-# <t:${Math.floor(Date.now() / 1000)}:R> · SolRadar`));
+
+    return {
+        flags: COMPONENTS_V2_FLAG,
+        allowed_mentions: { parse: [] },
+        components: [container(parts, COLORS[kind])],
+    };
+}
 
 /** Whether the user wants this event. A key added later reads its default. */
 export const eventOn = (kind: AutomationEvent) => ({ ...AUTOMATION_WEBHOOK_EVENTS, ...settings.store.automationWebhookEvents })[kind];
@@ -48,18 +95,19 @@ export async function sendAutomationEvent(
         : info.lines;
     const withPicture = Boolean(info.png) && WITH_SCREENSHOT.has(kind) && settings.store.automationWebhookScreenshot;
 
-    const body = {
-        embeds: [{
-            title: info.title,
-            description: lines.join("\n"),
-            color: COLORS[kind],
-            timestamp: new Date().toISOString(),
-            image: withPicture ? { url: `attachment://${SCREENSHOT_FILE}` } : undefined,
-            footer: { text: "SolRadar" },
-        }],
-    };
-
-    await sendWebhook(url, JSON.stringify(body), withPicture ? `data:image/png;base64,${info.png}` : undefined, SCREENSHOT_FILE);
+    const post = (picture: boolean) => sendWebhook(
+        withComponents(url),
+        JSON.stringify(card(kind, info.title, lines, picture)),
+        picture ? `data:image/png;base64,${info.png}` : undefined,
+        SCREENSHOT_FILE,
+    );
+    try {
+        await post(withPicture);
+    } catch (err) {
+        // Discord may refuse the file next to the card: the message matters more than the picture
+        if (!withPicture) throw err;
+        await post(false);
+    }
 }
 
 /** Whether a kind takes a screenshot, so the runner skips the capture when it would not be sent. */
