@@ -26,7 +26,9 @@ import { badge, card, chip, COLORS, descriptionText, labelText } from "../../ui/
 export type GroupKey = "windows" | "emulator";
 
 /** Lets a page switch the page of the side menu. */
-export const SectionNavContext = React.createContext<(id: string) => void>(() => { });
+// Made on first use: React from webpack is not there yet when the plugin file loads
+let sectionNav: React.Context<(id: string) => void> | null = null;
+export const sectionNavContext = () => sectionNav ??= React.createContext<(id: string) => void>(() => { });
 
 const NEEDS_STEP_1 = "Finish 1. Enter the game first";
 
@@ -234,7 +236,7 @@ function useSetupSteps(): Step[] {
 export function WindowsOverview() {
     const runs = useRunHistory();
     const steps = useSetupSteps();
-    const go = React.useContext(SectionNavContext);
+    const go = React.useContext(sectionNavContext());
     const next = steps.findIndex(step => !step.done);
     const last = runs[runs.length - 1];
 

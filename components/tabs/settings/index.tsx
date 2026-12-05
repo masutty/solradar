@@ -28,7 +28,7 @@ import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSiz
 import { Note } from "../../ui/Note";
 import { COLORS, descriptionText } from "../../ui/styles";
 import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
-import { GroupKey, Items, Routines, SectionNavContext, StatusCard, WindowsOverview } from "./AutoPop";
+import { GroupKey, Items, Routines, sectionNavContext, StatusCard, WindowsOverview } from "./AutoPop";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
@@ -616,9 +616,10 @@ function openGroup(key: GroupKey): void {
 function SectionPages({ sections }: { sections: GroupSection[]; }) {
     const [activeId, setActiveId] = React.useState(sections[0].id);
     const active = sections.find(sec => sec.id === activeId) ?? sections[0];
+    const NavContext = sectionNavContext();
 
     return (
-        <SectionNavContext.Provider value={setActiveId}>
+        <NavContext.Provider value={setActiveId}>
             <ModalContent style={{ padding: 0, overflow: "hidden" }}>
                 <div className="vc-sora-editor-body">
                     <nav className="vc-sora-editor-nav vc-sora-thin-scroll">
@@ -644,7 +645,7 @@ function SectionPages({ sections }: { sections: GroupSection[]; }) {
                     </ScrollerThin>
                 </div>
             </ModalContent>
-        </SectionNavContext.Provider>
+        </NavContext.Provider>
     );
 }
 
