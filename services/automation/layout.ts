@@ -24,7 +24,7 @@ export const LAYOUT_POINTS: Record<LayoutKey, { label: string; kind: "spot" | "a
     ROLL_AREA: { label: "Roll button text", kind: "area" },
     AUTO_ROLL_AREA: { label: "Auto roll button", kind: "area" },
     BUFF_BAR: { label: "Buff bar", kind: "area" },
-    BUFF_FIRST: { label: "Rightmost buff", kind: "spot" },
+    BUFF_FIRST: { label: "Rightmost buff", kind: "area" },
     BUFF_SECOND: { label: "Next buff to the left", kind: "spot" },
     BUFF_PLUS_AREA: { label: "Buff bar +", kind: "area" },
 };
@@ -48,17 +48,21 @@ const DEFAULT_SPOTS: Record<LayoutKey, Spot | Area> = {
     ROLL_AREA: { x: 47.66, y: 89.49, w: 4.69, h: 3.77 },
     AUTO_ROLL_AREA: { x: 35.83, y: 89.69, w: 7.19, h: 3.57 },
     BUFF_BAR: { x: 60.4, y: 93.6, w: 39.6, h: 6.4 },
-    BUFF_FIRST: { x: 97.27, y: 95.94 },
-    BUFF_SECOND: { x: 94.48, y: 95.94 },
+    // The whole rightmost tile, and the center of the next tile to its left
+    BUFF_FIRST: { x: 97.07, y: 94.3, w: 2.79, h: 5.3 },
+    BUFF_SECOND: { x: 95.675, y: 96.95 },
     // Only where the collapsed bar shows its +, because across the whole bar the + scores 0.86 on the - of the open bar
     BUFF_PLUS_AREA: { x: 78.02, y: 95.34, w: 1.77, h: 2.97 },
 };
 
 const BUFF_CELLS = 20;
-// The stored icon is a strip from the clean middle of a cell, away from the countdown and the count. Offsets from the rightmost buff.
-const STRIP = { dx: 0.16, dy: 0.39, w: 1.77, h: 1.09 };
-// The whole tile as the gallery shows it
-const CELL_VIEW = { dx: -0.2, dy: -1.64, h: 5.3 };
+// Where the buff grid starts, the stored icon strip (a clean part of the tile, away from the countdown and the count) and the tile itself,
+// as fractions of the built-in 1920x1009 tile box (2.79 by 5.3). They apply to the picked tile's own box, never to window percents.
+const TILE = { w: 2.79, h: 5.3 };
+const FRACTION = {
+    gridX: 0.2 / TILE.w, gridY: (95.94 - 94.3) / TILE.h,
+    stripDx: 0.16 / TILE.w, stripY: (96.33 - 94.3) / TILE.h, stripW: 1.77 / TILE.w, stripH: 1.09 / TILE.h,
+};
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -101,7 +105,8 @@ export function layoutProblem(layout: GameLayout | null): string | null {
     const { pickedAt, spots, missing } = resolveLayout(layout);
     if (missing.length) return `Game layout: pick ${LAYOUT_POINTS[missing[0]].label} for ${pickedAt.w}x${pickedAt.h}`;
     if (spots.SLOT_SECOND.x <= spots.SLOT_CLICK.x) return "Game layout: the second slot must be right of the first slot";
-    if (spots.BUFF_SECOND.x >= spots.BUFF_FIRST.x) return "Game layout: the next buff must be left of the rightmost buff";
+    const tile = spots.BUFF_FIRST as Area;
+    if (spots.BUFF_SECOND.x >= tile.x + tile.w / 2) return "Game layout: the next buff must be left of the rightmost buff";
     return null;
 }
 
@@ -110,16 +115,17 @@ export function effectiveLayout(layout: GameLayout | null) {
     const { pickedAt, spots, missing } = resolveLayout(layout);
     const spot = (k: LayoutKey) => spots[k] as Spot;
     const area = (k: LayoutKey) => spots[k] as Area;
-    const first = spot("BUFF_FIRST");
+    const tile = area("BUFF_FIRST");
+    const first = { x: round2(tile.x + tile.w * FRACTION.gridX), y: round2(tile.y + tile.h * FRACTION.gridY) };
     return {
         pickedAt,
         missing,
         spot,
         area,
         slotPitch: round2(spot("SLOT_SECOND").x - spot("SLOT_CLICK").x),
-        buffGrid: { first, pitchX: round2(spot("BUFF_SECOND").x - first.x), cells: BUFF_CELLS },
-        buffStrip: { dx: STRIP.dx, w: STRIP.w, y: round2(first.y + STRIP.dy), h: STRIP.h },
-        buffCellView: { dx: CELL_VIEW.dx, y: round2(first.y + CELL_VIEW.dy), h: CELL_VIEW.h },
+        buffGrid: { first, pitchX: round2(spot("BUFF_SECOND").x - (tile.x + tile.w / 2)), cells: BUFF_CELLS },
+        buffStrip: { dx: round2(tile.w * FRACTION.stripDx), w: round2(tile.w * FRACTION.stripW), y: round2(tile.y + tile.h * FRACTION.stripY), h: round2(tile.h * FRACTION.stripH) },
+        buffCellView: { dx: round2(first.x - tile.x) * -1, y: tile.y, h: tile.h },
     };
 }
 
