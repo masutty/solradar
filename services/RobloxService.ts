@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { showNotification } from "@api/Notifications";
+import { showNotification } from "./heldNotifications";
 import { PluginNative } from "@utils/types";
 import type { RunningGame } from "@vencord/discord-types";
 import { RunningGameStore } from "@webpack/common";

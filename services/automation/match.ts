@@ -119,7 +119,7 @@ export function isTestItemName(readName: string): boolean {
     return !!got && TEST_ITEM_NAMES.some(name => normalizeName(name) === got);
 }
 
-export const GONE_HOLD_MS = 8000;
+export const GONE_HOLD_MS = 2000;
 
 /** Folds one probe into "the icon has been gone since". It counts as gone only once every probe for `holdMs` agreed. */
 export function settleGone(since: number | null, gone: boolean, now: number, holdMs = GONE_HOLD_MS): { since: number | null; settled: boolean; } {

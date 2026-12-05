@@ -52,12 +52,12 @@ test("only the approved test items are allowed", () => {
 test("gone needs every probe for the hold time", () => {
     let r = settleGone(null, true, 1000);
     assert.deepEqual(r, { since: 1000, settled: false });
-    r = settleGone(r.since, true, 8999);
+    r = settleGone(r.since, true, 2999);
     assert.ok(!r.settled);
-    r = settleGone(r.since, false, 9000);
+    r = settleGone(r.since, false, 3000);
     assert.deepEqual(r, { since: null, settled: false });
-    r = settleGone(r.since, true, 9500);
-    r = settleGone(r.since, true, 17500);
+    r = settleGone(r.since, true, 3500);
+    r = settleGone(r.since, true, 5500);
     assert.ok(r.settled);
 });
 test("single digit amounts a plan types", () => {
