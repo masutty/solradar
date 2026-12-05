@@ -907,11 +907,25 @@ export async function findRobloxProcesses(): Promise<{ ok: true; processes: Robl
     }
 }
 
+/** A rectangle in percent of the Roblox client area. */
+export type Area = { x: number; y: number; w: number; h: number; };
+/** A point in percent of the Roblox client area. */
+export type Spot = { x: number; y: number; };
+/** Equal cells in a row: the first cell starts at `first` and each next one is `pitchX` further (negative goes left). */
+export type Grid = { first: Spot; pitchX: number; cells: number; };
+
 export type WinInputCommand =
     | { op: "reset" | "arm" | "idleInfo"; }
     | { op: "info" | "focus" | "maximize"; pid: number; }
     | { op: "click"; pid: number; fx: number; fy: number; }
-    | { op: "capture"; pid: number; timeoutMs: number; };
+    | { op: "capture"; pid: number; timeoutMs: number; }
+    | { op: "key"; pid: number; vk: number; runId?: number; }
+    | { op: "type"; pid: number; text: string; clear: boolean; enter: boolean; runId?: number; }
+    | { op: "snapshot"; pid: number; save?: boolean; park?: Spot; runId?: number; }
+    | { op: "pixel"; at: Spot; runId?: number; }
+    | { op: "loadTemplate"; templateId: string; png: string; runId?: number; }
+    | { op: "findImage"; templateId: string; area: Area; grid?: Grid; runId?: number; }
+    | { op: "frameDiff"; area: Area; since: number; runId?: number; };
 
 let inputHost: ChildProcessWithoutNullStreams | null = null;
 let hostReady: Promise<void> | null = null;
@@ -1474,8 +1488,12 @@ export async function restoreFromRestorePoint(_: IpcMainInvokeEvent, index: numb
 // Runs once and answers one JSON line per command. Compiling the Win32 helper takes about a second, so it stays alive between clicks.
 const INPUT_HOST_SCRIPT = `
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Text;
 using System.Threading;
 using System.Runtime.InteropServices;
@@ -1500,6 +1518,8 @@ public static class W {
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr e);
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+  [DllImport("user32.dll")] static extern short VkKeyScan(char c);
 
   // --- Real input hook ---
   // Runs on its own thread with a message loop. Callbacks stay trivial: a fast mouse sends about 1000 events a second and Windows drops slow hooks.
@@ -1558,10 +1578,168 @@ public static class W {
     });
     t.IsBackground = true;
     t.Start();
-    ready.WaitOne();
+    // A hook thread that dies before signalling must not hang the helper. HookInstalled stays false then.
+    ready.WaitOne(5000);
   }
 
   public static void StopHook() { PostThreadMessage(hookTid, 0x12, IntPtr.Zero, IntPtr.Zero); }
+
+  // --- Keys ---
+  // Scan codes matter: Roblox ignores keys sent with a zero scan code.
+  public static void Key(int vk, bool up) {
+    keybd_event((byte)vk, (byte)MapVirtualKey((uint)vk, 0), up ? 2u : 0u, UIntPtr.Zero);
+  }
+
+  static void Tap(int vk, int holdMs) {
+    Key(vk, false); Thread.Sleep(holdMs); Key(vk, true); Thread.Sleep(15);
+  }
+
+  // Returns false when the user touched the mouse or keyboard half way, so the caller can stop
+  public static bool TypeText(string text, bool clear, bool enter) {
+    if (clear) {
+      Key(0x11, false); Key(0x41, false); Key(0x41, true); Key(0x11, true);
+      Thread.Sleep(60);
+      for (int i = 0; i < 20; i++) { if (UserBack) return false; Tap(0x08, 5); }
+    }
+    foreach (char ch in text) {
+      if (UserBack) return false;
+      short scan = VkKeyScan(ch);
+      if (scan == -1) continue;
+      bool shift = (scan & 0x100) != 0;
+      if (shift) Key(0x10, false);
+      try { Tap(scan & 0xff, 30); } finally { if (shift) Key(0x10, true); }
+    }
+    if (enter) { if (UserBack) return false; Tap(0x0D, 30); }
+    return true;
+  }
+
+  // --- Frames and images ---
+  static Bitmap cur, prev;
+  static int curId, prevId, lastId;
+  static readonly Dictionary<string, Bitmap> templates = new Dictionary<string, Bitmap>();
+
+  public static int FrameId { get { return curId; } }
+  public static int FrameW { get { return cur == null ? 0 : cur.Width; } }
+  public static int FrameH { get { return cur == null ? 0 : cur.Height; } }
+  public static bool HasTemplate(string id) { return templates.ContainsKey(id); }
+
+  public static int Snap(int x, int y, int w, int h) {
+    Bitmap b = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+    using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(w, h)); }
+    if (prev != null) prev.Dispose();
+    prev = cur; prevId = curId;
+    cur = b; curId = ++lastId;
+    return curId;
+  }
+
+  public static string FramePng() {
+    using (MemoryStream ms = new MemoryStream()) { cur.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
+  }
+
+  static int Px(double pct, int size) { return (int)Math.Round(pct * size / 100.0); }
+
+  public static string Pixel(double fx, double fy) {
+    int x = Math.Max(0, Math.Min(cur.Width - 1, Px(fx, cur.Width)));
+    int y = Math.Max(0, Math.Min(cur.Height - 1, Px(fy, cur.Height)));
+    Color c = cur.GetPixel(x, y);
+    return string.Format("#{0:x2}{1:x2}{2:x2}", c.R, c.G, c.B);
+  }
+
+  public static void LoadTemplate(string id, byte[] png) {
+    Bitmap b;
+    using (MemoryStream ms = new MemoryStream(png)) using (Bitmap src = new Bitmap(ms)) {
+      b = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
+      using (Graphics g = Graphics.FromImage(b)) { g.DrawImage(src, 0, 0, src.Width, src.Height); }
+    }
+    Bitmap old;
+    if (templates.TryGetValue(id, out old)) old.Dispose();
+    templates[id] = b;
+  }
+
+  static byte[] Bytes(Bitmap b, out int stride) {
+    BitmapData d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+    stride = d.Stride;
+    byte[] buf = new byte[d.Stride * b.Height];
+    Marshal.Copy(d.Scan0, buf, 0, buf.Length);
+    b.UnlockBits(d);
+    return buf;
+  }
+
+  // Zero-mean normalized cross-correlation per channel, averaged. 1 = same picture, and an even brightness shift behind it does not matter.
+  // Tries every position of the template inside the window (x0, y0, x1, y1 exclusive) and keeps the best into res (score, x, y).
+  static void Ncc(byte[] h, int hs, byte[] t, int ts, int tw, int th, int x0, int y0, int x1, int y1, int step, double[] res) {
+    int n = 0;
+    double tm0 = 0, tm1 = 0, tm2 = 0, tq0 = 0, tq1 = 0, tq2 = 0;
+    for (int y = 0; y < th; y += step) for (int x = 0; x < tw; x += step) {
+      int ti = y * ts + x * 3;
+      tm0 += t[ti]; tm1 += t[ti + 1]; tm2 += t[ti + 2];
+      tq0 += t[ti] * t[ti]; tq1 += t[ti + 1] * t[ti + 1]; tq2 += t[ti + 2] * t[ti + 2];
+      n++;
+    }
+    tm0 /= n; tm1 /= n; tm2 /= n;
+    double ts0 = Math.Sqrt(Math.Max(1e-6, tq0 / n - tm0 * tm0));
+    double ts1 = Math.Sqrt(Math.Max(1e-6, tq1 / n - tm1 * tm1));
+    double ts2 = Math.Sqrt(Math.Max(1e-6, tq2 / n - tm2 * tm2));
+    for (int oy = y0; oy + th <= y1; oy += step) {
+      for (int ox = x0; ox + tw <= x1; ox += step) {
+        double s0 = 0, s1 = 0, s2 = 0, q0 = 0, q1 = 0, q2 = 0, c0 = 0, c1 = 0, c2 = 0;
+        for (int y = 0; y < th; y += step) {
+          int hr = (oy + y) * hs + ox * 3, tr = y * ts;
+          for (int x = 0; x < tw; x += step) {
+            int hi = hr + x * 3, ti = tr + x * 3;
+            int a = h[hi], b = h[hi + 1], c = h[hi + 2];
+            s0 += a; s1 += b; s2 += c;
+            q0 += a * a; q1 += b * b; q2 += c * c;
+            c0 += a * (t[ti] - tm0); c1 += b * (t[ti + 1] - tm1); c2 += c * (t[ti + 2] - tm2);
+          }
+        }
+        double m0 = s0 / n, m1 = s1 / n, m2 = s2 / n;
+        double r0 = c0 / (n * Math.Sqrt(Math.Max(1e-6, q0 / n - m0 * m0)) * ts0);
+        double r1 = c1 / (n * Math.Sqrt(Math.Max(1e-6, q1 / n - m1 * m1)) * ts1);
+        double r2 = c2 / (n * Math.Sqrt(Math.Max(1e-6, q2 / n - m2 * m2)) * ts2);
+        double score = (r0 + r1 + r2) / 3;
+        if (score > res[0]) { res[0] = score; res[1] = ox; res[2] = oy; }
+      }
+    }
+  }
+
+  // Area and grid are in percent of the frame. Cell i starts at fx + i * pitch (pitch may be negative) and is |pitch| wide. Returns score, x, y (x, y in percent).
+  public static double[] FindImage(string id, double ax, double ay, double aw, double ah, bool grid, double fx, double pitch, int cells) {
+    Bitmap tpl = templates[id];
+    int hs, ts;
+    byte[] h = Bytes(cur, out hs); byte[] t = Bytes(tpl, out ts);
+    int fw = cur.Width, fh = cur.Height;
+    double[] res = new double[] { -2, 0, 0 };
+    if (!grid) {
+      Ncc(h, hs, t, ts, tpl.Width, tpl.Height, Math.Max(0, Px(ax, fw)), Math.Max(0, Px(ay, fh)), Math.Min(fw, Px(ax + aw, fw)), Math.Min(fh, Px(ay + ah, fh)), 2, res);
+    } else {
+      int wy = Math.Max(0, Px(ay, fh)), wy1 = Math.Min(fh, Px(ay + ah, fh));
+      for (int i = 0; i < cells; i++) {
+        int left = Px(fx + i * pitch, fw), width = Math.Abs(Px(pitch, fw));
+        Ncc(h, hs, t, ts, tpl.Width, tpl.Height, Math.Max(0, left), wy, Math.Min(fw, left + width), wy1, 1, res);
+      }
+    }
+    res[1] = Math.Round(res[1] * 100.0 / fw, 2); res[2] = Math.Round(res[2] * 100.0 / fh, 2);
+    return res;
+  }
+
+  public static bool HasFrame(int id) { return id == curId || (prev != null && id == prevId); }
+
+  // Mean absolute difference over the RGB bytes of the area, between an earlier frame and the current one
+  public static double FrameDiff(int since, double ax, double ay, double aw, double ah) {
+    Bitmap old = since == curId ? cur : prev;
+    if (old.Width != cur.Width || old.Height != cur.Height) return -1;
+    int s1, s2;
+    byte[] a = Bytes(old, out s1); byte[] b = Bytes(cur, out s2);
+    int x0 = Math.Max(0, Px(ax, cur.Width)), y0 = Math.Max(0, Px(ay, cur.Height));
+    int x1 = Math.Min(cur.Width, Px(ax + aw, cur.Width)), y1 = Math.Min(cur.Height, Px(ay + ah, cur.Height));
+    long sum = 0, count = 0;
+    for (int y = y0; y < y1; y++) {
+      int row = y * s1;
+      for (int i = x0 * 3; i < x1 * 3; i++) { sum += Math.Abs(a[row + i] - b[row + i]); count++; }
+    }
+    return count == 0 ? 0 : sum / (double)count;
+  }
 
   public static IntPtr FindRobloxWindow(uint pid) {
     IntPtr found = IntPtr.Zero;
@@ -1632,6 +1810,32 @@ function Run($c) {
       [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
       return @{ ok = $true; clicked = $true; x = $x; y = $y; foreground = $true }
     }
+    'key' {
+      if (-not $info.foreground) { return @{ ok = $false; error = 'Roblox is not in front' } }
+      [W]::Key([int]$c.vk, $false)
+      Start-Sleep -Milliseconds 30
+      [W]::Key([int]$c.vk, $true)
+      return @{ ok = $true }
+    }
+    'type' {
+      if (-not $info.foreground) { return @{ ok = $false; error = 'Roblox is not in front' } }
+      $done = [W]::TypeText([string]$c.text, [bool]$c.clear, [bool]$c.enter)
+      if (-not $done) { return @{ ok = $true; userBack = $true } }
+      return @{ ok = $true }
+    }
+    'snapshot' {
+      if (-not (Focus $info)) { return @{ ok = $false; error = 'Roblox is not in front' } }
+      $info = Info $c.pid
+      if ($info.w -le 0 -or $info.h -le 0) { return @{ ok = $false; error = 'Roblox is not in front' } }
+      $park = if ($null -ne $c.park) { $c.park } else { @{ x = 1; y = 99 } }
+      # Only moves the cursor, so a hover tooltip does not cover the frame. Never a click.
+      [W]::SetCursorPos($info.x + [int]($info.w * $park.x / 100), $info.y + [int]($info.h * $park.y / 100)) | Out-Null
+      Start-Sleep -Milliseconds 60
+      $frameId = [W]::Snap($info.x, $info.y, $info.w, $info.h)
+      $res = @{ ok = $true; frameId = $frameId; w = $info.w; h = $info.h }
+      if ($c.save) { $res.png = [W]::FramePng() }
+      return $res
+    }
     'capture' {
       $end = [DateTime]::UtcNow.AddMilliseconds($c.timeoutMs)
       while ([DateTime]::UtcNow -lt $end -and ([W]::GetAsyncKeyState(1) -band 0x8000)) { Start-Sleep -Milliseconds 15 }
@@ -1691,11 +1895,45 @@ function HookAlive() {
   return $false
 }
 
+# These only read what is in memory, so they need no window and never move the cursor
+function Memory($c) {
+  switch ($c.op) {
+    'pixel' {
+      if ([W]::FrameId -eq 0) { return @{ ok = $false; error = 'No snapshot yet' } }
+      return @{ ok = $true; rgb = [W]::Pixel([double]$c.at.x, [double]$c.at.y) }
+    }
+    'loadTemplate' {
+      [W]::LoadTemplate([string]$c.templateId, [Convert]::FromBase64String([string]$c.png))
+      return @{ ok = $true }
+    }
+    'findImage' {
+      if ([W]::FrameId -eq 0) { return @{ ok = $false; error = 'No snapshot yet' } }
+      if (-not [W]::HasTemplate([string]$c.templateId)) { return @{ ok = $false; error = 'Unknown template' } }
+      $a = $c.area
+      $g = $c.grid
+      $r = if ($null -ne $g) { [W]::FindImage([string]$c.templateId, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h, $true, [double]$g.first.x, [double]$g.pitchX, [int]$g.cells) }
+           else { [W]::FindImage([string]$c.templateId, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h, $false, 0.0, 0.0, 0) }
+      if ($r[0] -lt -1) { return @{ ok = $false; error = 'The template does not fit the search area' } }
+      return @{ ok = $true; score = [Math]::Round($r[0], 4); at = @{ x = $r[1]; y = $r[2] } }
+    }
+    'frameDiff' {
+      if ([W]::FrameId -eq 0 -or -not [W]::HasFrame([int]$c.since)) { return @{ ok = $false; error = 'That frame is no longer kept' } }
+      $a = $c.area
+      $d = [W]::FrameDiff([int]$c.since, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h)
+      if ($d -lt 0) { return @{ ok = $false; error = 'The frames differ in size' } }
+      return @{ ok = $true; diff = [Math]::Round($d, 3) }
+    }
+  }
+  return $null
+}
+
 function Handle($c) {
   if ($c.op -eq 'reset') { $script:last = $null; return @{ ok = $true } }
   if ($c.op -eq 'arm') { [W]::UserBack = $false; [W]::Armed = $true; $script:last = $null; return @{ ok = $true } }
   if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; hookAlive = (HookAlive) } }
-  if ([W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus')) { return @{ ok = $true; userBack = $true } }
+  $mem = Memory $c
+  if ($null -ne $mem) { return $mem }
+  if ([W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
   if ($c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
   if ($c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }

@@ -5,13 +5,130 @@
  */
 
 import { Button } from "@components/Button";
-import { React } from "@webpack/common";
+import { React, TextInput } from "@webpack/common";
 
 import { armDisengage } from "../../../services/automation/disengage";
+import { call, isStop } from "../../../services/automation/helper";
 import { Native } from "../../../utils";
 import { descriptionText, labelText, rowCard } from "../../ui/styles";
 
 interface IdleInfo { lastRealInputAt: number; userBack: boolean; hookAlive: boolean; }
+
+async function newestRobloxPid(): Promise<number> {
+    const found = await Native.findRobloxProcesses();
+    if (!found.ok) throw { stop: found.error };
+    const pid = [...found.processes].sort((a, b) => b.startedAt - a.startedAt)[0]?.pid;
+    if (pid === undefined) throw { stop: "Roblox is not running" };
+    return pid;
+}
+
+function pngFromClipboard(e: React.ClipboardEvent): Promise<string | null> {
+    const file = [...e.clipboardData.items].find(i => i.type === "image/png")?.getAsFile();
+    if (!file) return Promise.resolve(null);
+    return new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.readAsDataURL(file);
+    });
+}
+
+const fieldStyle = { width: 64 };
+
+/** Tries snapshot, pixel, image search and typing against the real Roblox window. */
+function CaptureDebug() {
+    const [frame, setFrame] = React.useState<string | null>(null);
+    const [result, setResult] = React.useState("No command run yet");
+    const [area, setArea] = React.useState({ x: "0", y: "0", w: "100", h: "100" });
+    const [grid, setGrid] = React.useState({ x: "0", pitch: "5", cells: "0" });
+    const [spot, setSpot] = React.useState({ x: "50", y: "50" });
+    const [text, setText] = React.useState("");
+    const [hasTemplate, setHasTemplate] = React.useState(false);
+
+    const run = async (fn: () => Promise<string>) => {
+        try {
+            setResult(await fn());
+        } catch (err) {
+            setResult(isStop(err) ? `Stopped: ${err.stop}` : String(err));
+        }
+    };
+
+    const snapshot = () => run(async () => {
+        const res = await call<{ frameId: number; w: number; h: number; png: string; }>({ op: "snapshot", pid: await newestRobloxPid(), save: true });
+        setFrame(`data:image/png;base64,${res.png}`);
+        return `Frame ${res.frameId}, ${res.w}x${res.h}`;
+    });
+
+    const find = () => run(async () => {
+        const rect = { x: +area.x, y: +area.y, w: +area.w, h: +area.h };
+        const cells = +grid.cells;
+        const res = await call<{ score: number; at: { x: number; y: number; }; }>({
+            op: "findImage",
+            templateId: "debug",
+            area: rect,
+            grid: cells > 0 ? { first: { x: +grid.x, y: rect.y }, pitchX: +grid.pitch, cells } : undefined,
+        });
+        return `Score ${res.score} at ${res.at.x}%, ${res.at.y}%`;
+    });
+
+    const pixel = () => run(async () => {
+        const res = await call<{ rgb: string; }>({ op: "pixel", at: { x: +spot.x, y: +spot.y } });
+        return `Pixel ${res.rgb}`;
+    });
+
+    const type = () => run(async () => {
+        await call({ op: "type", pid: await newestRobloxPid(), text, clear: true, enter: false });
+        return "Typed";
+    });
+
+    const paste = async (e: React.ClipboardEvent) => {
+        const png = await pngFromClipboard(e);
+        if (!png) return setResult("The clipboard has no PNG image");
+        run(async () => {
+            await call({ op: "loadTemplate", templateId: "debug", png });
+            setHasTemplate(true);
+            return "Template loaded";
+        });
+    };
+
+    const numberField = (value: string, onChange: (v: string) => void, label: string) => (
+        <TextInput style={fieldStyle} value={value} onChange={onChange} placeholder={label} title={label} />
+    );
+
+    return (
+        <div style={{ ...rowCard, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={labelText}>Capture, find and type</span>
+                <span style={descriptionText}>{result}</span>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <Button size="small" variant="secondary" onClick={snapshot}>Snapshot</Button>
+                <div tabIndex={0} onPaste={paste} style={{ ...descriptionText, border: "1px dashed currentColor", borderRadius: 4, padding: "4px 8px" }}>
+                    {hasTemplate ? "Template loaded, paste to replace" : "Click here and paste a template"}
+                </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                {numberField(area.x, x => setArea({ ...area, x }), "Area x %")}
+                {numberField(area.y, y => setArea({ ...area, y }), "Area y %")}
+                {numberField(area.w, w => setArea({ ...area, w }), "Area w %")}
+                {numberField(area.h, h => setArea({ ...area, h }), "Area h %")}
+                {numberField(grid.x, x => setGrid({ ...grid, x }), "Grid first x %")}
+                {numberField(grid.pitch, pitch => setGrid({ ...grid, pitch }), "Grid pitch x %")}
+                {numberField(grid.cells, cells => setGrid({ ...grid, cells }), "Grid cells (0 = no grid)")}
+                <Button size="small" variant="secondary" disabled={!hasTemplate} onClick={find}>Find</Button>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                {numberField(spot.x, x => setSpot({ ...spot, x }), "Pixel x %")}
+                {numberField(spot.y, y => setSpot({ ...spot, y }), "Pixel y %")}
+                <Button size="small" variant="secondary" onClick={pixel}>Pixel</Button>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <TextInput style={{ flex: 1 }} value={text} onChange={setText} placeholder="Text to type into Roblox (clears the box first)" />
+                <Button size="small" variant="secondary" onClick={type}>Type</Button>
+            </div>
+            {frame && <img src={frame} style={{ maxWidth: "100%", borderRadius: 4 }} />}
+        </div>
+    );
+}
 
 /** Shows what the input hook sees, to check that real input is detected and injected input is not. */
 export function AutomationDebug() {
@@ -38,17 +155,20 @@ export function AutomationDebug() {
     const detail = error ?? (info ? `last real input: ${age} · userBack: ${info.userBack} · hookAlive: ${info.hookAlive}` : "Not watching");
 
     return (
-        <div style={rowCard}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                <span style={labelText}>Watch input</span>
-                <span style={descriptionText}>{detail}</span>
+        <>
+            <div style={rowCard}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                    <span style={labelText}>Watch input</span>
+                    <span style={descriptionText}>{detail}</span>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                    <Button size="small" variant="secondary" onClick={() => armDisengage()}>Arm</Button>
+                    <Button size="small" variant={watching ? "dangerPrimary" : "secondary"} onClick={() => setWatching(w => !w)}>
+                        {watching ? "Stop" : "Watch"}
+                    </Button>
+                </div>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-                <Button size="small" variant="secondary" onClick={() => armDisengage()}>Arm</Button>
-                <Button size="small" variant={watching ? "dangerPrimary" : "secondary"} onClick={() => setWatching(w => !w)}>
-                    {watching ? "Stop" : "Watch"}
-                </Button>
-            </div>
-        </div>
+            <CaptureDebug />
+        </>
     );
 }
