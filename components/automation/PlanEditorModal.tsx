@@ -14,12 +14,12 @@ import { Alerts, React, TextInput, Tooltip } from "@webpack/common";
 import { stopRoutineRun, testPlan, useRoutineRun } from "../../services/automation/AutomationRunner";
 import { describePlan, planProblem } from "../../services/automation/plan";
 import { takenTriggers, tickOf, toggleTriggerIds } from "../../services/automation/runsOn";
-import { AutomationStore, Plan, PlanItem, useAutomation } from "../../stores/AutomationStore";
+import { AutomationStore, Plan, PlanStep, StepMode, useAutomation } from "../../stores/AutomationStore";
 import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
 import { TriggerIcon } from "../tabs/stats/parts";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
-import { CloseGlyph, SmallIconButton, TrashGlyph } from "../ui/IconButton";
+import { CloseGlyph, SmallIconButton } from "../ui/IconButton";
 import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { badge, card, chip, COLORS, descriptionText, labelText } from "../ui/styles";
@@ -27,19 +27,21 @@ import { ItemIcon } from "./ItemIcon";
 import { openItemEditor } from "./ItemEditorModal";
 import { itemsOf } from "./planStatus";
 
-const DEFAULT_LIMIT = 10;
+const DEFAULT_COUNT = 10;
 const NEW_ITEM = "__new";
 
 const heading: React.CSSProperties = { margin: 0, color: COLORS.text, fontSize: 15, fontWeight: 600 };
 
-// The same column widths on every row, so the fields do not move when the limit field appears
-const ROW_COLUMNS = "28px 40px minmax(0, 1fr) 150px 64px 116px 30px";
+// The same column widths on every row, so the fields do not move when the number field appears
+const ROW_COLUMNS = "28px 28px minmax(0, 1fr) 190px 140px 64px 30px";
 
-const START_COLUMNS = "28px minmax(0, 1fr) 116px 30px";
-// Rows of the start list carry this in data-line, so a drag stays inside its own list
-const START_LIST = -1;
+const MODE_OPTIONS: { value: StepMode; label: string; }[] = [
+    { value: "once", label: "Use once" },
+    { value: "spam", label: "One after another" },
+    { value: "wait", label: "Wait for each to end" },
+];
 
-const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", lines: [{ items: [] }], startWith: [], triggerIds: [] });
+const newPlan = (): Plan => ({ id: crypto.randomUUID(), name: "", steps: [], triggerIds: [] });
 
 function reorder<T>(list: T[], from: number, to: number): T[] {
     if (to < 0 || to >= list.length || from === to) return list;
@@ -47,8 +49,6 @@ function reorder<T>(list: T[], from: number, to: number): T[] {
     next.splice(to, 0, next.splice(from, 1)[0]);
     return next;
 }
-
-type Position = { line: number; index: number; };
 
 function Section({ title, hint, first, children }: { title: string; hint: string; first?: boolean; children: React.ReactNode; }) {
     return (
@@ -93,18 +93,17 @@ function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
     });
 }
 
-// The test caps every amount at 2 and ends after its first use: a start item first, else the first line that is not already on
+// The test caps every count at 2 and ends after its first use. A "once" step with no item in the game is skipped, so the next step is tried.
 function confirmTest(plan: Plan, nameOf: (id: string) => string, onConfirm: () => void): void {
-    const may = [
-        ...plan.startWith.slice(0, 1).map(s => `${nameOf(s.itemId)}: at most ${Math.min(s.perUse, 2)}`),
-        ...plan.lines.flatMap(l => l.items.slice(0, 1).map(i => `${nameOf(i.itemId)}: at most ${Math.min(i.perUse, 2)}`)),
-    ];
+    const firstReal = plan.steps.findIndex(s => s.mode !== "once");
+    const tried = plan.steps.slice(0, firstReal < 0 ? undefined : firstReal + 1);
+    const names = [...new Set(tried.map(s => nameOf(s.itemId)))];
     Alerts.show({
         title: "Run a test",
         body: (
             <>
                 <Paragraph>It clicks in Roblox and uses one of these test items, then stops:</Paragraph>
-                <ul style={{ margin: "8px 0", paddingLeft: 20 }}>{may.map(text => <li key={text}><Paragraph>{text}</Paragraph></li>)}</ul>
+                <ul style={{ margin: "8px 0", paddingLeft: 20 }}>{names.map(text => <li key={text}><Paragraph>{text}</Paragraph></li>)}</ul>
                 <Paragraph>Do not touch the mouse or keyboard while it runs, or it stops.</Paragraph>
             </>
         ),
@@ -142,13 +141,11 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const run = useRoutineRun();
     const [draft, setDraft] = React.useState<Plan>(() => plan ? structuredClone(plan) : newPlan());
     const [testError, setTestError] = React.useState<string | null>(null);
-    const dragging = React.useRef<Position | null>(null);
+    const dragging = React.useRef<number | null>(null);
 
     const stored = AutomationStore.plan(draft.id);
     const unchanged = !!stored && JSON.stringify(stored) === JSON.stringify(draft);
     const used = itemsOf(draft, items);
-    const taken = new Set(draft.lines.flatMap(l => l.items.map(i => i.itemId)));
-    const startTaken = new Set(draft.startWith.map(s => s.itemId));
     const nameOf = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
     const allTriggers = useTriggers();
     // An id of a deleted trigger stays in the routine but is not shown
@@ -157,7 +154,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const saveReason = !draft.name.trim() ? "Give the routine a name." : planProblem(draft, items);
     const notTest = used.find(i => !i.testItem);
     const testReason = !used.length
-        ? "Add an item to test."
+        ? "Add a step to test."
         : !unchanged
             ? "Save the routine first, the test runs the saved one."
             : notTest ? `${notTest.name} is not a test item, and a test only uses test items.` : null;
@@ -167,44 +164,32 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
             ? `Running "${run.routineName}": ${run.step || "working"}. Do not touch the mouse.`
             : run.endedBecause && run.routineName === stored?.name ? `Test ended: ${run.endedBecause}` : null);
 
-    const setLine = (line: number, change: (items: PlanItem[]) => PlanItem[]) =>
-        setDraft(d => ({ ...d, lines: d.lines.map((l, i) => i === line ? { items: change(l.items) } : l) }));
+    const setStep = (index: number, patch: Partial<PlanStep>) =>
+        setDraft(d => ({ ...d, steps: d.steps.map((st, i) => i === index ? { ...st, ...patch } : st) }));
 
-    const setItem = (line: number, index: number, patch: Partial<PlanItem>) =>
-        setLine(line, list => list.map((it, i) => i === index ? { ...it, ...patch } : it));
+    const setMode = (index: number, mode: StepMode) => setStep(index, mode === "once" ? { mode, count: null } : { mode });
 
-    const addItem = (line: number, itemId: string) => {
+    const addStep = (itemId: string) => {
         if (itemId === NEW_ITEM) return openItemEditor();
-        setLine(line, list => [...list, { itemId, limit: null, perUse: 1, wait: false }]);
+        setDraft(d => ({ ...d, steps: [...d.steps, { itemId, mode: "spam", count: null }] }));
     };
 
-    const move = (line: number, from: number, to: number) => {
-        if (line === START_LIST) return setDraft(d => ({ ...d, startWith: reorder(d.startWith, from, to) }));
-        setLine(line, list => reorder(list, from, to));
-    };
-
-    const addStart = (itemId: string) => {
-        if (itemId === NEW_ITEM) return openItemEditor();
-        setDraft(d => ({ ...d, startWith: [...d.startWith, { itemId, perUse: 1 }] }));
-    };
-
-    const setStart = (index: number, perUse: number) =>
-        setDraft(d => ({ ...d, startWith: d.startWith.map((s, i) => i === index ? { ...s, perUse } : s) }));
+    const move = (from: number, to: number) => setDraft(d => ({ ...d, steps: reorder(d.steps, from, to) }));
 
     // A drag outlives the render that started it, so it calls the latest move
     const moveRef = React.useRef(move);
     moveRef.current = move;
 
-    const startDrag = (line: number, index: number) => () => {
-        dragging.current = { line, index };
+    const startDrag = (index: number) => () => {
+        dragging.current = index;
         const onMove = (ev: PointerEvent) => {
-            const d = dragging.current;
+            const from = dragging.current;
             const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-plan-row]");
-            if (!d || !row || Number(row.dataset.line) !== d.line) return;
+            if (from === null || !row) return;
             const to = Number(row.dataset.index);
-            if (to === d.index) return;
-            moveRef.current(d.line, d.index, to);
-            d.index = to;
+            if (to === from) return;
+            moveRef.current(from, to);
+            dragging.current = to;
         };
         const end = () => {
             dragging.current = null;
@@ -250,7 +235,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
             <ModalHeader className="vc-sora-modal-header vc-sora-modal-header-tall">
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                     <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0 }}>{plan ? "Edit routine" : "New routine"}</Heading>
-                    <span style={descriptionText}>A routine says which potions to keep active. The clicks in the game are built in.</span>
+                    <span style={descriptionText}>A routine says which potions to use, in order. The clicks in the game are built in.</span>
                 </div>
             </ModalHeader>
 
@@ -283,115 +268,54 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                         </div>
                     </Section>
 
-                    <Section title="At the start" hint="Used once each, in this order. Skipped if you have none. For example a rune.">
+                    <Section title="Steps" hint="Runs from top to bottom, then stops.">
                         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
-                            {draft.startWith.map((s, si) => (
+                            {draft.steps.map((step, si) => (
                                 <div
-                                    key={s.itemId}
+                                    key={si}
                                     data-plan-row
-                                    data-line={START_LIST}
                                     data-index={si}
-                                    style={{ display: "grid", gridTemplateColumns: START_COLUMNS, gap: 8, alignItems: "center" }}
+                                    style={{ display: "grid", gridTemplateColumns: ROW_COLUMNS, gap: 8, alignItems: "center", ...(si > 0 && { paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }) }}
                                 >
-                                    <DragHandle label="Reorder item" visible onPointerDownHandle={startDrag(START_LIST, si)} onMoveUp={() => move(START_LIST, si, si - 1)} onMoveDown={() => move(START_LIST, si, si + 1)} />
+                                    <DragHandle label="Reorder step" visible onPointerDownHandle={startDrag(si)} onMoveUp={() => move(si, si - 1)} onMoveDown={() => move(si, si + 1)} />
+                                    <span style={badge()}>{si + 1}</span>
                                     <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                                        <ItemIcon item={items.find(i => i.id === s.itemId)} />
-                                        <span style={{ ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(s.itemId)}</span>
+                                        <ItemIcon item={items.find(i => i.id === step.itemId)} />
+                                        <span style={{ ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(step.itemId)}</span>
                                     </div>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                                        <div style={{ width: 52, flexShrink: 0 }}><NumberField value={s.perUse} label={`${nameOf(s.itemId)} at a time`} onChange={n => setStart(si, n)} /></div>
-                                        <span style={{ ...descriptionText, whiteSpace: "nowrap" }}>at a time</span>
+                                    <DropSelect<StepMode> value={step.mode} options={MODE_OPTIONS} onChange={mode => setMode(si, mode)} />
+                                    <div>
+                                        {step.mode !== "once" && (
+                                            <DropSelect<"all" | "some">
+                                                value={step.count === null ? "all" : "some"}
+                                                options={[{ value: "all", label: "All I have" }, { value: "some", label: "A number" }]}
+                                                onChange={v => setStep(si, { count: v === "all" ? null : DEFAULT_COUNT })}
+                                            />
+                                        )}
                                     </div>
-                                    <SmallIconButton tooltip={`Remove ${nameOf(s.itemId)}`} onClick={() => setDraft(d => ({ ...d, startWith: d.startWith.filter((_, i) => i !== si) }))}><CloseGlyph /></SmallIconButton>
+                                    <div>
+                                        {step.mode !== "once" && step.count !== null && <NumberField value={step.count} label={`Number of ${nameOf(step.itemId)}`} onChange={count => setStep(si, { count })} />}
+                                    </div>
+                                    <SmallIconButton danger tooltip={`Remove step ${si + 1}`} onClick={() => setDraft(d => ({ ...d, steps: d.steps.filter((_, i) => i !== si) }))}><CloseGlyph /></SmallIconButton>
                                 </div>
                             ))}
-                            <div style={{ width: 240 }}>
+                            <div style={{ width: 240, ...(draft.steps.length > 0 && { marginTop: 4 }) }}>
                                 <DropSelect
-                                    placeholder="+ Add item"
-                                    options={[...items.filter(i => !startTaken.has(i.id)).map(i => ({ value: i.id, label: i.name })), { value: NEW_ITEM, label: "New item…" }]}
-                                    onChange={addStart}
+                                    placeholder="+ Add step"
+                                    options={[...items.map(i => ({ value: i.id, label: i.name })), { value: NEW_ITEM, label: "New item…" }]}
+                                    onChange={addStep}
                                 />
                             </div>
+                            <span style={descriptionText}>Use once: skipped if you have none. One after another: no waiting. Wait for each to end: for potions like Warp.</span>
                         </div>
-                    </Section>
-
-                    <Section title="Potions" hint="Each line pops its potions in order. Lines run side by side.">
-
-                        {draft.lines.map((line, li) => {
-                            const free = items.filter(i => !taken.has(i.id));
-                            return (
-                                <div key={li} style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                        <span style={badge()}>{li + 1}</span>
-                                        <span style={{ ...labelText, fontWeight: 600, flex: 1 }}>Line {li + 1}</span>
-                                        <SmallIconButton tooltip={`Remove line ${li + 1}`} onClick={() => setDraft(d => ({ ...d, lines: d.lines.filter((_, i) => i !== li) }))}><TrashGlyph /></SmallIconButton>
-                                    </div>
-
-                                    {line.items.map((it, ii) => {
-                                        const item = items.find(i => i.id === it.itemId);
-                                        return (
-                                            <div
-                                                key={it.itemId}
-                                                data-plan-row
-                                                data-line={li}
-                                                data-index={ii}
-                                                style={{ display: "grid", gridTemplateColumns: ROW_COLUMNS, gap: 8, alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }}
-                                            >
-                                                <DragHandle label="Reorder item" visible onPointerDownHandle={startDrag(li, ii)} onMoveUp={() => move(li, ii, ii - 1)} onMoveDown={() => move(li, ii, ii + 1)} />
-                                                <span style={{ ...descriptionText, fontWeight: 600 }}>{ii === 0 ? "First" : "Then"}</span>
-                                                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                                                    <ItemIcon item={item} />
-                                                    <span style={{ ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(it.itemId)}</span>
-                                                </div>
-                                                <DropSelect<"all" | "some">
-                                                    value={it.limit === null ? "all" : "some"}
-                                                    options={[{ value: "all", label: "All I have" }, { value: "some", label: "Up to a number" }]}
-                                                    onChange={v => setItem(li, ii, { limit: v === "all" ? null : DEFAULT_LIMIT })}
-                                                />
-                                                <div>
-                                                    {it.limit !== null && <NumberField value={it.limit} label={`Limit of ${nameOf(it.itemId)}`} onChange={limit => setItem(li, ii, { limit })} />}
-                                                </div>
-                                                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                                                    <div style={{ width: 52, flexShrink: 0 }}><NumberField value={it.perUse} label={`${nameOf(it.itemId)} at a time`} onChange={perUse => setItem(li, ii, { perUse })} /></div>
-                                                    <span style={{ ...descriptionText, whiteSpace: "nowrap" }}>at a time</span>
-                                                </div>
-                                                <SmallIconButton tooltip={`Remove ${nameOf(it.itemId)}`} onClick={() => setLine(li, list => list.filter((_, i) => i !== ii))}><CloseGlyph /></SmallIconButton>
-                                                <div style={{ gridColumn: "3 / -1", display: "flex", alignItems: "center", gap: 10, minHeight: 36, paddingLeft: 42 }}>
-                                                    <div style={{ width: 200, flexShrink: 0 }}>
-                                                        <DropSelect<"spam" | "wait">
-                                                            value={it.wait ? "wait" : "spam"}
-                                                            options={[{ value: "spam", label: "One after another" }, { value: "wait", label: "Wait until it ends" }]}
-                                                            onChange={v => setItem(li, ii, { wait: v === "wait" })}
-                                                        />
-                                                    </div>
-                                                    <span style={descriptionText}>{it.wait ? "Uses the next one when its effect ends." : "Uses the next one right away, without waiting."}</span>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-
-                                    <div style={{ paddingTop: 8, borderTop: "1px solid var(--background-mod-strong)" }}>
-                                        <div style={{ width: 240 }}>
-                                            <DropSelect
-                                                placeholder="+ Add item"
-                                                options={[...free.map(i => ({ value: i.id, label: i.name })), { value: NEW_ITEM, label: "New item…" }]}
-                                                onChange={id => addItem(li, id)}
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            );
-                        })}
-
-                        <div><Button size="small" variant="secondary" onClick={() => setDraft(d => ({ ...d, lines: [...d.lines, { items: [] }] }))}>+ Add a line</Button></div>
                     </Section>
 
                     <Section title="Summary" hint="What this routine does when it runs.">
                         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 6, padding: "12px 16px" }}>
                             <span style={{ color: COLORS.text, fontSize: 14, lineHeight: 1.5 }}>
-                                {used.length ? describePlan(draft, nameOf) : "Add an item to see what this routine does."}
+                                {describePlan(draft, nameOf)}
                             </span>
-                            <span style={descriptionText}>Stops when the biome ends, every line is out of potions, or you touch the mouse or keyboard.</span>
+                            <span style={descriptionText}>Also stops when the biome ends or you touch the mouse or keyboard.</span>
                         </div>
 
                         {saveReason && <span style={{ color: COLORS.warning, fontSize: 13 }}>{saveReason}</span>}

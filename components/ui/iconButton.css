@@ -1,0 +1,10 @@
+/* A remove button turns red on hover. Only colors change, so nothing moves. Doubled class to beat the button's own rules. */
+.vc-sora-icon-danger.vc-sora-icon-danger {
+    transition: color 0.12s, border-color 0.12s;
+}
+
+.vc-sora-icon-danger.vc-sora-icon-danger:hover,
+.vc-sora-icon-danger.vc-sora-icon-danger:hover * {
+    color: var(--status-danger);
+    border-color: var(--status-danger);
+}

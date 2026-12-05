@@ -14,10 +14,10 @@ export type PlanIssue = { message: string; itemId?: string; };
 
 // The same checks as a real run, so the screens warn before the run refuses
 export function planIssue(plan: Plan, items: Item[]): PlanIssue | null {
-    const invalid = planProblem(plan, items);
+    const invalid = planProblem(plan, items, false);
     if (invalid) return { message: invalid };
 
-    for (const { itemId } of [...plan.startWith, ...plan.lines.flatMap(l => l.items)]) {
+    for (const { itemId } of plan.steps) {
         const item = items.find(i => i.id === itemId)!;
         if (!item.describe) return { message: `${item.name} has no description yet, so this routine cannot run.`, itemId };
     }
@@ -31,12 +31,10 @@ export function planIssue(plan: Plan, items: Item[]): PlanIssue | null {
     return broken ? { message: `The click path is not ready: ${broken}` } : null;
 }
 
+// Each item once, in the order of its first step
 export const itemsOf = (plan: Plan, items: Item[]): Item[] =>
-    [...plan.startWith, ...plan.lines.flatMap(l => l.items)].map(i => items.find(x => x.id === i.itemId)).filter((i): i is Item => !!i);
+    [...new Set(plan.steps.map(s => s.itemId))].map(id => items.find(x => x.id === id)).filter((i): i is Item => !!i);
 
-// "Warp, then Transcendence and Heavenly II": each line joined with then, the lines joined with and.
-export function planLines(plan: Plan, items: Item[]): string {
-    const name = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
-    const kept = plan.lines.map(l => l.items.map(i => name(i.itemId)).join(", then ")).filter(Boolean).join(" and ");
-    return plan.startWith.length ? `${plan.startWith.map(s => name(s.itemId)).join(", ")} first${kept ? `, then ${kept}` : ""}` : kept;
-}
+// "Lucky Potion, Heavenly Potion": the items of the steps, each once
+export const planItemNames = (plan: Plan, items: Item[]): string =>
+    [...new Set(plan.steps.map(s => items.find(i => i.id === s.itemId)?.name ?? "a missing item"))].join(", ");

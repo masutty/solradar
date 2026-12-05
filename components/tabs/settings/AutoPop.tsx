@@ -21,7 +21,7 @@ import { useOcrStatus } from "../../automation/AutomationLists";
 import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor } from "../../automation/PlanEditorModal";
-import { itemsOf, planIssue, planLines } from "../../automation/planStatus";
+import { planIssue, planItemNames } from "../../automation/planStatus";
 import { OutcomeChip } from "../../automation/RunDetailModal";
 import { Note } from "../../ui/Note";
 import { badge, card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
@@ -109,7 +109,7 @@ function RoutineRow({ plan }: { plan: Plan; }) {
     const { items } = useAutomation();
     const issue = planIssue(plan, items);
     const triggers = AutomationStore.triggersUsing("plan", plan.id);
-    const lines = planLines(plan, items);
+    const uses = planItemNames(plan, items);
     const open = () => openPlanEditor(plan);
 
     return (
@@ -124,7 +124,7 @@ function RoutineRow({ plan }: { plan: Plan; }) {
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                         <span style={{ ...strong, fontSize: 15 }}>{plan.name}</span>
                         <span style={descriptionText}>
-                            {[lines && `Keeps on: ${lines}`, triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Runs on no trigger yet"].filter(Boolean).join(" · ")}
+                            {[uses && `Uses: ${uses}`, triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Runs on no trigger yet"].filter(Boolean).join(" · ")}
                         </span>
                     </div>
                     {issue && <span title={issue.message} style={{ ...chip(COLORS.warning), maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>{issue.message}</span>}

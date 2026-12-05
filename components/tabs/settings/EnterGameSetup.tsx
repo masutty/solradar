@@ -42,7 +42,7 @@ function PointSet({ title, help, points, onAdd, onRemove }: {
                     <span style={{ width: 16, height: 16, borderRadius: 4, background: p.rgb, boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.15)", flexShrink: 0 }} />
                     <span style={{ ...labelText, fontSize: 13, width: 56, flexShrink: 0 }}>{`Point ${i + 1}`}</span>
                     <span style={{ ...descriptionText, flex: 1, minWidth: 0, fontFamily: "var(--font-code)" }}>{`${p.rgb} · ${p.at.x}%, ${p.at.y}%`}</span>
-                    <SmallIconButton tooltip={`Remove point ${i + 1}`} onClick={() => onRemove(i)}><CloseGlyph /></SmallIconButton>
+                    <SmallIconButton danger tooltip={`Remove point ${i + 1}`} onClick={() => onRemove(i)}><CloseGlyph /></SmallIconButton>
                 </div>
             ))}
         </div>

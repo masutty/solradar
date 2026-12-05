@@ -4,15 +4,18 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import "./iconButton.css";
+
 import { Button } from "@components/Button";
 import { Tooltip } from "@webpack/common";
 import type { ReactNode } from "react";
 
-export function SmallIconButton({ tooltip, children, onClick }: { tooltip: string; children: ReactNode; onClick: () => void; }) {
+// `danger` is for a remove button: its icon and border turn red on hover
+export function SmallIconButton({ tooltip, children, danger, onClick }: { tooltip: string; children: ReactNode; danger?: boolean; onClick: () => void; }) {
     return (
         <Tooltip text={tooltip}>
             {props => (
-                <Button {...props} size="small" variant="secondary" style={{ minWidth: 30, width: 30, padding: 0 }} aria-label={tooltip} onClick={onClick}>
+                <Button {...props} className={danger ? "vc-sora-icon-danger" : undefined} size="small" variant="secondary" style={{ minWidth: 30, width: 30, padding: 0 }} aria-label={tooltip} onClick={onClick}>
                     {children}
                 </Button>
             )}
