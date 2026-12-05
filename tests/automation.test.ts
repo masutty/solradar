@@ -113,8 +113,10 @@ test("no count reads as all your potions", () => {
 test("a wait step reads as waiting for each to end", () => assert.equal(
     describePlan(plan(st("w", "wait", 3), st("t", "wait", 1)), nameOf),
     "Use 3 Warp Potions, waiting for each to end. Then use 1 Transcendent Potion, waiting for each to end. Then stop."));
-test("a name that ends in s gets no extra s", () => assert.equal(
-    describePlan(plan(st("x", "spam", 2)), () => "Rune of Winds"), "Use 2 Rune of Winds, one after another. Then stop."));
+test("only the word Potion takes an s", () => {
+    assert.equal(describePlan(plan(st("x", "spam", 2)), () => "Heavenly Potion II"), "Use 2 Heavenly Potions II, one after another. Then stop.");
+    assert.equal(describePlan(plan(st("x", "spam", 2)), () => "Rune of Wind"), "Use 2 Rune of Wind, one after another. Then stop.");
+});
 test("an empty routine asks for a step", () => assert.equal(describePlan(plan(), nameOf), "Add a step to see what this routine does."));
 
 test("a plan needs steps, known items and whole numbers", () => {

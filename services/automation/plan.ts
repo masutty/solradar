@@ -100,7 +100,8 @@ export function planProblem(plan: Plan, items: Item[], waits = true): string | n
 export const isWaitedFor = (plans: Plan[], itemId: string): boolean =>
     plans.some(p => p.steps.some(s => s.mode === "wait" && s.itemId === itemId));
 
-const plural = (name: string, count: number | null): string => count === 1 || name.endsWith("s") ? name : `${name}s`;
+// Only the word Potion takes an s: "Heavenly Potion II" reads "Heavenly Potions II", other names stay as they are
+const plural = (name: string, count: number | null): string => count === 1 ? name : name.replace(/\bPotion\b/, "Potions");
 
 function sentence(step: PlanStep, name: string, first: boolean): string {
     const use = first ? "Use" : "Then use";
