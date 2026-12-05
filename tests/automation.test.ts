@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { outcomeOf, pruneRuns, usedSummary } from "../services/automation/history.ts";
-import { describePlan, nextInLine, planProblem, startLines, waitNeed } from "../services/automation/plan.ts";
+import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, waitNeed } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -76,6 +76,7 @@ test("run outcomes", () => {
     assert.equal(outcomeOf("Out of the item: the panel shows Empty for Lucky Potion", true), "outOfItem");
     assert.equal(outcomeOf("test round done", false), "finished");
     assert.equal(outcomeOf("every item was used or is out", false), "finished");
+    assert.equal(outcomeOf("every step is done", false), "finished");
     assert.equal(outcomeOf("stopped by you", false), "stopped");
     assert.equal(outcomeOf("superseded", false), "stopped");
     assert.equal(outcomeOf("biome ended", false), "stopped");
@@ -94,103 +95,100 @@ test("used summary shows the totals", () => assert.equal(
 test("used summary shows items with no total", () => assert.equal(
     usedSummary({ "Warp Potion": 7, "Heavenly Potion II": 12 }, { "Heavenly Potion II": 50 }), "Heavenly Potion II 12/50, Warp Potion 7"));
 
-const NAMES = { w: "Warp Potion", t: "Transcendence", s: "Tidal Shifter", h: "Heavenly Potion II", o: "Oblivion Potion" };
+const NAMES = { w: "Warp Potion", t: "Transcendent Potion", l: "Lucky Potion", h: "Heavenly Potion", r: "Rune of Wind" };
 const nameOf = id => NAMES[id];
-const it = (itemId, limit = null, perUse = 1, wait = true) => ({ itemId, limit, perUse, wait });
-const plan = (...lines) => ({ id: "p", name: "Plan", startWith: [], lines: lines.map(items => ({ items })) });
-const withStart = (p, ...startWith) => ({ ...p, startWith });
-const stock = ids => ids.map(id => ({ id, name: NAMES[id] ?? id }));
+const st = (itemId, mode = "spam", count = null) => ({ itemId, mode, count });
+const plan = (...steps) => ({ id: "p", name: "Plan", triggerIds: [], steps });
+const stock = ids => ids.map(id => ({ id, name: NAMES[id] ?? id, lasts: "roll", icon: "x" }));
 
-test("a line uses the first item with some left, min(perUse, left)", () => {
-    const line = { items: [{ itemId: "h", left: 7, perUse: 10, wait: true, out: false }, { itemId: "o", left: 10, perUse: 1, wait: true, out: false }] };
-    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 7, wait: true });
+test("a once step reads as use one if you have it", () => assert.equal(
+    describePlan(plan(st("l", "once")), nameOf), "Use 1 Lucky Potion if you have it. Then stop."));
+test("steps read in order, the first one with Use and the rest with Then use", () => assert.equal(
+    describePlan(plan(st("l", "once"), st("l", "spam", 10)), nameOf),
+    "Use 1 Lucky Potion if you have it. Then use 10 Lucky Potions, one after another. Then stop."));
+test("no count reads as all your potions", () => {
+    assert.equal(describePlan(plan(st("h", "spam", null)), nameOf), "Use all your Heavenly Potions, one after another. Then stop.");
+    assert.equal(describePlan(plan(st("r", "once"), st("w", "wait", null)), nameOf), "Use 1 Rune of Wind if you have it. Then use all your Warp Potions, waiting for each to end. Then stop.");
 });
-test("a line skips out items and items with nothing left", () => {
-    const line = { items: [{ itemId: "h", left: 3, perUse: 1, wait: true, out: true }, { itemId: "t", left: 0, perUse: 1, wait: true, out: false }, { itemId: "o", left: Infinity, perUse: 2, wait: true, out: false }] };
-    assert.deepEqual(nextInLine(line), { itemId: "o", amount: 2, wait: true });
-});
-test("a line with every item out or used up is done", () => {
-    assert.equal(nextInLine({ items: [{ itemId: "h", left: 0, perUse: 1, wait: true, out: false }, { itemId: "o", left: 4, perUse: 1, wait: true, out: true }] }), null);
-    assert.equal(nextInLine({ items: [] }), null);
-});
-test("no limit starts as Infinity and stays usable", () => {
-    const [line] = startLines(plan([it("w"), it("t", 5, 2)]));
-    assert.deepEqual(line.items.map(i => i.left), [Infinity, 5]);
-    line.items[0].left -= 1;
-    assert.deepEqual(nextInLine(line), { itemId: "w", amount: 1, wait: true });
-});
+test("a wait step reads as waiting for each to end", () => assert.equal(
+    describePlan(plan(st("w", "wait", 3), st("t", "wait", 1)), nameOf),
+    "Use 3 Warp Potions, waiting for each to end. Then use 1 Transcendent Potion, waiting for each to end. Then stop."));
+test("a name that ends in s gets no extra s", () => assert.equal(
+    describePlan(plan(st("x", "spam", 2)), () => "Rune of Winds"), "Use 2 Rune of Winds, one after another. Then stop."));
+test("an empty routine asks for a step", () => assert.equal(describePlan(plan(), nameOf), "Add a step to see what this routine does."));
 
-test("one line reads one after another, then the next items", () => {
-    assert.equal(
-        describePlan(plan([it("w"), it("t"), it("s")]), nameOf),
-        "Keep Warp Potion on, waiting for each to end. When it runs out, use Transcendence, then Tidal Shifter.");
+test("a plan needs steps, known items and whole numbers", () => {
+    const items = stock(["w", "t"]);
+    assert.equal(planProblem(plan(st("w", "spam", 3)), items), null);
+    assert.equal(planProblem(plan(), items), "The routine has no steps");
+    assert.match(planProblem(plan(st("w"), st("x")), items), /Step 2 .*no longer exists/);
+    assert.match(planProblem(plan(st("w", "spam", 0)), items), /number/);
+    assert.match(planProblem(plan(st("w", "wait", 1.5)), items), /number/);
+    assert.equal(planProblem(plan(st("w", "once", 0)), items), null);
+    assert.equal(planProblem(plan(st("w"), st("w")), items), null);
 });
-test("lines run at the same time", () => {
-    assert.equal(
-        describePlan(plan([it("w"), it("t")], [it("h", 50), it("o")]), nameOf),
-        "Keep Warp Potion on, waiting for each to end. When it runs out, use Transcendence. At the same time, keep Heavenly Potion II on (up to 50), waiting for each to end. When it runs out, use Oblivion Potion.");
-});
-test("an amount per use shows N at a time", () => {
-    assert.equal(
-        describePlan(plan([it("w", null, 2), it("t", 6, 3)]), nameOf),
-        "Keep Warp Potion (2 at a time) on, waiting for each to end. When it runs out, use Transcendence (3 at a time, up to 6).");
-});
-
-test("a potion used one after another is the next in its line again and again", () => {
-    const [line] = startLines(plan([it("h", 2, 1, false), it("o", null, 1, false)]));
-    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 1, wait: false });
-    line.items[0].left -= 1;
-    assert.deepEqual(nextInLine(line), { itemId: "h", amount: 1, wait: false });
-    line.items[0].left -= 1;
-    assert.deepEqual(nextInLine(line), { itemId: "o", amount: 1, wait: false });
-});
-test("one after another reads as use, with no waiting", () => {
-    assert.equal(
-        describePlan(plan([it("w", null, 1, true)], [it("h", 50, 1, false), it("o", null, 2, false)]), nameOf),
-        "Keep Warp Potion on, waiting for each to end. At the same time, use Heavenly Potion II one after another (up to 50). When it runs out, use Oblivion Potion (one after another, 2 at a time).");
-    assert.equal(describePlan(plan([it("h", null, 1, false)]), nameOf), "Use Heavenly Potion II one after another.");
-});
-test("only a potion a routine waits for needs its icon or duration", () => {
+test("only a wait step needs the icon or the duration", () => {
     const bare = [{ id: "h", name: "Heavenly", lasts: "roll" }, { id: "w", name: "Warp", lasts: "roll" }, { id: "t", name: "Timed", lasts: "timer", durationSec: 0 }];
-    assert.equal(waitNeed(plan([it("h", null, 1, false)]), bare), null);
-    assert.deepEqual(waitNeed(plan([it("h", null, 1, false)], [it("w")]), bare), { item: bare[1], need: "icon" });
-    assert.deepEqual(waitNeed(plan([it("t")]), bare), { item: bare[2], need: "duration" });
-    assert.equal(waitNeed(plan([it("w")]), [{ ...bare[1], icon: "x" }]), null);
-    assert.equal(planProblem(plan([it("h", null, 1, false)]), bare), null);
+    assert.equal(planProblem(plan(st("h", "spam"), st("h", "once")), bare), null);
+    assert.deepEqual(waitNeed(plan(st("h", "spam"), st("w", "wait")), bare), { item: bare[1], need: "icon" });
+    assert.match(planProblem(plan(st("w", "wait")), bare), /Warp has no buff icon/);
+    assert.match(planProblem(plan(st("t", "wait", 2)), bare), /Timed has no duration/);
+    assert.equal(planProblem(plan(st("w", "wait")), bare, false), null);
+    assert.equal(waitNeed(plan(st("w", "wait")), [{ ...bare[1], icon: "x" }]), null);
+    assert.ok(isWaitedFor([plan(st("w", "wait"))], "w"));
+    assert.ok(!isWaitedFor([plan(st("w", "spam"), st("w", "once"))], "w"));
 });
-test("a plan needs lines, items, known items and whole numbers", () => {
-    const items = stock(["w", "t"]);
-    assert.equal(planProblem(plan([it("w")]), items), null);
-    assert.equal(planProblem(plan(), items), "The routine has no lines");
-    assert.equal(planProblem(plan([it("w")], []), items), "Line 2 has no items");
-    assert.match(planProblem(plan([it("x")]), items), /no longer exists/);
-    assert.match(planProblem(plan([it("w")], [it("w")]), items), /more than once/);
-    assert.match(planProblem(plan([it("w"), it("w")]), items), /more than once/);
-    assert.match(planProblem(plan([it("w", 0)]), items), /limit/);
-    assert.match(planProblem(plan([it("w", 1.5)]), items), /limit/);
-    assert.match(planProblem(plan([it("w", null, 0)]), items), /per use/);
-    assert.equal(planProblem(plan([it("w", null, 3)]), items), null);
+test("a plan uses the items of its steps", () => {
+    assert.ok(planUses(plan(st("w"), st("t", "once")), "t"));
+    assert.ok(!planUses(plan(st("w")), "t"));
+});
+test("totals add the step counts per item and stay open when a step has no limit", () => {
+    const totals = planTotals(plan(st("l", "once"), st("l", "spam", 10), st("h", "spam", 3), st("h", "wait", null), st("w", "wait", 2)));
+    assert.deepEqual([...totals], [["l", 11], ["h", null], ["w", 2]]);
+});
+test("a test caps every count at 2 and leaves a once step as one use", () => {
+    const capped = capForTest(plan(st("r", "once"), st("l", "spam", 10), st("h", "spam", null), st("w", "wait", 1)));
+    assert.deepEqual(capped.steps, [st("r", "once"), st("l", "spam", 2), st("h", "spam", 2), st("w", "wait", 1)]);
+    assert.deepEqual([...planTotals(capped)], [["r", 1], ["l", 2], ["h", 2], ["w", 1]]);
 });
 
-test("start with reads first and names each item", () => {
-    assert.equal(
-        describePlan(withStart(plan([it("h", null, 1, false)]), { itemId: "w", perUse: 1 }, { itemId: "t", perUse: 2 }), nameOf),
-        "Start with Warp Potion and Transcendence (2 at a time), if you have them. Use Heavenly Potion II one after another.");
-    assert.equal(
-        describePlan(withStart(plan([it("w")]), { itemId: "h", perUse: 1 }), nameOf),
-        "Start with Heavenly Potion II, if you have them. Keep Warp Potion on, waiting for each to end.");
+test("a routine of lines becomes steps: start items first, then each line in order", () => {
+    const migrated = [];
+    const result = cleanPlan({
+        id: "p", name: "Glitched", triggerIds: ["t1"],
+        startWith: [{ itemId: "r", perUse: 1 }, { itemId: "l", perUse: 2 }],
+        lines: [
+            { items: [{ itemId: "w", limit: 1, perUse: 1, wait: true }, { itemId: "h", limit: null, perUse: 1, wait: false }] },
+            { items: [{ itemId: "t", limit: 5, perUse: 3, wait: false }] },
+        ],
+    }, name => migrated.push(name));
+    assert.deepEqual(result, {
+        id: "p", name: "Glitched", triggerIds: ["t1"],
+        steps: [st("r", "once"), st("l", "once"), st("w", "wait", 1), st("h", "spam", null), st("t", "spam", 5)],
+    });
+    assert.ok(!("lines" in result) && !("startWith" in result));
+    assert.deepEqual(migrated, ["Glitched"]);
 });
-test("an item in start with may also be in a line, but not twice in start with", () => {
-    const items = stock(["w", "t"]);
-    assert.equal(planProblem(withStart(plan([it("w")]), { itemId: "w", perUse: 1 }), items), null);
-    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "t", perUse: 1 }, { itemId: "t", perUse: 1 }), items), /Start with more than once/);
-    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "x", perUse: 1 }), items), /Start with.*no longer exists/);
-    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "t", perUse: 0 }), items), /per use/);
-    assert.match(planProblem(withStart(plan([it("w")]), { itemId: "t", perUse: 1.5 }), items), /per use/);
+test("a stored line item with no wait choice keeps waiting", () => assert.deepEqual(
+    cleanPlan({ id: "p", name: "Old", lines: [{ items: [{ itemId: "w", limit: null, perUse: 1 }] }] }).steps, [st("w", "wait", null)]));
+test("a routine of steps loads as it is and is not reported as migrated", () => {
+    const migrated = [];
+    const raw = { id: "p", name: "New", triggerIds: [], steps: [st("l", "once"), st("l", "spam", 10)] };
+    assert.deepEqual(cleanPlan(raw, n => migrated.push(n)), raw);
+    assert.deepEqual(migrated, []);
 });
-test("start with never needs an icon or a duration", () => {
-    const bare = [{ id: "h", name: "Heavenly", lasts: "roll" }, { id: "w", name: "Warp", lasts: "roll", icon: "x" }];
-    assert.equal(waitNeed(withStart(plan([it("w")]), { itemId: "h", perUse: 1 }), bare), null);
+test("loading drops bad steps and fixes the count", () => {
+    const result = cleanPlan({ id: "p", name: "X", steps: [
+        st("l", "spam", 0), st("l", "spam", 1.5), { itemId: 3, mode: "spam", count: null }, st("l", "other", null),
+        st("l", "spam", 4), { itemId: "w", mode: "once", count: 7 }, { itemId: "h", mode: "wait" },
+    ] });
+    assert.deepEqual(result.steps, [st("l", "spam", 4), st("w", "once")]);
+    assert.deepEqual(result.triggerIds, []);
+});
+test("something that is not a routine does not load", () => {
+    assert.equal(cleanPlan({ id: "p", name: "X" }), null);
+    assert.equal(cleanPlan({ name: "X", steps: [] }), null);
+    assert.equal(cleanPlan(null), null);
 });
 
 test("every pixel near its color matches", () => {
@@ -212,7 +210,7 @@ test("a channel just past the tolerance fails", () => {
 
 import { moveAutomationToPlans, planForTrigger, takenTriggers, tickOf, toggleTriggerIds } from "../services/automation/runsOn.ts";
 
-const planOf = (id, name, triggerIds) => ({ id, name, lines: [], triggerIds });
+const planOf = (id, name, triggerIds) => ({ id, name, steps: [], triggerIds });
 
 test("the routine that lists a trigger runs on it", () => {
     const plans = [planOf("a", "A", ["t1"]), planOf("b", "B", ["t2"])];

@@ -43,7 +43,7 @@ export const OUTCOME_LABEL: Record<RunOutcome, string> = {
 };
 
 const OUT_OF_ITEM = /^out of the item/i;
-const FINISHED = /^(test round done|every item was used)/i;
+const FINISHED = /^(test round done|every item was used|every step is done)/i;
 
 /** How a run ended, from the reason the runner gave and whether it logged it as a warning. */
 export function outcomeOf(reason: string, warn: boolean): RunOutcome {

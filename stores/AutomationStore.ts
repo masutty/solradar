@@ -9,7 +9,7 @@ import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
-import { planUses } from "../services/automation/plan";
+import { cleanPlan, planUses } from "../services/automation/plan";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
 import { finishAutomationMove, getTriggers, takeLegacyAutomation, Trigger, triggerStoreReady } from "./TriggerStore";
 
@@ -21,7 +21,7 @@ export const AUTOMATION_KEY = "SolsRadar_Automation";
 export type Area = { x: number; y: number; w: number; h: number; slot?: true; };
 /** A point in percent of the client area. With `slot`, it is moved to the slot that `findSlot` found. */
 export type Spot = { x: number; y: number; slot?: true; };
-/** `amount` is the number to use this time: min(perUse, left). */
+/** `amount` is the number to use this time, always 1. */
 export type TextRef = { literal: string; } | { item: "search" | "name" | "amount"; };
 /** A picture made of `png` (base64). Without one the step shows "Needs picture" and is skipped. */
 export type ImageRef = { templateId: string; png?: string; } | { item: "icon"; };
@@ -96,28 +96,23 @@ export interface Item {
     testItem: boolean;
 }
 
-export interface PlanItem {
+/** once: 1 use, skipped when missing. spam: one after another with no waiting. wait: use the next one when the effect of the last ends. */
+export type StepMode = "once" | "spam" | "wait";
+
+export interface PlanStep {
     itemId: string;
-    /** null: as many as the game has */
-    limit: number | null;
-    perUse: number;
-    /** false: use them one after another with no wait. true: keep it on and use the next one when its effect ends. */
-    wait: boolean;
+    mode: StepMode;
+    /** Uses of the item, 1 each. null: as many as the game has. Not used by "once", which is always 1. */
+    count: number | null;
 }
 
-export interface PlanLine { items: PlanItem[]; }
-
-/** An item used once at the start, blindly: skipped when missing, and nothing waits for its effect. */
-export interface StartItem { itemId: string; perUse: number; }
-
-/** What the user calls a routine: lines that each keep one potion active, all at the same time. */
+/** What the user calls a routine: steps that run from top to bottom, then stop. */
 export interface Plan {
     id: string;
     name: string;
-    lines: PlanLine[];
-    startWith: StartItem[];
     /** The triggers this routine runs on, once their biome is confirmed. One trigger runs at most one routine. */
     triggerIds: string[];
+    steps: PlanStep[];
 }
 
 export type PixelCheck = { at: Spot; rgb: string; };
@@ -130,30 +125,6 @@ export interface AutomationData {
     items: Item[];
     plans: Plan[];
     enterGame?: EnterGame;
-}
-
-const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
-
-function cleanPlan(raw: any): Plan | null {
-    if (typeof raw?.id !== "string" || typeof raw.name !== "string" || !Array.isArray(raw.lines)) return null;
-    const lines: PlanLine[] = [];
-    for (const line of raw.lines) {
-        if (!Array.isArray(line?.items)) return null;
-        const items: PlanItem[] = [];
-        for (const it of line.items) {
-            if (typeof it?.itemId !== "string" || !isCount(it.perUse) || (it.limit !== null && !isCount(it.limit))) return null;
-            // A routine stored before this choice existed keeps its potion on
-            items.push({ itemId: it.itemId, limit: it.limit, perUse: it.perUse, wait: it.wait !== false });
-        }
-        lines.push({ items });
-    }
-    // A routine stored before this section existed starts with nothing
-    const startWith: StartItem[] = Array.isArray(raw.startWith)
-        ? raw.startWith.filter((s: any) => typeof s?.itemId === "string" && isCount(s.perUse)).map((s: any) => ({ itemId: s.itemId, perUse: s.perUse }))
-        : [];
-    // Ids of triggers that no longer exist stay, because the triggers may not have loaded yet
-    const triggerIds: string[] = Array.isArray(raw.triggerIds) ? [...new Set<string>(raw.triggerIds.filter((id: unknown): id is string => typeof id === "string" && id !== ""))] : [];
-    return { id: raw.id, name: raw.name, lines, startWith, triggerIds };
 }
 
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -181,7 +152,7 @@ export const automationStoreReady: Promise<void> = (async () => {
         data = {
             routines: Array.isArray(stored?.routines) ? stored.routines : [],
             items: Array.isArray(stored?.items) ? stored.items : [],
-            plans: Array.isArray(stored?.plans) ? stored.plans.map(cleanPlan).filter((p): p is Plan => p !== null) : [],
+            plans: Array.isArray(stored?.plans) ? stored.plans.map(p => cleanPlan(p, name => logger.info(`Moved routine ${name} to the new steps format.`))).filter((p): p is Plan => p !== null) : [],
             enterGame: cleanEnterGame(stored?.enterGame),
         };
     } catch (e) {
