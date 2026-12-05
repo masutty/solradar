@@ -926,7 +926,7 @@ export function downloadTriggerJsonRedacted(trigger: Trigger, options: ExportOpt
 
 export function safeExportDraft(draft: Omit<Trigger, "id">): Omit<Trigger, "id"> {
     const redact = new Set<RedactField>(["conditions", "bypasses", "webhookUrl", "webhookForwarding", "webhookPersonal"]);
-    const { id: _, ...rest } = redactTrigger({ id: "", ...draft }, redact)!;
+    const { id: _, automation: __, ...rest } = redactTrigger({ id: "", ...draft }, redact)!;
     return rest;
 }
 
@@ -969,6 +969,8 @@ export function parseTriggersFile(json: string, opts?: { adoptIcons?: boolean; }
     const ids = new Set<string>();
     const triggers = valid.map(raw => {
         const t: ImportedTrigger = migrateTrigger(raw, opts?.adoptIcons ?? true);
+        // A file never brings a routine, which runs input on this PC
+        delete t.automation;
         // Folders travel as the folder itself, never as an id from someone else's list
         delete t.folderId;
         const folder = migrateFolder(raw.folder);
@@ -991,6 +993,7 @@ export async function importTriggers(incoming: ImportedTrigger[]): Promise<numbe
     const newFolders: TriggerFolder[] = [];
     const added = incoming.map(raw => {
         const t = migrateTrigger(raw);
+        delete t.automation;
         const keep = typeof raw.id === "string" && raw.id !== "" && !used.has(raw.id);
         t.id = keep ? raw.id : crypto.randomUUID();
         used.add(t.id);
@@ -1051,6 +1054,8 @@ export async function updateFromFile(incoming: ImportedTrigger[]): Promise<numbe
         const t = migrateTrigger(next);
         t.id = mine.id;
         t.forwarding = mine.forwarding;
+        if (mine.automation) t.automation = mine.automation;
+        else delete t.automation;
         if (mine.folderId) t.folderId = mine.folderId;
         else delete t.folderId;
         if (mine.hidden) t.hidden = true;
