@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 6;
+export const TEMPLATE_REV = 7;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -71,8 +71,6 @@ export function solsRngPopTemplate(): Routine {
                 { kind: "checkText", area: { ...SLOT_NAME, slot: true }, text: { item: "name" }, onFail: stop("The selected slot is not the item") },
                 { kind: "click", spot: AMOUNT_CLICK, afterMs: 200, noSpend: true },
                 { kind: "type", text: { item: "amount" }, clearFirst: true, enterAfter: false },
-                // Roblox draws the typed number a moment later, and Teach waits the same before its pictures
-                { kind: "wait", ms: 300 },
                 { kind: "checkText", area: AMOUNT_AREA, text: { item: "amount" }, onFail: stop("Could not set the amount") },
                 { kind: "click", spot: USE, afterMs: 0 },
                 { kind: "waitChange", area: SLOT_COUNT, timeoutMs: 3000, onFail: stop("The item was not used") },

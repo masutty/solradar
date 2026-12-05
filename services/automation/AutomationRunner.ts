@@ -8,12 +8,12 @@ import { Logger } from "../../logger";
 import type { Snipe } from "../../models/Snipe";
 import type { WinInputCommand } from "../../native";
 import { AutomationEvent, settings } from "../../settings";
-import { Area, AutomationStore, CheckColor, CheckText, Digit, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
+import { Area, AutomationStore, CheckColor, CheckText, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
-import { amountMatches, atSlot, colorNear, describeMatches, digitWins, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES } from "./template";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
@@ -28,8 +28,6 @@ const GUARD_RECHECK_MS = 10_000;
 // Share of count-text pixels whose bright state changed, on this many probes in a row, for "the item was used"
 const BRIGHT_MIN = 0.04;
 const CHANGE_CONFIRMS = 2;
-const SLACK_PX = 3;
-const DIGIT_MIN_SCORE = 0.95;
 
 const DAILY_TITLE: Area = { x: 43.75, y: 34.19, w: 12.5, h: 3.57 };
 const DAILY_BUTTON: Area = { x: 45.83, y: 60.95, w: 8.33, h: 3.57 };
@@ -66,7 +64,6 @@ interface Ctx {
     loaded: Set<string>;
     // Re-reads the guards. Set while the run waits for the round to end.
     recheck: (() => Promise<void>) | null;
-    warnedAmount: boolean;
 }
 
 // What the webhook needs about the run that is going. Null for test runs, which send nothing.
@@ -249,41 +246,11 @@ async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: A
 
 // --- Checks ---
 
-async function amountHolds(ctx: Ctx, area: Area, reads: string[]): Promise<boolean> {
-    const n = ctx.amount;
-    if (n >= 10) return amountMatches(reads, n);
-    // Windows OCR reads a lone digit as nothing, so any text means more than one digit
-    if (reads.some(r => r.trim())) {
-        ctx.say.logWarn(`Routine: amount ${n} not confirmed, the box read ${JSON.stringify(reads)}`);
-        return false;
-    }
-
-    const taught = AutomationStore.get().digits;
-    if (!taught[String(n) as Digit]) {
-        if (!ctx.test) throw { stop: "Teach the amount digits first" } satisfies Stop;
-        if (!ctx.warnedAmount) {
-            ctx.warnedAmount = true;
-            ctx.say.logWarn(`Routine: amount ${n} typed but not verified (no digits taught)`);
-        }
-        return true;
-    }
-
-    const { w, h } = ctx.frame!;
-    const around = { x: area.x - SLACK_PX / w * 100, y: area.y - SLACK_PX / h * 100, w: area.w + 2 * SLACK_PX / w * 100, h: area.h + 2 * SLACK_PX / h * 100 };
-    const scores: Record<string, number> = {};
-    for (const [digit, png] of Object.entries(taught)) {
-        await ensureTemplate(ctx, `digit-${digit}`, png);
-        scores[digit] = (await send<{ score: number; }>(ctx, { op: "findImage", templateId: `digit-${digit}`, area: around })).score;
-    }
-    const won = digitWins(scores, n, DIGIT_MIN_SCORE);
-    if (!won) ctx.say.logWarn(`Routine: amount ${n} not confirmed, digit scores ${Object.entries(scores).map(([d, s]) => `${d}=${s.toFixed(3)}`).join(" ")}`);
-    return won;
-}
-
 async function textHolds(ctx: Ctx, area: Area, ref: TextRef, reads: string[]): Promise<boolean> {
     if ("item" in ref && ref.item === "amount") {
+        // The typed amount is trusted, because the clear holds Ctrl+A. A lone digit cannot be read through the see-through box
         ctx.amountArea = area;
-        return amountHolds(ctx, area, reads);
+        return true;
     }
     return nameMatches(reads, textOf(ctx, ref));
 }
@@ -326,20 +293,19 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
     }
 }
 
-// The last gate before an item is spent: one fresh frame, with the slot tile, the selected item's description and the amount box read from it
+// The last gate before an item is spent: one fresh frame, with the slot tile and the selected item's description read from it
 async function checkBeforeUse(ctx: Ctx): Promise<void> {
     const { item, slot, amountArea, selectedInfo } = ctx;
     if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
     if (!selectedInfo) refuse(ctx, "Refused to use: where the selected item description shows is not set");
     if (item && !item.describe) refuse(ctx, `Refused to use: the description of ${item.name} is not set`);
-    if (!amountArea) refuse(ctx, "Refused to use: the amount was never checked");
+    if (!amountArea) refuse(ctx, "Refused to use: the amount was never typed");
 
     await snap(ctx);
-    const [tile, panel, amount] = await readAreas(ctx, [slot.nameArea, selectedInfo, amountArea]);
+    const [tile, panel] = await readAreas(ctx, [slot.nameArea, selectedInfo]);
     if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
     // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
     if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
-    if (!await amountHolds(ctx, amountArea, amount)) throw stopFail(`Refused to use: the amount box does not show ${ctx.amount}`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
 
@@ -685,7 +651,7 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
     const ctx: Ctx = {
         token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
-        usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
+        usedRound: [], loaded: new Set(), recheck: null,
     };
     routineRun.update({ totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])) });
 

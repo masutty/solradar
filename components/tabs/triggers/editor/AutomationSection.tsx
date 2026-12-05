@@ -8,8 +8,7 @@ import { Button } from "@components/Button";
 import { React, Select, TextInput } from "@webpack/common";
 
 import { settings } from "../../../../settings";
-import { singleDigitAmounts } from "../../../../services/automation/match";
-import { Digit, useAutomation } from "../../../../stores/AutomationStore";
+import { useAutomation } from "../../../../stores/AutomationStore";
 import { TriggerAutomation } from "../../../../stores/TriggerStore";
 import { Note } from "../../../ui/Note";
 import { descriptionText, labelText } from "../../../ui/styles";
@@ -50,7 +49,7 @@ function CountInput({ value, min, max, onCommit }: { value: number; min: number;
 }
 
 export function AutomationSection({ draft, patch }: { draft: Draft; patch: Patch; }) {
-    const { routines, items, digits } = useAutomation();
+    const { routines, items } = useAutomation();
     const { inputAutomationEnabled } = settings.use(["inputAutomationEnabled"]);
     const blocked = !draft.biome?.detectionEnabled;
     const auto: Auto = draft.automation ?? { enabled: false, routineId: routines[0]?.id ?? "", items: [] };
@@ -104,14 +103,6 @@ export function AutomationSection({ draft, patch }: { draft: Draft; patch: Patch
                                 <CountInput value={it.perUse} min={1} max={it.total} onCommit={v => setItem(i, { perUse: v })} />
                                 <Button size="small" variant="dangerSecondary" onClick={() => set({ items: auto.items.filter((_, j) => j !== i) })}>Remove</Button>
                             </div>
-                            {(() => {
-                                const missing = singleDigitAmounts(it.total, it.perUse).filter(n => !digits[String(n) as Digit]);
-                                return missing.length > 0 && (
-                                    <span style={{ ...descriptionText, color: "var(--text-warning)" }}>
-                                        Teach the amount {missing.length === 1 ? "digit" : "digits"} {missing.join(", ")} in Settings first
-                                    </span>
-                                );
-                            })()}
                         </div>
                     ))}
                     <div>

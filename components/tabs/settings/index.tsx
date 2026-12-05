@@ -17,7 +17,7 @@ import { settings } from "../../../settings";
 import { useTourAction } from "../../../stores/TourStore";
 import { UIState } from "../../../stores/UIStateStore";
 import { getEffectiveKillTargets, isDeveloper } from "../../../utils";
-import { DigitsRow, ItemsList, OcrStatusRow, RoutinesList } from "../../automation/AutomationLists";
+import { ItemsList, OcrStatusRow, RoutinesList } from "../../automation/AutomationLists";
 import { TourAnchor } from "../../tour/TourAnchor";
 import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
@@ -634,7 +634,6 @@ function useInputAutomationGroups(): GroupEntry[] {
                         { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
                     ] : []),
                     { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
-                    { key: "automationDigits", search: "amount digits teach test item", node: <DigitsRow /> },
                     { key: "automationItems", search: "items potion search name buff icon test item", node: <ItemsList /> },
                     { key: "automationRoutines", search: "routines steps needs picture", node: <RoutinesList /> },
                 ],
