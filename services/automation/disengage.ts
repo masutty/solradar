@@ -11,8 +11,7 @@ const logger = new Logger("SolRadar.Disengage");
 
 export const USER_BACK = "you used the mouse or keyboard, so you are at the PC";
 export const USER_MOVED = "you moved the mouse, so you are at the PC";
-
-let warned = false;
+export const CANT_WATCH = "the input helper cannot watch for your mouse and keyboard";
 
 /** Starts watching for real mouse and keyboard input. Anything real after this makes input automation stop. */
 export async function armDisengage(): Promise<void> {
@@ -20,13 +19,14 @@ export async function armDisengage(): Promise<void> {
     if (!res.ok) logger.warn(`Could not arm: ${res.error}`);
 }
 
-/** True when real input was seen since the last arm. */
-export async function isUserBack(): Promise<boolean> {
+/**
+ * Why input automation must stop right now, or null when it may go on. Fails closed: a helper that errors counts as a reason.
+ * `strict` also demands an armed helper with a working hook, which a helper that was restarted mid-run is not.
+ */
+export async function stopReason(strict: boolean): Promise<string | null> {
     const res = await Native.winInput({ op: "idleInfo" });
-    if (res.ok) return !!res.userBack;
-    if (!warned) {
-        warned = true;
-        logger.warn(`Cannot tell if the user is back: ${res.error}`);
-    }
-    return false;
+    if (!res.ok) return `${CANT_WATCH}: ${res.error}`;
+    if (res.userBack) return USER_BACK;
+    if (strict && !(res.armed && res.hookAlive)) return CANT_WATCH;
+    return null;
 }

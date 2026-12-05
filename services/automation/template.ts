@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 2;
+export const TEMPLATE_REV = 3;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -36,24 +36,25 @@ const DAILY_REWARDS_WINDOW: Area = { x: 40, y: 28, w: 30, h: 14 };
 export function solsRngPopTemplate(): Routine {
     const guards: CheckText[] = [
         { kind: "checkText", area: ROLL_AREA, text: { literal: "Roll" }, onFail: stop("Aura Storage is full") },
-        { kind: "checkText", area: AUTO_ROLL_AREA, text: { literal: "Auto roll : ON" }, fixBySpot: AUTO_ROLL_CLICK, onFail: stop("Could not turn auto roll on") },
+        { kind: "checkText", area: AUTO_ROLL_AREA, text: { literal: "Auto roll : ON" }, fixBySpot: AUTO_ROLL_CLICK, noSpend: true, onFail: stop("Could not turn auto roll on") },
     ];
     return {
         id: TEMPLATE_ROUTINE_ID,
         name: "Pop potion (Sol's RNG)",
         pickedAt: { w: 1920, h: 1009 },
         rev: TEMPLATE_REV,
+        // Left unset on purpose: the user picks where the details panel shows the selected item name
         before: [
-            { kind: "clickIfSeen", area: DAILY_REWARDS_WINDOW, image: { templateId: "daily-rewards-x" }, minScore: 0.8 },
-            { kind: "click", spot: INVENTORY_BUTTON, afterMs: 600, when: { area: INVENTORY_TITLE, text: { literal: "Inventory" }, present: false } },
+            { kind: "clickIfSeen", area: DAILY_REWARDS_WINDOW, image: { templateId: "daily-rewards-x" }, minScore: 0.8, noSpend: true },
+            { kind: "click", spot: INVENTORY_BUTTON, afterMs: 600, noSpend: true, when: { area: INVENTORY_TITLE, text: { literal: "Inventory" }, present: false } },
             { kind: "waitText", area: INVENTORY_TITLE, text: { literal: "Inventory" }, timeoutMs: 10_000, onFail: stop("The inventory did not open") },
-            { kind: "click", spot: ITEMS_TAB, afterMs: 400 },
-            { kind: "clickIfSeen", area: BUFF_BAR, image: { templateId: "buff-bar-plus" }, minScore: 0.8 },
+            { kind: "click", spot: ITEMS_TAB, afterMs: 400, noSpend: true },
+            { kind: "clickIfSeen", area: BUFF_BAR, image: { templateId: "buff-bar-plus" }, minScore: 0.8, noSpend: true },
         ],
         loop: {
             guards,
             perItem: [
-                { kind: "click", spot: SEARCH, afterMs: 300 },
+                { kind: "click", spot: SEARCH, afterMs: 300, noSpend: true },
                 { kind: "type", text: { item: "search" }, clearFirst: true, enterAfter: false },
                 { kind: "wait", ms: 500 },
                 { kind: "findSlot", nameArea: SLOT_NAME, clickSpot: SLOT_CLICK, pitchX: SLOT_PITCH, count: 6, text: { item: "name" }, timeoutMs: 10_000, onFail: { action: "skip", reason: "Out of the item" } },
@@ -64,7 +65,7 @@ export function solsRngPopTemplate(): Routine {
                 { kind: "checkText", area: AMOUNT_AREA, text: { item: "amount" }, onFail: stop("Could not set the amount") },
                 { kind: "click", spot: USE, afterMs: 0 },
                 { kind: "waitChange", area: SLOT_COUNT, timeoutMs: 3000, onFail: stop("The item was not used") },
-                { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "seen", minScore: 0.8, timeoutMs: 5000, grid: BUFF_GRID, onFail: { action: "skip", reason: "The effect was already running" } },
+                { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "seen", minScore: 0.8, timeoutMs: 5000, grid: BUFF_GRID, onFail: stop("Could not see the item icon after using it") },
             ],
             afterRound: [
                 { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "gone", minScore: 0.8, timeoutMs: 0, grid: BUFF_GRID, onFail: stop("The item effect never ended") },

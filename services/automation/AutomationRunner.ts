@@ -11,9 +11,9 @@ import { AutomationEvent, settings } from "../../settings";
 import { Area, AutomationStore, CheckColor, CheckText, Digit, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
-import { armDisengage, isUserBack, USER_BACK, USER_MOVED } from "./disengage";
+import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
-import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, sizeMismatch } from "./match";
+import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
@@ -51,6 +51,16 @@ interface Ctx {
     amount: number;
     slot: { index: number; pitchX: number; nameArea: Area; } | null;
     amountArea: Area | null;
+    // Where the details panel shows the selected item's name
+    selectedName: Area | null;
+    // Set once a step that may spend the item passed the Use gate in this item pass
+    spent: boolean;
+    // Set once any step passed the Use gate in this run, after which an input with no item checked is refused
+    gated: boolean;
+    // Counts the amount as used, at the moment the gate lets the click through
+    onSpend: (() => void) | null;
+    // The items whose buff icon was seen after their Use in this round
+    iconSeen: Set<string>;
     usedRound: { item: Item; amount: number; }[];
     loaded: Set<string>;
     // Re-reads the guards. Set while the run waits for the round to end.
@@ -149,8 +159,10 @@ async function pause(ctx: Ctx, ms: number): Promise<void> {
     alive(ctx);
 }
 
+// Stops when the user is back, and also when the helper cannot say (it failed, or it restarted and is no longer armed)
 async function watchUser(ctx: Ctx): Promise<void> {
-    if (await isUserBack()) throw { stop: USER_BACK } satisfies Stop;
+    const why = await stopReason(true);
+    if (why) throw { stop: why } satisfies Stop;
     alive(ctx);
 }
 
@@ -205,11 +217,15 @@ async function ensureTemplate(ctx: Ctx, id: string, png: string): Promise<void> 
     ctx.loaded.add(id);
 }
 
-// The pictures an image reference stands for: the buff icons of the items used this round when no item is being used
+// The items whose buff icon an "item icon" reference stands for: the items used this round when no item is being used
+function iconItems(ctx: Ctx): Item[] {
+    const items = ctx.item ? [ctx.item] : ctx.usedRound.filter(u => u.item.lasts === "roll").map(u => u.item);
+    return items.filter(i => i.icon);
+}
+
 async function pictures(ctx: Ctx, ref: ImageRef): Promise<{ id: string; png: string; }[]> {
     if ("templateId" in ref) return ref.png ? [{ id: `img-${ref.templateId}`, png: ref.png }] : [];
-    const items = ctx.item ? [ctx.item] : ctx.usedRound.filter(u => u.item.lasts === "roll").map(u => u.item);
-    return items.filter(i => i.icon).map(i => ({ id: `icon-${i.id}`, png: i.icon! }));
+    return iconItems(ctx).map(i => ({ id: `icon-${i.id}`, png: i.icon! }));
 }
 
 async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: Area, grid?: Extract<Step, { kind: "waitImage"; }>["grid"]) {
@@ -288,6 +304,8 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
             const area = place(ctx, check.area);
             ok = await textHolds(ctx, area, check.text, reads[texts.indexOf(check)]);
             if (!ok && check.fixBySpot) {
+                // A test must not change the game, such as turning Auto roll on outside a biome
+                if (ctx.test) throw stopFail("Turn Auto roll on first");
                 await beforeClick(ctx, check.noSpend);
                 await click(ctx, check.fixBySpot);
                 await pause(ctx, 400);
@@ -299,22 +317,36 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
     }
 }
 
-// The last gate before an item is spent: a fresh read of the slot name and the amount box
+// The last gate before an item is spent: one fresh frame, with the slot tile, the selected item's name and the amount box read from it
 async function checkBeforeUse(ctx: Ctx): Promise<void> {
-    const { item, slot, amountArea } = ctx;
+    const { item, slot, amountArea, selectedName } = ctx;
     if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
+    if (!selectedName) refuse(ctx, "Refused to use: where the selected item name shows is not set");
     if (!amountArea) refuse(ctx, "Refused to use: the amount was never checked");
 
     await snap(ctx);
-    const [name, amount] = await readAreas(ctx, [slot.nameArea, amountArea]);
-    if (!nameMatches(name, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
+    const [tile, panel, amount] = await readAreas(ctx, [slot.nameArea, selectedName, amountArea]);
+    if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
+    // Use acts on the selected item, which can differ from the tile that was clicked
+    if (!nameMatches(panel, item.readName)) throw stopFail(`Refused to use: the selected item is not ${item.readName}`);
     if (!await amountHolds(ctx, amountArea, amount)) throw stopFail(`Refused to use: the amount box does not show ${ctx.amount}`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
 
-// With an item slot selected any click or key may spend the item, so each one passes the gate unless it opts out
+// With an item slot selected any click or key may spend the item, so each one passes the gate unless it opts out.
+// The amount counts as used here, before the click, so a failure after it can never leave the total short.
 async function beforeClick(ctx: Ctx, noSpend?: true): Promise<void> {
-    if (ctx.slot && !noSpend) await checkBeforeUse(ctx);
+    if (noSpend) return;
+    if (!ctx.slot) {
+        // The game keeps the last item selected, so after the first Use any ungated input could spend it again
+        if (ctx.gated) refuse(ctx, "An input step ran with no item checked");
+        return;
+    }
+    if (ctx.spent) refuse(ctx, "A second input in the same item pass could use the item again");
+    await checkBeforeUse(ctx);
+    ctx.gated = true;
+    ctx.spent = true;
+    ctx.onSpend?.();
 }
 
 // Reading a popup title only explains a stop, it never decides a click
@@ -376,7 +408,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const size = pngSize(best.png);
             if (best.score < step.minScore || !size) return;
             const { w, h } = ctx.frame!;
-            await beforeClick(ctx);
+            await beforeClick(ctx, step.noSpend);
             await click(ctx, { x: best.at.x + size.w / w * 50, y: best.at.y + size.h / h * 50 });
             return;
         }
@@ -412,12 +444,24 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const pics = await pictures(ctx, step.image);
             if (!pics.length) return;
             const area = place(ctx, step.area);
+            const icon = "item" in step.image;
+            // "Gone" means something only if the icon was there first
+            const unseen = icon && step.until === "gone" ? iconItems(ctx).find(i => !ctx.iconSeen.has(i.id)) : undefined;
+            if (unseen) throw stopFail(`Could not see the ${unseen.name} icon after using it`);
+
+            let goneSince: number | null = null;
             const ok = await waitUntil(ctx, step.timeoutMs, async () => {
                 await snap(ctx);
                 const seen = (await bestMatch(ctx, pics, area, step.grid)).score >= step.minScore;
-                return step.until === "seen" ? seen : !seen;
+                if (step.until === "seen") return seen;
+                // A toast over the buff bar must not end the wait
+                const settled = settleGone(goneSince, !seen, Date.now());
+                goneSince = settled.since;
+                return settled.settled;
             });
-            if (!ok) throw { failed: step.onFail } satisfies Fail;
+            // An item icon wait guards the pacing of the rounds, so it never skips or retries
+            if (!ok) throw icon ? stopFail(step.until === "seen" ? `Could not see the ${ctx.item?.name ?? "item"} icon after using it` : step.onFail.reason) : { failed: step.onFail } satisfies Fail;
+            if (icon && step.until === "seen" && ctx.spent) for (const i of iconItems(ctx)) ctx.iconSeen.add(i.id);
             return;
         }
         case "waitChange": {
@@ -463,7 +507,8 @@ async function runSteps(ctx: Ctx, steps: Step[]): Promise<"done" | "nextRound" |
             i++;
         } catch (err) {
             if (!isFail(err)) throw err;
-            const { failed } = err;
+            // Once the item may be spent, a skip or a retry could spend it again
+            const failed: OnFail = ctx.spent ? { ...err.failed, action: "stop" } : err.failed;
             if (step.kind === "findSlot" && failed.action === "skip") return "out";
             if (failed.action === "skip") { i++; continue; }
             if (failed.action === "nextRound") return "nextRound";
@@ -510,12 +555,18 @@ function problem(routine: Routine, entries: Entry[], test: boolean): string | nu
         if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of a round cannot be seen`;
         if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
     }
-    return routineProblem(routine);
+    const invalid = routineProblem(routine);
+    if (invalid) return invalid;
+    // Without this wait the next round could use the item again while the effect still runs
+    const waitsForBuff = routine.loop!.afterRound.some(s => s.kind === "waitImage" && s.until === "gone" && "item" in s.image);
+    if (!test && entries.some(e => e.item.lasts === "roll") && !waitsForBuff) return "This routine has no wait for the buff to end";
+    return null;
 }
 
 /** The part of the validity check that needs no trigger, so the editor can show the same message. */
 export function routineProblem(routine: Routine): string | null {
     if (!routine.loop) return "the routine has no loop";
+    if (!routine.selectedName) return "Pick where the selected item name shows first";
     const steps = routine.loop.perItem;
     const found = steps.findIndex(step => step.kind === "findSlot");
     if (found < 0 || !steps.slice(found + 1).some(isGated)) return "This routine has no Use step after the item check";
@@ -565,6 +616,14 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
             ctx.slot = null;
             ctx.amountArea = null;
             ctx.baseline = null;
+            ctx.spent = false;
+            ctx.iconSeen.delete(entry.item.id);
+            ctx.onSpend = () => {
+                row.left -= amount;
+                used[entry.item.name] = (used[entry.item.name] ?? 0) + amount;
+                ctx.usedRound.push({ item: entry.item, amount });
+                routineRun.update({ used: { ...used } });
+            };
 
             const result = await runSteps(ctx, loop.perItem);
             if (result === "out") {
@@ -572,10 +631,8 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
                 ctx.say.logInfo(`Routine: out of ${entry.item.name}`);
                 if (routineRun.isCurrent(ctx.token)) notify("outOfItem", `Out of ${entry.item.name}`, undefined, [`Item: ${entry.item.name}`]);
             } else if (result === "done") {
-                row.left -= amount;
-                used[entry.item.name] = (used[entry.item.name] ?? 0) + amount;
-                ctx.usedRound.push({ item: entry.item, amount });
-                routineRun.update({ used: { ...used } });
+                // An item that was never used would be planned again forever
+                if (!ctx.spent) throw { stop: `The routine finished ${entry.item.name} without using it` } satisfies Stop;
                 if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${entry.item.name}`, undefined, [`Used ${amount} ${entry.item.name}`]);
             } else {
                 break;
@@ -583,6 +640,7 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
         }
         ctx.item = null;
         ctx.slot = null;
+        ctx.onSpend = null;
 
         ctx.say.logInfo(`Routine: round ${round}, used ${ctx.usedRound.map(u => `${u.amount} ${u.item.name}`).join(", ") || "nothing"}`);
         if (ctx.test) return end("test round done", false);
@@ -600,25 +658,27 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
 }
 
 // Takes the run slot before any await, so a stop that comes while the run is still starting finds it
-function open(routine: Routine, snipeId: number | null, say: Say): number {
+function open(routine: Routine, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null): number {
     if (routineRun.get().status === "running") stopRoutineRun("superseded");
     const token = routineRun.begin(snipeId, routine.name, "Starting");
     currentSay = say;
+    // Taken with the token, so a stop during the start still announces its end
+    hook = report && { ...report, pid: 0, started: false, ended: false };
     return token;
 }
 
-async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; snipe: Snipe | null; }): Promise<void> {
+async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; }): Promise<void> {
     const { routine, entries, uri, say, test } = opts;
     const ctx: Ctx = {
         token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
+        selectedName: routine.selectedName ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
         usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
     };
     routineRun.update({ totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])) });
-    hook = test ? null : { snipe: opts.snipe, entries, pid: 0, started: false, ended: false };
 
     try {
-        // A stop during the start must not leave this token as the helper's run
-        alive(ctx);
+        // The first helper call comes before the run id is set: a helper that starts now forgets the id
+        await watchUser(ctx);
         if (!await setRun(token)) return end("the input helper is outdated, restart Discord", true);
         alive(ctx);
 
@@ -636,7 +696,9 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
         if (!routineRun.isCurrent(token)) return;
         if (!isStop(err)) return end(`error: ${(err as Error)?.message ?? String(err)}`, true);
         if (err.stop === USER_BACK || err.stop === USER_MOVED) return end("you came back", false);
-        end(err.stop, err.stop !== "superseded");
+        // This run is still current, so the helper dropped its command: it restarted and no longer knows the run
+        if (err.stop === "superseded") return end("the input helper restarted", true);
+        end(err.stop, true);
     }
 }
 
@@ -661,8 +723,8 @@ export function startRoutineRun(snipe: Snipe): void {
     const reason = typeof found === "string" ? found : problem(found.routine, found.entries, false);
     if (reason || typeof found === "string") return snipe.logWarn(`Routine: not started, ${reason}`);
 
-    const token = open(found.routine, snipe.id, snipe);
-    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false, snipe });
+    const token = open(found.routine, snipe.id, snipe, { snipe, entries: found.entries });
+    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false });
 }
 
 /** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
@@ -675,13 +737,14 @@ export async function testRoutineOnce(routineId: string, itemId: string): Promis
     const found = lookup(routineId, [{ itemId, total: 1, perUse: 1 }]);
     if (typeof found === "string") return refuseTest(found);
     if (!found.entries[0].item.testItem) return refuseTest(`${found.entries[0].item.name} is not marked as a test item`);
+    if (!isTestItemName(found.entries[0].item.readName)) return refuseTest(TEST_ITEMS_NOTE);
     if (!settings.store.inputAutomationEnabled) return refuseTest("input automation is off");
     const reason = problem(found.routine, found.entries, true);
     if (reason) return refuseTest(reason);
 
-    const token = open(found.routine, null, say);
+    const token = open(found.routine, null, say, null);
     // The click on the test button must not count as the user coming back
     await armDisengage();
-    await run(token, { ...found, uri: "", say, test: true, snipe: null });
+    await run(token, { ...found, uri: "", say, test: true });
     return null;
 }

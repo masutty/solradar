@@ -958,13 +958,20 @@ function stopInputHost(reason: string) {
 function writeInputHostScript(): string {
     const hash = createHash("sha1").update(INPUT_HOST_SCRIPT).digest("hex").slice(0, 10);
     const file = path.join(os.tmpdir(), `solsradar-input-host-${hash}.ps1`);
-    if (!fs.existsSync(file)) fs.writeFileSync(file, "\uFEFF" + INPUT_HOST_SCRIPT, "utf8");
+    if (!fs.existsSync(file)) {
+        // Renamed into place, so a half-written file is never reused
+        const partial = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(partial, "\uFEFF" + INPUT_HOST_SCRIPT, "utf8");
+        fs.renameSync(partial, file);
+    }
     return file;
 }
 
 function ensureInputHost(): Promise<void> {
     if (hostReady) return hostReady;
 
+    // A new helper starts unarmed, so the run that was going must not reach it
+    currentRunId = 0;
     const host = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", writeInputHostScript()], { shell: false });
     inputHost = host;
 
@@ -1955,6 +1962,9 @@ function Run($c) {
       Start-Sleep -Milliseconds 40
       [W]::mouse_event(1, [uint32]4294967294, [uint32]4294967295, 0, [UIntPtr]::Zero)
       Start-Sleep -Milliseconds 40
+      # The waits above leave time for the user to grab the mouse or for Roblox to lose the front
+      if ([W]::UserBack) { return @{ ok = $true; userBack = $true } }
+      if (-not ([W]::GetForegroundWindow() -eq [IntPtr]::new([long]$info.handle))) { return @{ ok = $true; clicked = $false; foreground = $false } }
       [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
       Start-Sleep -Milliseconds 40
       [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
@@ -2098,7 +2108,7 @@ function Memory($c) {
 function Handle($c) {
   if ($c.op -eq 'reset') { $script:last = $null; return @{ ok = $true } }
   if ($c.op -eq 'arm') { [W]::UserBack = $false; [W]::Armed = $true; $script:last = $null; return @{ ok = $true } }
-  if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; hookAlive = (HookAlive) } }
+  if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; armed = [W]::Armed; hookAlive = (HookAlive) } }
   $mem = Memory $c
   if ($null -ne $mem) { return $mem }
   if ([W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }

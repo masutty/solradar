@@ -41,7 +41,7 @@ export type CheckColor = { kind: "checkColor"; point: Spot; color: string; toler
 export type Step =
     // While an item slot is selected, every click, key and typed Enter may spend the item, so the runner first re-reads the slot name and the amount. `noSpend` opts a click out.
     | ({ kind: "click"; spot: Spot; afterMs: number; noSpend?: true; } & Base)
-    | ({ kind: "clickIfSeen"; area: Area; image: ImageRef; minScore: number; } & Base)
+    | ({ kind: "clickIfSeen"; area: Area; image: ImageRef; minScore: number; noSpend?: true; } & Base)
     | ({ kind: "type"; text: TextRef; clearFirst: boolean; enterAfter: boolean; noSpend?: true; } & Base)
     | ({ kind: "key"; key: "Escape" | "Enter" | string; noSpend?: true; } & Base)
     | ({ kind: "wait"; ms: number; } & Base)
@@ -59,8 +59,12 @@ export interface Routine {
     name: string;
     /** The client size when the spots were picked. The runner refuses a window of another size. */
     pickedAt: { w: number; h: number; };
-    /** Set on the shipped template, so a newer template replaces an older stored copy. */
+    /** Set on the shipped template, so a newer template replaces an older stored copy that the user never saved. */
     rev?: number;
+    /** Set when the user saved the routine, so a newer template does not replace it. */
+    edited?: true;
+    /** Where the details panel shows the name of the selected item. Unset until the user picks it, and nothing runs without it. */
+    selectedName?: Area;
     /** Once per run. */
     before: Step[];
     loop?: {
@@ -113,7 +117,9 @@ export const automationStoreReady: Promise<void> = (async () => {
         logger.error("Failed to load automation data:", e);
     }
     const stored = data.routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
-    if (!stored || stored.rev !== TEMPLATE_REV) {
+    if (stored?.edited && stored.rev !== TEMPLATE_REV) {
+        logger.info("The template routine changed, but your edited copy was kept.");
+    } else if (!stored || stored.rev !== TEMPLATE_REV) {
         if (stored) logger.info("Replacing the stored template routine with the current one.");
         data.routines = [...data.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate()];
         await persist();
@@ -150,7 +156,7 @@ export const AutomationStore = {
     get: () => data,
     routine: (id: string) => data.routines.find(r => r.id === id),
     item: (id: string) => data.items.find(i => i.id === id),
-    saveRoutine: (r: Routine) => change({ ...data, routines: upsert(data.routines, clone(r)) }),
+    saveRoutine: (r: Routine) => change({ ...data, routines: upsert(data.routines, { ...clone(r), edited: true }) }),
     deleteRoutine: (id: string) => change({ ...data, routines: data.routines.filter(r => r.id !== id) }),
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),

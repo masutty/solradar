@@ -84,3 +84,32 @@ export function pngSize(base64: string): { w: number; h: number; } | null {
     const at = (i: number) => (bytes.charCodeAt(i) << 24 | bytes.charCodeAt(i + 1) << 16 | bytes.charCodeAt(i + 2) << 8 | bytes.charCodeAt(i + 3)) >>> 0;
     return { w: at(16), h: at(20) };
 }
+
+// The only items a test or a digit teaching may select, since a wrong click would spend them
+const TEST_ITEM_NAMES = ["Speed Potion", "Fortune Potion III", "Lucky Potion"];
+
+export const TEST_ITEMS_NOTE = "Only Speed Potion, Fortune Potion III or Lucky Potion can be test items";
+
+/** True when the name the game shows is exactly one of the approved test items. */
+export function isTestItemName(readName: string): boolean {
+    const got = normalizeName(readName);
+    return !!got && TEST_ITEM_NAMES.some(name => normalizeName(name) === got);
+}
+
+export const GONE_HOLD_MS = 8000;
+
+/** Folds one probe into "the icon has been gone since". It counts as gone only once every probe for `holdMs` agreed. */
+export function settleGone(since: number | null, gone: boolean, now: number, holdMs = GONE_HOLD_MS): { since: number | null; settled: boolean; } {
+    if (!gone) return { since: null, settled: false };
+    const from = since ?? now;
+    return { since: from, settled: now - from >= holdMs };
+}
+
+/** The amounts below 10 that using `total` in steps of `perUse` types, each of which needs its digit taught. */
+export function singleDigitAmounts(total: number, perUse: number): number[] {
+    if (perUse < 1 || total < 1) return [];
+    const amounts = new Set<number>();
+    if (total >= perUse) amounts.add(perUse);
+    if (total % perUse) amounts.add(total % perUse);
+    return [...amounts].filter(n => n < 10).sort((a, b) => a - b);
+}

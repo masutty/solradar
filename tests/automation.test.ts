@@ -2,7 +2,7 @@
 // Run by `node --test`, so imports use the .ts extension.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, looksLike, nameMatches, planRound, pngSize, sizeMismatch } from "../services/automation/match.ts";
+import { amountMatches, atSlot, colorNear, digitWins, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, settleGone, singleDigitAmounts, sizeMismatch } from "../services/automation/match.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -39,3 +39,32 @@ test("colors compare per channel", () => {
 });
 test("png size is read from the header", () => assert.deepEqual(
     pngSize("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAYAAACNiR0NAAAAEUlEQVR4nGNgGAWjYBSMAggAAAQAAAEb2OcAAAAASUVORK5CYII="), { w: 10, h: 20 }));
+test("only the approved test items are allowed", () => {
+    assert.ok(isTestItemName("Lucky Potion"));
+    assert.ok(isTestItemName("Speed Potion"));
+    assert.ok(isTestItemName("Fortune Potion Ill"));
+    assert.ok(isTestItemName("Fortune Potion III"));
+    assert.ok(!isTestItemName("Lucky Potion L"));
+    assert.ok(!isTestItemName("Fortune Potion II"));
+    assert.ok(!isTestItemName("Heavenly Potion"));
+    assert.ok(!isTestItemName(""));
+});
+test("gone needs every probe for the hold time", () => {
+    let r = settleGone(null, true, 1000);
+    assert.deepEqual(r, { since: 1000, settled: false });
+    r = settleGone(r.since, true, 8999);
+    assert.ok(!r.settled);
+    r = settleGone(r.since, false, 9000);
+    assert.deepEqual(r, { since: null, settled: false });
+    r = settleGone(r.since, true, 9500);
+    r = settleGone(r.since, true, 17500);
+    assert.ok(r.settled);
+});
+test("single digit amounts a plan types", () => {
+    assert.deepEqual(singleDigitAmounts(10, 5), [5]);
+    assert.deepEqual(singleDigitAmounts(23, 10), [3]);
+    assert.deepEqual(singleDigitAmounts(7, 10), [7]);
+    assert.deepEqual(singleDigitAmounts(25, 4), [1, 4]);
+    assert.deepEqual(singleDigitAmounts(100, 50), []);
+    assert.deepEqual(singleDigitAmounts(3, 1), [1]);
+});
