@@ -200,7 +200,7 @@ export function DeveloperTab() {
                     defaultLabel="prepareAdb()"
                     defaultValue="roblox://experiences/start?placeId=15532962292"
                     placeholder="roblox://experiences/start?placeId=..."
-                    onAction={async data => { await armDisengage(); return prepareAdb(data); }}
+                    onAction={data => prepareAdb(data)}
                 />
                 <Button
                     size="small"

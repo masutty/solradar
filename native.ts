@@ -1509,6 +1509,7 @@ public static class W {
   [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int c, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint a, uint b, uint remove);
   [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, uint m, IntPtr w, IntPtr l);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
@@ -1517,6 +1518,7 @@ public static class W {
   public static volatile bool UserBack;
   public static long LastRealMs;
   public static long HookSeen;
+  public static volatile bool HookInstalled;
   static uint hookTid;
 
   static long NowMs() { return (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000; }
@@ -1532,6 +1534,9 @@ public static class W {
     ManualResetEvent ready = new ManualResetEvent(false);
     Thread t = new Thread(delegate() {
       hookTid = GetCurrentThreadId();
+      // Creates this thread's message queue, so a WM_QUIT posted right after ready.Set() is not lost
+      MSG first;
+      PeekMessage(out first, IntPtr.Zero, 0, 0, 0);
       // MSLLHOOKSTRUCT.flags is at byte 12 (LLMHF_INJECTED = 1), KBDLLHOOKSTRUCT.flags at byte 8 (LLKHF_INJECTED = 0x10)
       HookProc mp = delegate(int c, IntPtr w, IntPtr l) {
         if (c >= 0) Seen((Marshal.ReadInt32(l, 12) & 1) != 0);
@@ -1544,6 +1549,7 @@ public static class W {
       IntPtr mod = GetModuleHandle(null);
       IntPtr hm = SetWindowsHookEx(14, mp, mod, 0);
       IntPtr hk = SetWindowsHookEx(13, kp, mod, 0);
+      HookInstalled = hm != IntPtr.Zero && hk != IntPtr.Zero;
       ready.Set();
       MSG m;
       while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
@@ -1675,9 +1681,11 @@ function HookAlive() {
   if (($now - $script:seenAt).TotalSeconds -lt 30) { return $true }
   for ($try = 0; $try -lt 2; $try++) {
     $before = [W]::HookSeen
-    [W]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
+    # The same nudge a click uses, so the cursor ends where it was
+    [W]::mouse_event(1, 1, 0, 0, [UIntPtr]::Zero)
+    [W]::mouse_event(1, [uint32]4294967295, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 50
-    if ([W]::HookSeen -ne $before) { $script:seenCount = [W]::HookSeen; $script:seenAt = [DateTime]::UtcNow; return $true }
+    if ([W]::HookInstalled -and [W]::HookSeen -ne $before) { $script:seenCount = [W]::HookSeen; $script:seenAt = [DateTime]::UtcNow; return $true }
     if ($try -eq 0) { [W]::StopHook(); [W]::StartHook() }
   }
   return $false

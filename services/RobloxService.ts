@@ -12,6 +12,7 @@ import { RunningGameStore } from "@webpack/common";
 import { Logger } from "../logger";
 import { settings } from "../settings";
 import { SnipableLink } from "../types";
+import { armDisengage } from "./automation/disengage";
 import { BiomeDetector } from "./BiomeDetector";
 import { startAutoPlay } from "./EmulatorAutoPlay";
 import { getSnipableLink } from "./MessageProcessor";
@@ -217,6 +218,8 @@ export async function prepareAdb(data?: string): Promise<{ ok: true; } | { ok: f
         }
 
         if (settings.store.adbAutoPlay) {
+            // Arms here so manual and action callers are covered, and the user's own click before this does not count
+            if (settings.store.inputAutomationEnabled) await armDisengage();
             startAutoPlay().catch(err => logger.error("Auto play crashed unexpectedly:", err));
         }
 
