@@ -11,6 +11,7 @@ import { React, RunningGameStore, showToast, TextInput, Tooltip } from "@webpack
 
 import { Logger } from "../../../logger";
 import { getRobloxProcess, joinUri, prepareAdb, rejoinUntilBiome, RejoinUntilBiomeHandle } from "../../../services/RobloxService";
+import { stopRoutineRun } from "../../../services/automation/AutomationRunner";
 import { armDisengage } from "../../../services/automation/disengage";
 import { startWindowsAutoPlay } from "../../../services/WindowsAutoPlay";
 import { settings } from "../../../settings";
@@ -138,6 +139,7 @@ const FARM_URI = "roblox://experiences/start?placeId=15532962292";
 /** Joins a public Sol's RNG server and runs the Windows auto play on it, like a snipe would. */
 async function testWindowsAutoPlay() {
     // The click on the test button already happened, so it must not count as the user being back
+    stopRoutineRun("stopped by a debug action");
     await armDisengage();
     const launchedAt = Date.now();
     await joinUri(FARM_URI);
@@ -147,6 +149,7 @@ async function testWindowsAutoPlay() {
 
 /** Maximizes the open Roblox window if it is not already. */
 async function testMaximize() {
+    stopRoutineRun("stopped by a debug action");
     const found = await Native.findRobloxProcesses();
     const pid = found.ok ? [...found.processes].sort((a, b) => b.startedAt - a.startedAt)[0]?.pid : undefined;
     if (pid === undefined) return showToast({ text: found.ok ? "Roblox is not running" : found.error, variant: "critical" });

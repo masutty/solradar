@@ -11,6 +11,7 @@ import { FormSwitch } from "@components/FormSwitch";
 import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
+import { isTestItemName, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { AutomationStore, Item } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
@@ -48,6 +49,8 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         if (read) setReadName(read);
     };
 
+    const mayTest = isTestItemName(readName.trim() || name.trim());
+
     const save = () => {
         const durationSec = Number(duration);
         if (!name.trim()) return setError("Give the item a name.");
@@ -64,7 +67,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
             lasts,
             durationSec: lasts === "timer" ? durationSec : undefined,
             describe: describe.trim() || undefined,
-            testItem,
+            testItem: testItem && mayTest,
         });
         modalProps.onClose();
     };
@@ -119,8 +122,11 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                     </Field>
                     <FormSwitch
                         title="Test item"
-                        description="Safe to use up while testing. Test runs and digit teaching only accept test items."
-                        value={testItem}
+                        description={mayTest
+                            ? "Safe to use up while testing. Test runs and digit teaching only accept test items."
+                            : `${TEST_ITEMS_NOTE}.`}
+                        disabled={!mayTest}
+                        value={testItem && mayTest}
                         onChange={setTestItem}
                         hideBorder
                     />

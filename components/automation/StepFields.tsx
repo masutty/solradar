@@ -116,6 +116,25 @@ export function AreaField({ label, hint, area, canSlot = true, onChange }: { lab
     );
 }
 
+/** Like AreaField, for a spot the user must still pick. Shows "Needs spot" until then. */
+export function PickAreaField({ label, hint, area, onChange }: { label: string; hint?: string; area?: Area; onChange: (a: Area) => void; }) {
+    const pick = async () => {
+        const res = await openPicker({ mode: "area", title: label, initial: area });
+        if (res && "area" in res) onChange(res.area);
+    };
+
+    return (
+        <Field label={label} hint={hint}>
+            <div style={row}>
+                {area
+                    ? <span style={descriptionText}>{pct(area.x)}, {pct(area.y)}, {pct(area.w)} wide, {pct(area.h)} high</span>
+                    : <span style={{ color: COLORS.warning, fontSize: 13 }}>Needs spot</span>}
+                <Button size="small" variant="secondary" onClick={pick}>{area ? "Pick again" : "Pick on screen"}</Button>
+            </div>
+        </Field>
+    );
+}
+
 type TextKind = "literal" | "search" | "name" | "amount";
 const textKind = (t: TextRef): TextKind => "literal" in t ? "literal" : t.item;
 

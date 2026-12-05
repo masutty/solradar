@@ -9,16 +9,27 @@ import { findRobloxWindow } from "../WindowsAutoPlay";
 import { cropPng } from "./crop";
 import { armDisengage } from "./disengage";
 import { call, isStop } from "./helper";
-import { NAME_VARIANTS, nameMatches, sizeMismatch } from "./match";
+import { isTestItemName, NAME_VARIANTS, nameMatches, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { routineRun } from "./RoutineRunState";
 import { AMOUNT_AREA, AMOUNT_CLICK, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
 
 const DIGITS: Digit[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const SETTLE_MS = 300;
 
-// The area the runner compares, from the stored template, so an edited template teaches the same box
-function amountArea() {
-    const check = AutomationStore.routine(TEMPLATE_ROUTINE_ID)?.loop?.perItem.find(s => s.kind === "checkText" && "item" in s.text && s.text.item === "amount");
-    return check?.kind === "checkText" ? check.area : AMOUNT_AREA;
+// What the runner uses, from the stored template, so an edited template teaches the same boxes
+function templateParts() {
+    const stored = AutomationStore.routine(TEMPLATE_ROUTINE_ID);
+    const steps = stored?.loop?.perItem ?? [];
+    const check = steps.find(s => s.kind === "checkText" && "item" in s.text && s.text.item === "amount");
+    const typed = steps.findIndex(s => s.kind === "type" && "item" in s.text && s.text.item === "amount");
+    const before = typed > 0 ? steps[typed - 1] : undefined;
+    const find = steps.find(s => s.kind === "findSlot");
+    return {
+        amountArea: check?.kind === "checkText" ? check.area : AMOUNT_AREA,
+        amountClick: before?.kind === "click" ? before.spot : AMOUNT_CLICK,
+        slotName: find?.kind === "findSlot" ? find.nameArea : SLOT_NAME,
+        pickedAt: stored?.pickedAt ?? solsRngPopTemplate().pickedAt,
+    };
 }
 
 const quiet = { logInfo() { }, logWarn() { } };
@@ -29,6 +40,11 @@ const quiet = { logInfo() { }, logWarn() { } };
  */
 export async function teachDigits(item: Item, onProgress: (done: number) => void): Promise<string | null> {
     try {
+        // Arming and clicking would hit a run that is going
+        if (routineRun.get().status === "running") return "A routine is running, stop it first.";
+        if (!isTestItemName(item.readName)) return `${TEST_ITEMS_NOTE}.`;
+        const { amountArea, amountClick, slotName, pickedAt } = templateParts();
+
         // The click on the Teach button must not count as the user coming back
         await armDisengage();
 
@@ -36,22 +52,20 @@ export async function teachDigits(item: Item, onProgress: (done: number) => void
         if (pid === null) return "Roblox is not running.";
 
         const size = await call<{ w: number; h: number; }>({ op: "info", pid });
-        const { pickedAt } = solsRngPopTemplate();
         if (sizeMismatch(size, pickedAt)) return `Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.`;
 
         await call({ op: "snapshot", pid });
-        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [SLOT_NAME], variants: NAME_VARIANTS });
+        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [slotName], variants: NAME_VARIANTS });
         if (!nameMatches(texts[0], item.readName)) return `Slot 1 does not show ${item.readName}. Open the inventory with it selected in the first slot.`;
 
-        const area = amountArea();
         for (const [i, digit] of DIGITS.entries()) {
             onProgress(i);
-            const click = await call<{ clicked?: boolean; }>({ op: "click", pid, fx: AMOUNT_CLICK.x, fy: AMOUNT_CLICK.y });
+            const click = await call<{ clicked?: boolean; }>({ op: "click", pid, fx: amountClick.x, fy: amountClick.y });
             if (!click.clicked) return "Roblox did not come to the front, so nothing was typed.";
             await call({ op: "type", pid, text: digit, clear: true, enter: false });
             await new Promise(r => setTimeout(r, SETTLE_MS));
             const frame = await call<{ w: number; h: number; png: string; }>({ op: "snapshot", pid, save: true });
-            AutomationStore.setDigit(digit, await cropPng(frame, area));
+            AutomationStore.setDigit(digit, await cropPng(frame, amountArea));
         }
 
         await call({ op: "type", pid, text: "1", clear: true, enter: false });

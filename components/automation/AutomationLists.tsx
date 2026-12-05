@@ -9,6 +9,7 @@ import { Paragraph } from "@components/Paragraph";
 import { Alerts, React, Tooltip } from "@webpack/common";
 
 import { call } from "../../services/automation/helper";
+import { isTestItemName } from "../../services/automation/match";
 import { teachDigits } from "../../services/automation/teach";
 import { settings } from "../../settings";
 import { AutomationStore, Item, Routine, Step, useAutomation } from "../../stores/AutomationStore";
@@ -78,7 +79,7 @@ export function OcrStatusRow() {
 
 export function DigitsRow() {
     const { digits, items } = useAutomation();
-    const tests = items.filter(i => i.testItem);
+    const tests = items.filter(i => i.testItem && isTestItemName(i.readName));
     const [pick, setPick] = React.useState("");
     const [progress, setProgress] = React.useState<number | null>(null);
     const [message, setMessage] = React.useState<string | null>(null);
@@ -135,7 +136,7 @@ function confirmDeleteItem(item: Item): void {
         body: (
             <Paragraph>
                 Delete "{item.name}"?
-                {triggers.length > 0 && ` It is used by ${triggers.map(t => `"${t.name}"`).join(", ")}, which will stop using it.`}
+                {triggers.length > 0 && ` It is used by ${triggers.map(t => `"${t.name}"`).join(", ")}. Their routines will not run until the item is replaced.`}
             </Paragraph>
         ),
         confirmText: "Delete",
@@ -180,12 +181,12 @@ export function RoutinesList() {
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {routines.map(r => {
                 const steps = allSteps(r);
-                const missing = steps.filter(needsPicture).length;
+                const missing = steps.filter(needsPicture).length + (r.selectedName ? 0 : 1);
                 return (
                     <Row
                         key={r.id}
                         title={r.name}
-                        description={<>{steps.length} steps{missing > 0 && <span style={{ color: COLORS.warning }}> · Needs picture ({missing})</span>}</>}
+                        description={<>{steps.length} steps{missing > 0 && <span style={{ color: COLORS.warning }}> · Needs picture or spot ({missing})</span>}</>}
                     >
                         <Button size="small" variant="secondary" onClick={() => openRoutineEditor(r)}>Edit</Button>
                     </Row>

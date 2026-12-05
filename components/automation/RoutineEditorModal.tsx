@@ -11,6 +11,7 @@ import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
 import { routineProblem, stopRoutineRun, testRoutineOnce, useRoutineRun } from "../../services/automation/AutomationRunner";
+import { isTestItemName, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { settings } from "../../settings";
 import { AutomationStore, Routine, Step, useAutomation } from "../../stores/AutomationStore";
 import { DragHandle } from "../ui/DragHandle";
@@ -18,6 +19,7 @@ import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSiz
 import { COLORS, descriptionText, labelText } from "../ui/styles";
 import { Block, BLOCKS, describeStep, Kind, KIND_LABEL, KINDS_BY_BLOCK, needsPicture, newStep } from "./stepInfo";
 import { StepDetail } from "./StepDetail";
+import { PickAreaField } from "./StepFields";
 
 type Loop = NonNullable<Routine["loop"]>;
 type Selected = { block: Block; index: number; };
@@ -76,7 +78,7 @@ function StepRow({ step, block, index, selected, onSelect, onDragStart, onMove }
 function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
     const { items } = useAutomation();
     const run = useRoutineRun();
-    const tests = items.filter(i => i.testItem);
+    const tests = items.filter(i => i.testItem && isTestItemName(i.readName));
     const [pick, setPick] = React.useState("");
     const [error, setError] = React.useState<string | null>(null);
     const chosen = tests.find(i => i.id === pick) ?? tests[0];
@@ -114,7 +116,7 @@ function TestOnce({ routine, dirty }: { routine: Routine; dirty: boolean; }) {
                 )}
                 <Button size="small" variant="primary" disabled={!chosen || running} onClick={test}>Test once</Button>
                 {running && <Button size="small" variant="dangerSecondary" onClick={() => stopRoutineRun("stopped by you")}>Stop</Button>}
-                {!chosen && <span style={descriptionText}>Mark an item as a test item first.</span>}
+                {!chosen && <span style={descriptionText}>{TEST_ITEMS_NOTE}. Add one and mark it as a test item first.</span>}
             </div>
             {error && <span style={{ color: COLORS.danger, fontSize: 13 }}>{error}</span>}
             {(running || run.endedBecause) && (
@@ -208,6 +210,12 @@ function RoutineEditor({ modalProps, routine }: { modalProps: ModalProps; routin
             <ModalContent>
                 <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "12px 0" }}>
                     <TextInput value={draft.name} placeholder="Routine name" onChange={name => setDraft(d => ({ ...d, name }))} />
+                    <PickAreaField
+                        label="Selected item name"
+                        hint="Where the details panel shows the name of the selected item. Nothing is used unless it reads the item's name, so the routine will not run until you pick it."
+                        area={draft.selectedName}
+                        onChange={selectedName => setDraft(d => ({ ...d, selectedName }))}
+                    />
 
                     <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 12, width: 300, flexShrink: 0 }}>

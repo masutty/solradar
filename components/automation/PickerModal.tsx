@@ -15,6 +15,7 @@ import { cropPng, Frame } from "../../services/automation/crop";
 import { armDisengage } from "../../services/automation/disengage";
 import { Area, call, isStop, Spot } from "../../services/automation/helper";
 import { NAME_VARIANTS } from "../../services/automation/match";
+import { routineRun } from "../../services/automation/RoutineRunState";
 import { findRobloxWindow } from "../../services/WindowsAutoPlay";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { descriptionText } from "../ui/styles";
@@ -73,6 +74,8 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
     const takeSnapshot = async () => {
         setError(null);
         setLive(null);
+        // Arming and focusing would hit a run that is going
+        if (routineRun.get().status === "running") return setError("A routine is running, stop it first.");
         try {
             // Dragging in the picker is real input, so the latch is reset before focus and snapshot, which it refuses once tripped
             await armDisengage();

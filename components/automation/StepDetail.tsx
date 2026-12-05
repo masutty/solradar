@@ -61,6 +61,7 @@ function Body({ step, slots, onChange }: { step: Step; slots: boolean; onChange:
                     <AreaField label="Look here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
                     <ImageRefField label="Picture to click" value={step.image} onChange={image => onChange({ image })} />
                     <NumberField label="Match" hint="0 to 1. Higher is stricter." value={step.minScore} onChange={minScore => onChange({ minScore })} />
+                    <NoSpend step={step} onChange={onChange} />
                 </>
             );
         case "type":

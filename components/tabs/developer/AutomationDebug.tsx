@@ -80,6 +80,7 @@ function CaptureDebug() {
     });
 
     const type = () => run(async () => {
+        stopRoutineRun("stopped by a debug action");
         await call({ op: "type", pid: await newestRobloxPid(), text, clear: true, enter: false });
         return "Typed";
     });
@@ -265,7 +266,7 @@ export function AutomationDebug() {
                     <span style={descriptionText}>{detail}</span>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
-                    <Button size="small" variant="secondary" onClick={() => armDisengage()}>Arm</Button>
+                    <Button size="small" variant="secondary" onClick={() => { stopRoutineRun("stopped by a debug action"); void armDisengage(); }}>Arm</Button>
                     <Button size="small" variant={watching ? "dangerPrimary" : "secondary"} onClick={() => setWatching(w => !w)}>
                         {watching ? "Stop" : "Watch"}
                     </Button>
