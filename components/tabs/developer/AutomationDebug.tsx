@@ -186,7 +186,7 @@ function RoutineDebug() {
     };
 
     const line = run.status === "running"
-        ? `Running ${run.routineName}: round ${run.round}, ${run.step}`
+        ? `Running ${run.routineName}: ${run.step}`
         : run.endedBecause ? `Idle, last run ended: ${run.endedBecause}` : "Idle";
 
     return (

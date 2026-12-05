@@ -8,7 +8,7 @@ import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/Automa
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
-export const TEMPLATE_REV = 12;
+export const TEMPLATE_REV = 13;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -58,6 +58,8 @@ export function solsRngPopTemplate(): Routine {
             { kind: "waitText", area: INVENTORY_TITLE, text: { literal: "Inventory" }, timeoutMs: 10_000, onFail: stop("The inventory did not open") },
             { kind: "click", spot: ITEMS_TAB, afterMs: 400, noSpend: true },
             { kind: "clickIfSeen", area: BUFF_PLUS_AREA, image: { templateId: "buff-bar-plus-2" }, minScore: 0.9, noSpend: true },
+            // Lets the bar finish opening before anything reads it
+            { kind: "wait", ms: 400 },
         ],
         loop: {
             guards,

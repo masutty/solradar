@@ -68,6 +68,7 @@ export function clock(ms: number): string {
 
 /** "Lucky Potion 2/2, Speed Potion 1/3" */
 export function usedSummary(used: Record<string, number>, totals: Record<string, number>): string {
-    const names = Object.keys(totals).length ? Object.keys(totals) : Object.keys(used);
+    // An item with no limit has no total but still shows what was used
+    const names = [...new Set([...Object.keys(totals), ...Object.keys(used)])];
     return names.map(n => `${n} ${used[n] ?? 0}${totals[n] ? `/${totals[n]}` : ""}`).join(", ");
 }

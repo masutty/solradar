@@ -949,7 +949,7 @@ export function SettingsTab() {
         },
         {
             id: "inputAutomation" as const,
-            title: "Input automation",
+            title: "Auto Pop",
             subtitle: "Click Play for you when nobody is at the PC",
             tech: true,
             master: master("inputAutomation", inputAutomationEnabled, v => { settings.store.inputAutomationEnabled = v; }),
@@ -957,7 +957,7 @@ export function SettingsTab() {
             entries: [
                 {
                     key: "autoPop",
-                    search: "auto pop status ready routines new routine items add item potion test item last runs run history when you come back mouse move key press input hook click play webhook advanced",
+                    search: "input automation auto pop status ready routines new routine items add item potion test item last runs run history when you come back mouse move key press input hook click play webhook advanced",
                     node: <AutoPopPanel openGroup={openGroup} />,
                 },
                 ...groups,

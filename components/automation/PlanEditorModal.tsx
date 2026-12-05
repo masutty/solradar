@@ -149,7 +149,8 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
         const saved = { ...draft, name: draft.name.trim() };
         AutomationStore.savePlan(saved);
         onSaved?.(saved);
-        modalProps.onClose();
+        // A new routine stays open so it can be tested right away
+        if (stored) modalProps.onClose();
     };
 
     const test = async () => {

@@ -35,6 +35,8 @@ const CHANGE_CONFIRMS = 2;
 // How often the wait looks at the buff bar, and the longest pause between two looks that still counts as continuous
 const PROBE_MS = 1000;
 const PROBE_GAP_MS = 3000;
+// How long the start looks at the buff bar. One frame can miss an icon behind a toast, so any frame that shows it counts.
+const DETECT_MS = 2500;
 
 const DAILY_TITLE: Area = { x: 43.75, y: 34.19, w: 12.5, h: 3.57 };
 const DAILY_BUTTON: Area = { x: 45.83, y: 60.95, w: 8.33, h: 3.57 };
@@ -668,16 +670,21 @@ async function playLines(ctx: Ctx, routine: Routine, plan: Plan, lines: LineStat
     await runGuards(ctx, routine);
     await runSteps(ctx, routine.before);
 
-    // A potion that already runs is not used again. A test wants a use, so it skips this.
-    if (!ctx.test) {
-        const showing = await activeIcons(ctx, [...items.values()]);
-        lines.forEach((line, i) => {
-            const on = line.items.find(it => showing.has(it.itemId));
-            if (!on) return;
-            active[i] = { itemId: on.itemId, until: null, since: null };
-            ctx.say.logInfo(`Routine: ${items.get(on.itemId)!.name} is already on`);
-        });
-    }
+    // A potion that already runs is not used again
+    const showing = new Set<string>();
+    const all = [...items.values()];
+    routineRun.update({ step: "Looking at the buff bar" });
+    await waitUntil(ctx, DETECT_MS, async () => {
+        for (const id of await activeIcons(ctx, all)) showing.add(id);
+        return all.every(i => showing.has(i.id));
+    }, null);
+    lines.forEach((line, i) => {
+        const on = line.items.find(it => showing.has(it.itemId));
+        if (!on) return;
+        active[i] = { itemId: on.itemId, until: null, since: null };
+        ctx.say.logInfo(`Routine: ${items.get(on.itemId)!.name} is already on`);
+    });
+    if (ctx.test && active.every(a => a)) return end("test round done: the item was already on", false);
 
     const probe = async (): Promise<boolean> => {
         const now = Date.now();

@@ -91,6 +91,8 @@ test("pruning keeps the newest runs", () => {
 });
 test("used summary shows the totals", () => assert.equal(
     usedSummary({ "Lucky Potion": 2 }, { "Lucky Potion": 2, "Speed Potion": 3 }), "Lucky Potion 2/2, Speed Potion 0/3"));
+test("used summary shows items with no total", () => assert.equal(
+    usedSummary({ "Warp Potion": 7, "Heavenly Potion II": 12 }, { "Heavenly Potion II": 50 }), "Heavenly Potion II 12/50, Warp Potion 7"));
 
 const NAMES = { w: "Warp Potion", t: "Transcendence", s: "Tidal Shifter", h: "Heavenly Potion II", o: "Oblivion Potion" };
 const nameOf = id => NAMES[id];
