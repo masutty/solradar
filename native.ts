@@ -925,7 +925,8 @@ export type WinInputCommand =
     | { op: "capture"; pid: number; timeoutMs: number; }
     | { op: "key"; pid: number; vk: number; runId?: number; }
     | { op: "type"; pid: number; text: string; clear: boolean; enter: boolean; runId?: number; }
-    | { op: "snapshot"; pid: number; save?: boolean; park?: Spot; runId?: number; }
+    // `look`: only looks, so it is allowed while you use the PC. Never with `park`.
+    | { op: "snapshot"; pid: number; save?: boolean; park?: Spot; look?: true; runId?: number; }
     | { op: "pixel"; at: Spot; runId?: number; }
     | { op: "loadTemplate"; templateId: string; png: string; runId?: number; }
     | { op: "findImage"; templateId: string; area: Area; grid?: Grid; runId?: number; }
@@ -2111,10 +2112,11 @@ function Handle($c) {
   if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; armed = [W]::Armed; hookAlive = (HookAlive) } }
   $mem = Memory $c
   if ($null -ne $mem) { return $mem }
-  if ([W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
-  if ($c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
+  $look = ($c.op -eq 'readText') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
+  if (-not $look -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
+  if (-not $look -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
-  if ($c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
+  if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
   return $res
 }
 

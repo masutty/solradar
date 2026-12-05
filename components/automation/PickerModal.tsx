@@ -12,7 +12,6 @@ import { Heading } from "@components/Heading";
 import { React } from "@webpack/common";
 
 import { cropPng, Frame } from "../../services/automation/crop";
-import { armDisengage } from "../../services/automation/disengage";
 import { Area, call, isStop, Spot } from "../../services/automation/helper";
 import { NAME_VARIANTS } from "../../services/automation/match";
 import { routineRun } from "../../services/automation/RoutineRunState";
@@ -74,26 +73,23 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
     const takeSnapshot = async () => {
         setError(null);
         setLive(null);
-        // Arming and focusing would hit a run that is going
-        if (routineRun.get().status === "running") return setError("A routine is running, stop it first.");
+        setBusy("Taking the snapshot...");
+        if (routineRun.get().status === "running") {
+            setBusy(null);
+            return setError("A routine is running, stop it first.");
+        }
         try {
-            // Dragging in the picker is real input, so the latch is reset before focus and snapshot, which it refuses once tripped
-            await armDisengage();
             const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } });
             if (pid === null) throw { stop: "Roblox is not running" };
-            await call({ op: "focus", pid });
-            for (let n = 3; n > 0; n--) {
-                setBusy(`Taking the snapshot in ${n}. Do not touch the mouse.`);
-                await new Promise(r => setTimeout(r, 1000));
-            }
-            const res = await call<Frame & { frameId: number; }>({ op: "snapshot", pid, save: true });
+            const info = await call<{ minimized?: boolean; }>({ op: "info", pid });
+            if (info.minimized) return setError("Roblox is minimized. Restore it first.");
+            const res = await call<Frame & { frameId: number; }>({ op: "snapshot", pid, save: true, look: true });
             setFrame({ w: res.w, h: res.h, png: res.png });
             setView({ zoom: 1, x: 0, y: 0 });
         } catch (err) {
             fail(err);
         } finally {
             setBusy(null);
-            window.focus();
         }
     };
 
@@ -280,7 +276,7 @@ function PickerModal({ modalProps, opts, done }: { modalProps: ModalProps; opts:
                         </>
                     ) : (
                         <div className="vc-sora-pk-empty">
-                            Put Roblox where you want it, then take a snapshot. SolRadar brings Roblox to the front, waits 3 seconds, captures it and comes back here.
+                            Put Roblox where you want it, then take a snapshot. SolRadar captures it from the background, so you can keep using the PC.
                         </div>
                     )}
 

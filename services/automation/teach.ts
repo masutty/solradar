@@ -46,7 +46,7 @@ export async function readSelectedInfo(): Promise<{ text: string; } | { error: s
         const size = await call<{ w: number; h: number; }>({ op: "info", pid });
         if (sizeMismatch(size, pickedAt)) return { error: `Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.` };
 
-        await call({ op: "snapshot", pid });
+        await call({ op: "snapshot", pid, look: true });
         const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [selectedInfo], variants: NAME_VARIANTS });
         const text = texts[0]?.map(t => t.trim()).find(Boolean);
         return text ? { text } : { error: "Nothing was read. Open the inventory with the item selected." };
