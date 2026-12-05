@@ -20,7 +20,7 @@ export function nameMatches(reads: string[], expected: string): boolean {
     return reads.some(read => normalizeName(read) === want);
 }
 
-function normalizeDescribe(s: string): string {
+export function normalizeDescribe(s: string): string {
     return s.toLowerCase().replace(/[l1|]/g, "i").replace(/[^a-z0-9]/g, " ").replace(/\s+/g, " ").trim();
 }
 

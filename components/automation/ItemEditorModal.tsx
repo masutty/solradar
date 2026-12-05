@@ -11,7 +11,7 @@ import { FormSwitch } from "@components/FormSwitch";
 import { Heading } from "@components/Heading";
 import { React, TextInput } from "@webpack/common";
 
-import { isTestItemName, TEST_ITEMS_NOTE } from "../../services/automation/match";
+import { isTestItemName, normalizeDescribe, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { readSelectedInfo } from "../../services/automation/teach";
 import { settings } from "../../settings";
 import { AutomationStore, Item } from "../../stores/AutomationStore";
@@ -40,6 +40,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     const [duration, setDuration] = React.useState(String(item?.durationSec ?? ""));
     const [testItem, setTestItem] = React.useState(item?.testItem ?? false);
     const [error, setError] = React.useState<string | null>(null);
+    const [justRead, setJustRead] = React.useState(false);
 
     const pickIconFromBar = async () => {
         const png = await openBuffPicker();
@@ -63,6 +64,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         const res = await readSelectedInfo();
         if ("error" in res) return setError(res.error);
         setDescribe(res.text);
+        setJustRead(true);
     };
 
     const mayTest = isTestItemName(readName.trim() || name.trim());
@@ -73,6 +75,10 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         if (!search.trim()) return setError("Enter the text to search for in the inventory.");
         if (!(readName.trim() || name.trim())) return setError("Enter the name to read.");
         if (lasts === "timer" && !(durationSec > 0)) return setError("Enter how many seconds one lasts.");
+
+        const wanted = normalizeDescribe(describe);
+        const clash = wanted && AutomationStore.get().items.find(i => i.id !== item?.id && i.describe && normalizeDescribe(i.describe) === wanted);
+        if (clash) return setError(`${clash.name} already has this description. Select this item in the game and read it again.`);
 
         AutomationStore.saveItem({
             id: item?.id ?? crypto.randomUUID(),
@@ -110,10 +116,11 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                     </Field>
                     <Field label="Description (first line)" hint="As the details panel shows it with this item selected, such as Gives you 1 minute of [Lucky]. Every Use first checks it.">
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <div style={{ flex: 1 }}><TextInput value={describe} placeholder="Gives you 1 minute of [Lucky]" onChange={setDescribe} /></div>
+                            <div style={{ flex: 1 }}><TextInput value={describe} placeholder="Gives you 1 minute of [Lucky]" onChange={v => { setDescribe(v); setJustRead(false); }} /></div>
                             <Button size="small" variant="secondary" onClick={readDescription}>Read from game</Button>
                         </div>
                     </Field>
+                    {justRead && <span style={descriptionText}>Check that this is the line of {name.trim() || "this item"}, selected in the game.</span>}
                     <Field label="Buff icon" hint="The icon the effect shows in the buff bar. It tells when a round is over.">
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                             {icon && <img src={`data:image/png;base64,${icon}`} style={{ height: 28, imageRendering: "pixelated", borderRadius: 4 }} />}
