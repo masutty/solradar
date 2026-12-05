@@ -6,12 +6,9 @@
 
 import { Button } from "@components/Button";
 import { Paragraph } from "@components/Paragraph";
-import { Alerts, React, Tooltip } from "@webpack/common";
+import { Alerts, React } from "@webpack/common";
 
 import { call } from "../../services/automation/helper";
-import { isTestItemName } from "../../services/automation/match";
-import { teachDigits } from "../../services/automation/teach";
-import { settings } from "../../settings";
 import { AutomationStore, Item, Routine, Step, useAutomation } from "../../stores/AutomationStore";
 import { Native } from "../../utils";
 import { COLORS, descriptionText, labelText, rowCard } from "../ui/styles";
@@ -73,58 +70,6 @@ export function OcrStatusRow() {
         >
             {status && !status.ready && <Button size="small" variant="secondary" onClick={openLanguages}>Language settings</Button>}
             <Button size="small" variant="secondary" disabled={checking} onClick={check}>Check again</Button>
-        </Row>
-    );
-}
-
-export function DigitsRow() {
-    const { digits, items } = useAutomation();
-    const tests = items.filter(i => i.testItem && isTestItemName(i.readName));
-    const [pick, setPick] = React.useState("");
-    const [progress, setProgress] = React.useState<number | null>(null);
-    const [message, setMessage] = React.useState<string | null>(null);
-
-    const taught = Object.keys(digits).length;
-    const chosen = tests.find(i => i.id === pick) ?? tests[0];
-
-    const teach = async () => {
-        if (!chosen) return;
-        if (!settings.store.inputAutomationEnabled) return setMessage("Turn on Input automation first.");
-        setMessage(null);
-        setProgress(0);
-        const error = await teachDigits(chosen, setProgress);
-        setProgress(null);
-        setMessage(error ?? "Done. The amount box is left at 1.");
-    };
-
-    return (
-        <Row
-            title="Amount digits"
-            description={
-                <>
-                    {taught} of 9 taught. Open the inventory with a test item selected, then press Teach. It types 1 to 9 into the amount box and never uses the item. Do not touch the mouse while it runs.
-                    {progress !== null && <div style={{ color: COLORS.text }}>Teaching {Math.min(progress + 1, 9)} of 9</div>}
-                    {message && <div style={{ color: COLORS.text }}>{message}</div>}
-                </>
-            }
-        >
-            {tests.length > 1 && (
-                <select
-                    value={chosen?.id}
-                    onChange={e => setPick(e.target.value)}
-                    disabled={progress !== null}
-                    style={{ background: "var(--background-mod-subtle)", color: COLORS.label, border: "1px solid var(--background-mod-normal)", borderRadius: 4, padding: "5px 8px", fontSize: 13 }}
-                >
-                    {tests.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-                </select>
-            )}
-            <Tooltip text={chosen ? "" : "Add a test item first"}>
-                {props => (
-                    <span {...props}>
-                        <Button size="small" variant="primary" disabled={!chosen || progress !== null} onClick={teach}>Teach</Button>
-                    </span>
-                )}
-            </Tooltip>
         </Row>
     );
 }

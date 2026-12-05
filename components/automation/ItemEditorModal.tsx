@@ -143,7 +143,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                     <FormSwitch
                         title="Test item"
                         description={mayTest
-                            ? "Safe to use up while testing. Test runs and digit teaching only accept test items."
+                            ? "Safe to use up while testing. Test runs only accept test items."
                             : `${TEST_ITEMS_NOTE}.`}
                         disabled={!mayTest}
                         value={testItem && mayTest}

@@ -43,11 +43,6 @@ export function readCount(reads: string[]): number | null {
     return best;
 }
 
-export function amountMatches(reads: string[], n: number): boolean {
-    if (n < 10) return false;
-    return reads.some(read => read.replace(/\s+/g, "") === String(n));
-}
-
 function levenshtein(a: string, b: string): number {
     let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
     for (let i = 1; i <= a.length; i++) {
@@ -82,13 +77,6 @@ export function atSlot<T extends { x: number; }>(p: T, pitchX: number, index: nu
     return { ...p, x: p.x + pitchX * index };
 }
 
-/** A lone digit must score high and beat every other taught digit. Without a score for `n` it never wins. */
-export function digitWins(scores: Partial<Record<string, number>>, n: number, min = 0.95): boolean {
-    const own = scores[String(n)];
-    if (own === undefined || own < min) return false;
-    return Object.entries(scores).every(([d, score]) => d === String(n) || score === undefined || own > score);
-}
-
 export function sizeMismatch(a: { w: number; h: number; }, b: { w: number; h: number; }, tolerance = 2): boolean {
     return Math.abs(a.w - b.w) > tolerance || Math.abs(a.h - b.h) > tolerance;
 }
@@ -108,7 +96,7 @@ export function pngSize(base64: string): { w: number; h: number; } | null {
     return { w: at(16), h: at(20) };
 }
 
-// The only items a test or a digit teaching may select, since a wrong click would spend them
+// The only items a test may select, since a wrong click would spend them
 const TEST_ITEM_NAMES = ["Speed Potion", "Fortune Potion III", "Lucky Potion"];
 
 export const TEST_ITEMS_NOTE = "Only Speed Potion, Fortune Potion III or Lucky Potion can be test items";
@@ -126,13 +114,4 @@ export function settleGone(since: number | null, gone: boolean, now: number, hol
     if (!gone) return { since: null, settled: false };
     const from = since ?? now;
     return { since: from, settled: now - from >= holdMs };
-}
-
-/** The amounts below 10 that using `total` in steps of `perUse` types, each of which needs its digit taught. */
-export function singleDigitAmounts(total: number, perUse: number): number[] {
-    if (perUse < 1 || total < 1) return [];
-    const amounts = new Set<number>();
-    if (total >= perUse) amounts.add(perUse);
-    if (total % perUse) amounts.add(total % perUse);
-    return [...amounts].filter(n => n < 10).sort((a, b) => a - b);
 }

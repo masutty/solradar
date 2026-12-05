@@ -93,16 +93,12 @@ export interface Item {
     testItem: boolean;
 }
 
-export type Digit = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
-
 export interface AutomationData {
     routines: Routine[];
     items: Item[];
-    /** Base64 PNG of each digit 1 to 9, cut from the amount box. */
-    digits: Partial<Record<Digit, string>>;
 }
 
-let data: AutomationData = { routines: [], items: [], digits: {} };
+let data: AutomationData = { routines: [], items: [] };
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
@@ -111,7 +107,6 @@ export const automationStoreReady: Promise<void> = (async () => {
         data = {
             routines: Array.isArray(stored?.routines) ? stored.routines : [],
             items: Array.isArray(stored?.items) ? stored.items : [],
-            digits: stored?.digits && typeof stored.digits === "object" ? stored.digits : {},
         };
     } catch (e) {
         logger.error("Failed to load automation data:", e);
@@ -160,7 +155,6 @@ export const AutomationStore = {
     deleteRoutine: (id: string) => change({ ...data, routines: data.routines.filter(r => r.id !== id) }),
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
-    setDigit: (d: Digit, png: string) => change({ ...data, digits: { ...data.digits, [d]: png } }),
     /** The triggers that point at this routine or item, so a delete can ask first. */
     triggersUsing: (kind: "routine" | "item", id: string): Trigger[] => getTriggers().filter(t =>
         kind === "routine" ? t.automation?.routineId === id : t.automation?.items.some(i => i.itemId === id)),
