@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, planRound, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
+import { outcomeOf, pruneRuns, usedSummary } from "../services/automation/history.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -71,3 +72,24 @@ test("an empty expected description never matches", () => {
     assert.ok(!describeMatches(["Gives you 1 minute of [Lucky]"], ""));
 });
 
+
+test("run outcomes", () => {
+    assert.equal(outcomeOf("you came back", false), "cameBack");
+    assert.equal(outcomeOf("Out of the item: the panel shows Empty for Lucky Potion", true), "outOfItem");
+    assert.equal(outcomeOf("test round done", false), "finished");
+    assert.equal(outcomeOf("every item was used or is out", false), "finished");
+    assert.equal(outcomeOf("stopped by you", false), "stopped");
+    assert.equal(outcomeOf("superseded", false), "stopped");
+    assert.equal(outcomeOf("biome ended", false), "stopped");
+    assert.equal(outcomeOf("Refused to use: the slot no longer shows Lucky Potion", true), "failed");
+    assert.equal(outcomeOf("error: boom", true), "failed");
+});
+test("pruning keeps the newest runs", () => {
+    const run = n => ({ id: String(n), startedAt: n });
+    const { kept, dropped } = pruneRuns([5, 1, 3, 2, 4].map(run), 3);
+    assert.deepEqual(kept.map(r => r.id), ["3", "4", "5"]);
+    assert.deepEqual(dropped.map(r => r.id), ["1", "2"]);
+    assert.equal(pruneRuns([run(1)], 3).dropped.length, 0);
+});
+test("used summary shows the totals", () => assert.equal(
+    usedSummary({ "Lucky Potion": 2 }, { "Lucky Potion": 2, "Speed Potion": 3 }), "Lucky Potion 2/2, Speed Potion 0/3"));

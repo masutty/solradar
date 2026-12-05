@@ -9,10 +9,13 @@ import type { Snipe } from "../../models/Snipe";
 import type { WinInputCommand } from "../../native";
 import { AutomationEvent, settings } from "../../settings";
 import { Area, AutomationStore, CheckColor, CheckText, ImageRef, Item, OnFail, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
+import { RunHistoryStore } from "../../stores/RunHistoryStore";
+import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/TriggerStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { call, isStop, Stop } from "./helper";
+import { outcomeOf } from "./history";
 import { atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, planRound, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES } from "./template";
@@ -40,6 +43,8 @@ type Cmd = WinInputCommand extends infer C ? C extends unknown ? Omit<C, "runId"
 
 interface Ctx {
     token: number;
+    // The id of this run's history record
+    rec: string;
     pid: number;
     say: Say;
     test: boolean;
@@ -70,7 +75,15 @@ interface Ctx {
 // What the webhook needs about the run that is going. Null for test runs, which send nothing.
 interface Hook { snipe: Snipe | null; entries: Entry[]; pid: number; started: boolean; ended: boolean; }
 
+// The history record of the run that is going, and what it needs to close
+interface Recording { id: string; pid: number; unsubscribe: () => void; }
+
+const SHOT_WIDTH = 960;
+const SHOT_QUALITY = 70;
+const END_SHOT_MS = 5000;
+
 let hook: Hook | null = null;
+let recording: Recording | null = null;
 let currentSay: Say = { logInfo: m => logger.info(m), logWarn: m => logger.warn(m) };
 
 const gone = (): Stop => ({ stop: "superseded" });
@@ -128,8 +141,53 @@ function announce(h: Hook, reason: string): void {
     if (h.started) notify("finished", "Routine finished", reason);
 }
 
+// Recording must never stop or slow a run, so nothing in here throws
+function recordEvent(id: string, level: "info" | "warn", text: string, jpg?: string): void {
+    try {
+        RunHistoryStore.event(id, level, text, jpg);
+    } catch (err) {
+        logger.warn(`Could not record the run: ${(err as Error).message}`);
+    }
+}
+
+// The frame of the last snapshot, as a small picture kept with the event. A picture that cannot be taken is skipped.
+async function recordShot(ctx: Ctx, text: string): Promise<void> {
+    let jpg: string | undefined;
+    try {
+        jpg = (await send<{ jpg: string; }>(ctx, { op: "frameJpeg", w: SHOT_WIDTH, q: SHOT_QUALITY })).jpg;
+    } catch { }
+    recordEvent(ctx.rec, "info", text, jpg);
+}
+
+// A look only copies what shows where Roblox is, so it is safe when the user is back. The picture is kept only when the game is visible.
+async function takeEndShot(pid: number): Promise<string | undefined> {
+    try {
+        const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+        if (!look.visible) return undefined;
+        return (await call<{ jpg: string; }>({ op: "frameJpeg", w: SHOT_WIDTH, q: SHOT_QUALITY })).jpg;
+    } catch {
+        return undefined;
+    }
+}
+
+async function endRecording(rec: Recording, reason: string, warn: boolean, used: Record<string, number>): Promise<void> {
+    try {
+        const jpg = rec.pid ? await Promise.race([takeEndShot(rec.pid), new Promise<undefined>(r => setTimeout(r, END_SHOT_MS))]) : undefined;
+        recordEvent(rec.id, warn ? "warn" : "info", `Ended: ${reason}`, jpg);
+        RunHistoryStore.finish(rec.id, { endedBecause: reason, outcome: outcomeOf(reason, warn), used });
+    } catch (err) {
+        logger.warn(`Could not close the run record: ${(err as Error).message}`);
+    }
+}
+
 function end(reason: string, warn: boolean): void {
     if (!routineRun.end(reason)) return;
+    const rec = recording;
+    recording = null;
+    if (rec) {
+        rec.unsubscribe();
+        void endRecording(rec, reason, warn, routineRun.get().used);
+    }
     announceEnd(reason);
     void setRun(0);
     (warn ? currentSay.logWarn : currentSay.logInfo).call(currentSay, `Routine: stopped, ${reason}`);
@@ -306,6 +364,7 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     if (panel.some(read => looksLike(read, "Empty"))) throw { failed: { action: "skip", reason: `Out of the item: the panel shows Empty for ${item.name}` } } satisfies Fail;
     // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
     if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
+    await recordShot(ctx, `Gate passed for ${item.name}`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
 
@@ -637,20 +696,42 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
     }
 }
 
-// Takes the run slot before any await, so a stop that comes while the run is still starting finds it
-function open(routine: Routine, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null): number {
+// Takes the run slot before any await, so a stop that comes while the run is still starting finds it.
+// Returns the say the run must use, which also writes every line to the run's record.
+function open(routine: Routine, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null, entries: Entry[], test: boolean): { token: number; rec: string; say: Say; } {
     if (routineRun.get().status === "running") stopRoutineRun("superseded");
     const token = routineRun.begin(snipeId, routine.name, "Starting");
     currentSay = say;
     // Taken with the token, so a stop during the start still announces its end
     hook = report && { ...report, pid: 0, started: false, ended: false };
-    return token;
+
+    const trigger = report?.snipe?.trigger;
+    const rec = RunHistoryStore.begin({
+        test,
+        routineName: routine.name,
+        triggerName: trigger?.name ?? null,
+        biome: trigger && hasBiomeCheck(trigger.type) ? formatBiomes(expectedBiomes(trigger)) : null,
+        totals: Object.fromEntries(entries.map(e => [e.item.name, e.total])),
+    });
+    let lastStep = "Starting";
+    const unsubscribe = routineRun.subscribe(s => {
+        if (!s.step || s.step === lastStep) return;
+        lastStep = s.step;
+        recordEvent(rec, "info", s.step);
+    });
+    recording = { id: rec, pid: 0, unsubscribe };
+
+    const recorded: Say = {
+        logInfo: m => { say.logInfo(m); recordEvent(rec, "info", m); },
+        logWarn: m => { say.logWarn(m); recordEvent(rec, "warn", m); },
+    };
+    return { token, rec, say: recorded };
 }
 
-async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; }): Promise<void> {
-    const { routine, entries, uri, say, test } = opts;
+async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; rec: string; test: boolean; }): Promise<void> {
+    const { routine, entries, uri, say, rec, test } = opts;
     const ctx: Ctx = {
-        token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
+        token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountTyped: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(),
         usedRound: [], loaded: new Set(), recheck: null,
     };
@@ -671,6 +752,9 @@ async function run(token: number, opts: { routine: Routine; entries: Entry[]; ur
 
         await prepare(ctx, routine, uri);
         if (hook) hook.pid = ctx.pid;
+        if (recording?.id === rec) recording.pid = ctx.pid;
+        await snap(ctx);
+        await recordShot(ctx, "Started");
         await playRounds(ctx, routine, entries);
     } catch (err) {
         if (!routineRun.isCurrent(token)) return;
@@ -703,8 +787,8 @@ export function startRoutineRun(snipe: Snipe): void {
     const reason = typeof found === "string" ? found : problem(found.routine, found.entries, false);
     if (reason || typeof found === "string") return snipe.logWarn(`Routine: not started, ${reason}`);
 
-    const token = open(found.routine, snipe.id, snipe, { snipe, entries: found.entries });
-    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false });
+    const { token, rec, say } = open(found.routine, snipe.id, snipe, { snipe, entries: found.entries }, found.entries, false);
+    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say, rec, test: false });
 }
 
 /** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. Returns why it refused, or null once it ran. */
@@ -731,9 +815,9 @@ async function testRun(routineId: string, itemId: string, total: number, test: b
     const reason = problem(found.routine, found.entries, test);
     if (reason) return refuseTest(reason);
 
-    const token = open(found.routine, null, say, null);
+    const started = open(found.routine, null, say, null, found.entries, true);
     // The click on the test button must not count as the user coming back
     await armDisengage();
-    await run(token, { ...found, uri: "", say, test });
+    await run(started.token, { ...found, uri: "", say: started.say, rec: started.rec, test });
     return null;
 }

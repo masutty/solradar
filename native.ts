@@ -933,6 +933,8 @@ export type WinInputCommand =
     | { op: "frameDiff"; area: Area; since: number; bright?: boolean; runId?: number; }
     | { op: "keepFrame"; runId?: number; }
     | { op: "readText"; areas: Area[]; variants: OcrVariant[]; runId?: number; }
+    // Encodes the frame of the last snapshot, scaled to width `w`, as a JPEG. Only reads memory.
+    | { op: "frameJpeg"; w: number; q: number; runId?: number; }
     | { op: "ocrStatus"; };
 
 let inputHost: ChildProcessWithoutNullStreams | null = null;
@@ -1704,6 +1706,23 @@ public static class W {
     using (MemoryStream ms = new MemoryStream()) { cur.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
   }
 
+  public static string FrameJpeg(int w, int q) {
+    int h = Math.Max(1, (int)Math.Round((double)cur.Height * w / cur.Width));
+    using (Bitmap small = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
+      using (Graphics g = Graphics.FromImage(small)) {
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.DrawImage(cur, 0, 0, w, h);
+      }
+      ImageCodecInfo codec = null;
+      foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) { if (c.FormatID == ImageFormat.Jpeg.Guid) { codec = c; break; } }
+      using (EncoderParameters ps = new EncoderParameters(1)) using (MemoryStream ms = new MemoryStream()) {
+        ps.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Max(0, Math.Min(100, q)));
+        small.Save(ms, codec, ps);
+        return Convert.ToBase64String(ms.ToArray());
+      }
+    }
+  }
+
   static int Px(double pct, int size) { return (int)Math.Round(pct * size / 100.0); }
 
   public static string Pixel(double fx, double fy) {
@@ -2111,6 +2130,10 @@ function Memory($c) {
       }
       return @{ ok = $true; texts = $rows.ToArray() }
     }
+    'frameJpeg' {
+      if ([W]::FrameId -eq 0) { return @{ ok = $false; error = 'No snapshot yet' } }
+      return @{ ok = $true; jpg = [W]::FrameJpeg([int]$c.w, [int]$c.q) }
+    }
     'frameDiff' {
       if ([W]::FrameId -eq 0 -or -not [W]::HasFrame([int]$c.since)) { return @{ ok = $false; error = 'That frame is no longer kept' } }
       $a = $c.area
@@ -2132,7 +2155,7 @@ function Handle($c) {
   if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; armed = [W]::Armed; hookAlive = (HookAlive) } }
   $mem = Memory $c
   if ($null -ne $mem) { return $mem }
-  $look = ($c.op -eq 'readText') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
+  $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
   if (-not $look -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
   if (-not $look -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c

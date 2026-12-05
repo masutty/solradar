@@ -1,0 +1,73 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// No Vencord imports here, so the node tests can load this file
+
+export type RunOutcome = "finished" | "cameBack" | "outOfItem" | "failed" | "stopped";
+
+export interface RunEvent {
+    /** Epoch ms. */
+    at: number;
+    level: "info" | "warn";
+    text: string;
+    /** Id of a picture kept for this run. */
+    shot?: string;
+}
+
+export interface RunRecord {
+    id: string;
+    startedAt: number;
+    endedAt: number | null;
+    test: boolean;
+    routineName: string;
+    triggerName: string | null;
+    biome: string | null;
+    totals: Record<string, number>;
+    used: Record<string, number>;
+    endedBecause: string | null;
+    outcome: RunOutcome | null;
+    events: RunEvent[];
+}
+
+export const KEEP_RUNS = 20;
+
+export const OUTCOME_LABEL: Record<RunOutcome, string> = {
+    finished: "Finished",
+    cameBack: "You came back",
+    outOfItem: "Out of item",
+    failed: "Failed",
+    stopped: "Stopped",
+};
+
+const OUT_OF_ITEM = /^out of the item/i;
+const FINISHED = /^(test round done|every item was used)/i;
+
+/** How a run ended, from the reason the runner gave and whether it logged it as a warning. */
+export function outcomeOf(reason: string, warn: boolean): RunOutcome {
+    if (reason === "you came back") return "cameBack";
+    if (OUT_OF_ITEM.test(reason)) return "outOfItem";
+    if (warn) return "failed";
+    return FINISHED.test(reason) ? "finished" : "stopped";
+}
+
+/** Keeps the newest `keep` runs. `runs` is in start order, oldest first. */
+export function pruneRuns(runs: RunRecord[], keep = KEEP_RUNS): { kept: RunRecord[]; dropped: RunRecord[]; } {
+    const ordered = [...runs].sort((a, b) => a.startedAt - b.startedAt);
+    const cut = Math.max(0, ordered.length - keep);
+    return { kept: ordered.slice(cut), dropped: ordered.slice(0, cut) };
+}
+
+/** "m:ss" for a length of time in ms. */
+export function clock(ms: number): string {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** "Lucky Potion 2/2, Speed Potion 1/3" */
+export function usedSummary(used: Record<string, number>, totals: Record<string, number>): string {
+    const names = Object.keys(totals).length ? Object.keys(totals) : Object.keys(used);
+    return names.map(n => `${n} ${used[n] ?? 0}${totals[n] ? `/${totals[n]}` : ""}`).join(", ");
+}
