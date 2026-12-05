@@ -25,16 +25,6 @@ const WITH_SCREENSHOT = new Set<AutomationEvent>(["checkFailed", "storageFull", 
 
 const SCREENSHOT_FILE = "screenshot.png";
 
-const EMOJI: Record<AutomationEvent, string> = {
-    started: "▶️",
-    finished: "🏁",
-    storageFull: "📦",
-    outOfItem: "🧪",
-    checkFailed: "⚠️",
-    userBack: "👋",
-    itemUsed: "✨",
-};
-
 // Lines with these labels describe the run. The other lines are per-item counts and go in their own block.
 const FACTS = ["Trigger", "Biome", "Routine", "Item"];
 
@@ -57,7 +47,7 @@ function card(kind: AutomationEvent, title: string, lines: string[], picture: bo
         else counts.push(`- ${escapeMd(line)}`);
     }
 
-    const parts: object[] = [text(`### ${EMOJI[kind]} ${escapeMd(title)}`)];
+    const parts: object[] = [text(`### ${escapeMd(title)}`)];
     if (facts.length) parts.push(separator(), text(facts.join("\n")));
     if (counts.length) parts.push(separator(), text(["**Items**", ...counts].join("\n")));
     if (reason) parts.push(separator(), text(`**Why**\n> ${escapeMd(reason)}`));
