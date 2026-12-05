@@ -8,17 +8,21 @@ import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { React } from "@webpack/common";
 
+import { usedSummary } from "../../../services/automation/history";
+import { describePlan } from "../../../services/automation/plan";
 import { settings } from "../../../settings";
 import { AutomationStore, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
+import { useRunHistory } from "../../../stores/RunHistoryStore";
 import { Native } from "../../../utils";
 import { useOcrStatus } from "../../automation/AutomationLists";
 import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor } from "../../automation/PlanEditorModal";
 import { itemsOf, planIssue, planLines } from "../../automation/planStatus";
+import { OutcomeChip } from "../../automation/RunDetailModal";
 import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 
-export type GroupKey = "windows" | "emulator" | "automationHistory";
+export type GroupKey = "windows" | "emulator";
 
 const strong: React.CSSProperties = { ...labelText, fontWeight: 600 };
 
@@ -165,5 +169,81 @@ export function Items() {
                 </button>
             </div>
         </section>
+    );
+}
+
+function OverviewBlock({ title, children }: { title: string; children: React.ReactNode; }) {
+    return (
+        <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>{title}</Heading>
+            {children}
+        </section>
+    );
+}
+
+function OverviewRow({ label, value, warn }: { label: string; value: React.ReactNode; warn?: boolean; }) {
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 14px" }}>
+            <span style={{ ...labelText, flex: 1, minWidth: 0 }}>{label}</span>
+            <span style={{ ...descriptionText, color: warn ? COLORS.warning : COLORS.muted, textAlign: "right" }}>{value}</span>
+        </div>
+    );
+}
+
+// Read only: what is set up and what still needs something, so the other pages are only for changes
+export function WindowsOverview() {
+    const { plans, items } = useAutomation();
+    const runs = useRunHistory();
+    const { winAutoPlay, automationWebhookEnabled, automationWebhookUrl } = settings.use(["winAutoPlay", "automationWebhookEnabled", "automationWebhookUrl"]);
+    const nameOf = (id: string) => AutomationStore.item(id)?.name ?? "a removed item";
+    const last = runs[runs.length - 1];
+
+    return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <StatusCard />
+            <OverviewBlock title="Routines">
+                {plans.map(plan => {
+                    const issue = planIssue(plan, items);
+                    const triggers = AutomationStore.triggersUsing("plan", plan.id);
+                    return (
+                        <div key={plan.id} style={{ ...card, display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px" }}>
+                            <span style={strong}>{plan.name}</span>
+                            <span style={descriptionText}>{describePlan(plan, nameOf)}</span>
+                            <span style={{ ...descriptionText, color: issue ? COLORS.warning : COLORS.muted }}>
+                                {issue ? issue.message : triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Not used by any trigger yet"}
+                            </span>
+                        </div>
+                    );
+                })}
+                {!plans.length && <span style={descriptionText}>No routines yet. Make one in Routines.</span>}
+            </OverviewBlock>
+            <OverviewBlock title="Items">
+                <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 0" }}>
+                    {items.map(item => {
+                        const note = itemNote(item);
+                        return (
+                            <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px" }}>
+                                <ItemIcon item={item} size={24} />
+                                <span style={{ ...labelText, flex: 1, minWidth: 0 }}>{item.name}</span>
+                                <span style={{ ...descriptionText, color: note.warn ? COLORS.warning : COLORS.muted }}>{note.text}</span>
+                            </div>
+                        );
+                    })}
+                    {!items.length && <span style={{ ...descriptionText, padding: "6px 14px" }}>No items yet. Add them in Items.</span>}
+                </div>
+            </OverviewBlock>
+            <OverviewBlock title="Setup">
+                <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 0" }}>
+                    <OverviewRow label="Click Play after a snipe joins" value={winAutoPlay ? "On" : "Off"} />
+                    <OverviewRow label="Webhook" value={automationWebhookEnabled ? (automationWebhookUrl ? "On, its own webhook" : "On, your main webhook") : "Off"} />
+                    <OverviewRow
+                        label="Last run"
+                        value={last
+                            ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><OutcomeChip run={last} />{[last.routineName, usedSummary(last.used, last.totals)].filter(Boolean).join(" · ")}</span>
+                            : "No runs yet"}
+                    />
+                </div>
+            </OverviewBlock>
+        </div>
     );
 }

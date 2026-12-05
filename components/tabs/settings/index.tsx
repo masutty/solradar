@@ -6,12 +6,14 @@
 
 import "../../ui/choice.css";
 import "../../ui/modal.css";
+import "../../ui/scrollbar.css";
+import "../triggers/editor/editor.css";
 
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
 import { copyToClipboard } from "@utils/clipboard";
 import { PluginNative } from "@utils/types";
-import { React, showToast, TextInput, Tooltip } from "@webpack/common";
+import { React, ScrollerThin, showToast, TextInput, Tooltip } from "@webpack/common";
 
 import { settings } from "../../../settings";
 import { useTourAction } from "../../../stores/TourStore";
@@ -24,9 +26,9 @@ import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { Note } from "../../ui/Note";
-import { COLORS, descriptionText, labelText } from "../../ui/styles";
+import { COLORS, descriptionText } from "../../ui/styles";
 import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
-import { GroupKey, Items, Routines, StatusCard } from "./AutoPop";
+import { GroupKey, Items, Routines, StatusCard, WindowsOverview } from "./AutoPop";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
@@ -529,11 +531,15 @@ type CustomEntry = {
 };
 
 // A foldable sub-section of entries inside a block.
+type GroupSection = { id: string; label: string; tech?: boolean; /** Starts the setup part of the menu */ setup?: true; entries: Entry[]; };
+
 type GroupEntry = {
     key: string;
     title: string;
     subtitle: string;
     entries: Entry[];
+    /** Shown as pages with a side menu, like the trigger editor */
+    sections?: GroupSection[];
 };
 
 type Entry = SettingEntry | CustomEntry | GroupEntry;
@@ -567,40 +573,50 @@ const DEFAULT_OPEN: Record<BlockId, boolean> = {
     inputAutomation: false,
 };
 
-function SectionLabel({ text }: { text: string; }) {
-    return <span style={{ ...labelText, marginTop: 8 }}>{text}</span>;
-}
-
 // The input automation groups open in a modal, which does not re-render with SettingsTab, so it builds them itself
 function useInputAutomationGroups(): GroupEntry[] {
     const { adbAutoPlay, winAutoPlay } = settings.use(["adbAutoPlay", "winAutoPlay"]);
 
-    return [
+    const groups: GroupEntry[] = [
         {
             key: "windows",
             title: "Windows",
             subtitle: "Routines, items, Play click and webhook for Roblox on this PC",
-            entries: [
-                { key: "winRoutines", search: "auto pop routines new routine potions keep active", node: <Routines /> },
-                { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },
-                { key: "winPlayLabel", search: "windows click play", node: <SectionLabel text="Click Play after a snipe joins" /> },
-                { id: "winAutoPlay", label: "Click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
-                ...(winAutoPlay ? [
-                    { id: "winMaximize" as const, label: "Maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
-                    { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
-                    { id: "winPlayDelayMs" as const, label: "First click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
-                    { id: "winPlayIntervalMs" as const, label: "Click interval (ms)", description: "Time between clicks.", tech: true },
-                    { id: "winPlayDurationMs" as const, label: "Click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
-                ] : []),
-                { key: "winWebhookLabel", search: "webhook", node: <SectionLabel text="Tell a webhook what the routine did" /> },
-                { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
-                { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
-                { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
-                { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
-                { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
-                { key: "winGameLabel", search: "reading the screen how the game is clicked", node: <SectionLabel text="Reading and clicking the game" /> },
-                { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
-                { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
+            entries: [],
+            sections: [
+                { id: "overview", label: "Overview", entries: [
+                    { key: "winOverview", search: "overview status routines items setup last run", node: <WindowsOverview /> },
+                ] },
+                { id: "routines", label: "Routines", entries: [
+                    { key: "winRoutines", search: "auto pop routines new routine potions keep active", node: <Routines /> },
+                ] },
+                { id: "items", label: "Items", entries: [
+                    { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },
+                ] },
+                { id: "play", label: "Play click", setup: true, entries: [
+                    { id: "winAutoPlay", label: "Click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
+                    ...(winAutoPlay ? [
+                        { id: "winMaximize" as const, label: "Maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
+                        { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
+                        { id: "winPlayDelayMs" as const, label: "First click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
+                        { id: "winPlayIntervalMs" as const, label: "Click interval (ms)", description: "Time between clicks.", tech: true },
+                        { id: "winPlayDurationMs" as const, label: "Click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
+                    ] : []),
+                ] },
+                { id: "webhook", label: "Webhook", entries: [
+                    { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
+                    { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
+                    { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
+                    { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
+                    { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
+                ] },
+                { id: "game", label: "Reading the game", tech: true, entries: [
+                    { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
+                    { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
+                ] },
+                { id: "history", label: "Run history", entries: [
+                    { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
+                ] },
             ],
         },
         {
@@ -617,15 +633,8 @@ function useInputAutomationGroups(): GroupEntry[] {
                 ] : []),
             ],
         },
-        {
-            key: "automationHistory",
-            title: "Run history",
-            subtitle: "What each routine run did, with pictures",
-            entries: [
-                { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
-            ],
-        },
     ];
+    return groups.map(g => g.sections ? { ...g, entries: g.sections.flatMap(sec => sec.entries) } : g);
 }
 
 const renderLeaf = (e: SettingEntry | CustomEntry): React.ReactNode => isCustom(e)
@@ -647,6 +656,40 @@ function openGroup(key: GroupKey): void {
     openModal(p => <GroupModal modalProps={p} groupKey={key} />);
 }
 
+// The side menu and pages of the trigger editor, for a group with sections
+function SectionPages({ sections }: { sections: GroupSection[]; }) {
+    const [activeId, setActiveId] = React.useState(sections[0].id);
+    const active = sections.find(sec => sec.id === activeId) ?? sections[0];
+
+    return (
+        <ModalContent style={{ padding: 0, overflow: "hidden" }}>
+            <div className="vc-sora-editor-body">
+                <nav className="vc-sora-editor-nav vc-sora-thin-scroll">
+                    {sections.map(sec => (
+                        <React.Fragment key={sec.id}>
+                            {sec.setup && <div className="vc-sora-editor-navsep" role="separator" />}
+                            <button type="button" className={`vc-sora-editor-navbtn${sec.id === active.id ? " active" : ""}`} onClick={() => setActiveId(sec.id)} aria-current={sec.id === active.id}>
+                                <span className="label">{sec.label}</span>
+                            </button>
+                        </React.Fragment>
+                    ))}
+                </nav>
+                <ScrollerThin key={active.id} className="vc-sora-editor-content">
+                    <div className="vc-sora-editor-page">
+                        <h2 className="vc-sora-editor-pagetitle" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            {active.label}
+                            {active.tech && <TechBadge />}
+                        </h2>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            {active.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
+                        </div>
+                    </div>
+                </ScrollerThin>
+            </div>
+        </ModalContent>
+    );
+}
+
 function GroupModal({ modalProps, groupKey }: { modalProps: ModalProps; groupKey: string; }) {
     const group = useInputAutomationGroups().find(g => g.key === groupKey);
 
@@ -661,11 +704,15 @@ function GroupModal({ modalProps, groupKey }: { modalProps: ModalProps; groupKey
                 )}
             </ModalHeader>
 
-            <ModalContent>
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 0" }}>
-                    {group?.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
-                </div>
-            </ModalContent>
+            {group?.sections
+                ? <SectionPages sections={group.sections} />
+                : (
+                    <ModalContent>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 0" }}>
+                            {group?.entries.map(e => renderLeaf(e as SettingEntry | CustomEntry))}
+                        </div>
+                    </ModalContent>
+                )}
 
             <ModalFooter className="vc-sora-modal-footer">
                 <div style={{ display: "flex", justifyContent: "flex-end", width: "100%" }}>
