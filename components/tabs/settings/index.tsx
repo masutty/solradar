@@ -19,6 +19,7 @@ import { TourAnchor } from "../../tour/TourAnchor";
 import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
 import { Note } from "../../ui/Note";
+import { descriptionText, labelText, rowCard } from "../../ui/styles";
 import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
@@ -27,6 +28,7 @@ import { ExternalLinksSetting } from "./ExternalLinks";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
 import { HelpTip, Setting, TechBadge } from "./Setting";
+import { SubSection } from "./SubSection";
 
 const Native = VencordNative.pluginHelpers.SolRadar as PluginNative<typeof import("../../../native")>;
 type LaunchProgram = import("../../../native").LaunchProgram;
@@ -499,6 +501,42 @@ function WinPlayPositionEntry() {
     );
 }
 
+function WhenYouComeBack() {
+    const [info, setInfo] = React.useState<{ lastRealInputAt: number; hookAlive: boolean; } | null>(null);
+    const [, tick] = React.useState(0);
+
+    // Mounted only while the block is open, so this polls only while visible.
+    React.useEffect(() => {
+        let stopped = false;
+        const poll = async () => {
+            const res = await Native.winInput({ op: "idleInfo" });
+            if (stopped) return;
+            setInfo(res.ok ? res : null);
+            tick(n => n + 1);
+        };
+        poll();
+        const id = setInterval(poll, 2000);
+        return () => { stopped = true; clearInterval(id); };
+    }, []);
+
+    const lastInput = info?.lastRealInputAt
+        ? `${Math.round((Date.now() - info.lastRealInputAt) / 1000)} s ago`
+        : "none yet";
+    const status = info
+        ? `${info.hookAlive ? "Watching your input" : "Not watching your input"} · last input: ${lastInput}`
+        : "Checking…";
+
+    return (
+        <div style={rowCard}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                <span style={labelText}>When you come back</span>
+                <span style={descriptionText}>Any mouse move or key press stops everything until the next snipe.</span>
+                <span style={descriptionText}>{status}</span>
+            </div>
+        </div>
+    );
+}
+
 // --- Types ---
 
 type SettingEntry = {
@@ -520,7 +558,15 @@ type CustomEntry = {
     node: React.ReactNode;
 };
 
-type Entry = SettingEntry | CustomEntry;
+// A foldable sub-section of entries inside a block.
+type GroupEntry = {
+    key: string;
+    title: string;
+    subtitle: string;
+    entries: Entry[];
+};
+
+type Entry = SettingEntry | CustomEntry | GroupEntry;
 
 type BlockDef = {
     id: BlockId;
@@ -535,6 +581,7 @@ type BlockDef = {
 };
 
 const isCustom = (e: Entry): e is CustomEntry => "node" in e;
+const isGroup = (e: Entry): e is GroupEntry => "entries" in e;
 
 const DEFAULT_OPEN: Record<BlockId, boolean> = {
     join: false,
@@ -816,21 +863,36 @@ export function SettingsTab() {
             master: master("inputAutomation", inputAutomationEnabled, v => { settings.store.inputAutomationEnabled = v; }),
             note:<Note variant="warning">This is an early prototype, so it's best left off unless you know what you're doing: while it's on, your mouse is moved and clicked for you.</Note>,
             entries: [
-                { id: "adbAutoPlay", label: "Emulator: tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
-                ...(adbAutoPlay ? [
-                    { key: "adbPlayPosition", search: "emulator play button position capture tap", node: <AdbPlayPositionEntry /> },
-                    { id: "adbPlayDelayMs" as const, label: "Emulator: first tap delay (ms)", description: "Wait after opening Roblox before the first tap, for the game to load.", tech: true },
-                    { id: "adbPlayIntervalMs" as const, label: "Emulator: tap interval (ms)", description: "Time between taps.", tech: true },
-                    { id: "adbPlayDurationMs" as const, label: "Emulator: tap duration (ms)", description: "Stop tapping after this long, so it does not keep tapping inside the game.", tech: true },
-                ] : []),
-                { id: "winAutoPlay", label: "Windows: click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
-                ...(winAutoPlay ? [
-                    { id: "winMaximize" as const, label: "Windows: maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
-                    { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
-                    { id: "winPlayDelayMs" as const, label: "Windows: first click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
-                    { id: "winPlayIntervalMs" as const, label: "Windows: click interval (ms)", description: "Time between clicks.", tech: true },
-                    { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
-                ] : []),
+                { key: "whenYouComeBack", search: "when you come back mouse move key press stops everything until the next snipe input hook", node: <WhenYouComeBack /> },
+                {
+                    key: "emulatorAutomation",
+                    title: "Emulator",
+                    subtitle: "Tap Play on an Android emulator",
+                    entries: [
+                        { id: "adbAutoPlay", label: "Emulator: tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
+                        ...(adbAutoPlay ? [
+                            { key: "adbPlayPosition", search: "emulator play button position capture tap", node: <AdbPlayPositionEntry /> },
+                            { id: "adbPlayDelayMs" as const, label: "Emulator: first tap delay (ms)", description: "Wait after opening Roblox before the first tap, for the game to load.", tech: true },
+                            { id: "adbPlayIntervalMs" as const, label: "Emulator: tap interval (ms)", description: "Time between taps.", tech: true },
+                            { id: "adbPlayDurationMs" as const, label: "Emulator: tap duration (ms)", description: "Stop tapping after this long, so it does not keep tapping inside the game.", tech: true },
+                        ] : []),
+                    ],
+                },
+                {
+                    key: "windowsAutomation",
+                    title: "Windows",
+                    subtitle: "Click Play in the Roblox window",
+                    entries: [
+                        { id: "winAutoPlay", label: "Windows: click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
+                        ...(winAutoPlay ? [
+                            { id: "winMaximize" as const, label: "Windows: maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
+                            { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
+                            { id: "winPlayDelayMs" as const, label: "Windows: first click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
+                            { id: "winPlayIntervalMs" as const, label: "Windows: click interval (ms)", description: "Time between clicks.", tech: true },
+                            { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
+                        ] : []),
+                    ],
+                },
             ] as Entry[],
         },
         {
@@ -849,20 +911,26 @@ export function SettingsTab() {
 
     const q = search.trim().toLowerCase();
 
-    const entryMatches = (e: Entry) => isCustom(e)
-        ? e.search.toLowerCase().includes(q)
-        : `${e.label} ${e.description ?? ""} ${e.search ?? ""}`.toLowerCase().includes(q);
+    const entryMatches = (e: Entry): boolean => {
+        if (isGroup(e)) return e.entries.some(entryMatches);
+        if (isCustom(e)) return e.search.toLowerCase().includes(q);
+        return `${e.label} ${e.description ?? ""} ${e.search ?? ""}`.toLowerCase().includes(q);
+    };
+
+    const filterEntry = (e: Entry): Entry => isGroup(e) ? { ...e, entries: e.entries.filter(entryMatches) } : e;
 
     const visibleBlocks = blocks
         .map(b => {
             if (!q || b.title.toLowerCase().includes(q)) return b;
-            return { ...b, entries: b.entries.filter(entryMatches) };
+            return { ...b, entries: b.entries.filter(entryMatches).map(filterEntry) };
         })
         .filter(b => !q || b.title.toLowerCase().includes(q) || b.entries.length > 0);
 
-    const renderEntry = (e: Entry) => isCustom(e)
-        ? <React.Fragment key={e.key}>{e.node}</React.Fragment>
-        : <Setting key={e.id} id={e.id} label={e.label} description={e.description} tooltip={e.tooltip} chipKind={e.chipKind} keywords={e.keywords} tech={e.tech} />;
+    const renderEntry = (e: Entry): React.ReactNode => isGroup(e)
+        ? <SubSection key={e.key} title={e.title} subtitle={e.subtitle} forceOpen={!!q}>{e.entries.map(renderEntry)}</SubSection>
+        : isCustom(e)
+            ? <React.Fragment key={e.key}>{e.node}</React.Fragment>
+            : <Setting key={e.id} id={e.id} label={e.label} description={e.description} tooltip={e.tooltip} chipKind={e.chipKind} keywords={e.keywords} tech={e.tech} />;
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingBottom: 20 }}>
