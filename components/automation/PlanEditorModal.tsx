@@ -32,7 +32,7 @@ const NEW_ITEM = "__new";
 const heading: React.CSSProperties = { margin: 0, color: COLORS.text, fontSize: 15, fontWeight: 600 };
 
 // The same column widths on every row, so the fields do not move when the limit field appears
-const ROW_COLUMNS = "28px 40px minmax(0, 1fr) 170px 64px 116px 30px";
+const ROW_COLUMNS = "28px 40px minmax(0, 1fr) 150px 64px 116px 30px";
 
 const START_COLUMNS = "28px minmax(0, 1fr) 116px 30px";
 // Rows of the start list carry this in data-line, so a drag stays inside its own list
@@ -48,6 +48,18 @@ function reorder<T>(list: T[], from: number, to: number): T[] {
 }
 
 type Position = { line: number; index: number; };
+
+function Section({ title, hint, first, children }: { title: string; hint: string; first?: boolean; children: React.ReactNode; }) {
+    return (
+        <section style={{ display: "flex", flexDirection: "column", gap: 10, padding: "20px 0", ...(first ? { paddingTop: 8 } : { borderTop: "1px solid var(--background-mod-strong)" }) }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <h3 style={heading}>{title}</h3>
+                <span style={descriptionText}>{hint}</span>
+            </div>
+            {children}
+        </section>
+    );
+}
 
 function NumberField({ value, label, onChange }: { value: number; label: string; onChange: (n: number) => void; }) {
     // 0 shows as empty, so the field can be cleared. The plan check then gives the reason.
@@ -77,7 +89,6 @@ const icon = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke
 
 const CloseGlyph = () => <svg {...icon}><path d="M6 6l12 12M18 6L6 18" /></svg>;
 const TrashGlyph = () => <svg {...icon} strokeWidth={2}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>;
-const CheckGlyph = () => <svg {...icon} width={14} height={14} strokeWidth={2.6}><path d="M4.5 12.5l5 5 10-11" /></svg>;
 
 function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
     const triggers = AutomationStore.triggersUsing("plan", plan.id);
@@ -95,6 +106,27 @@ function confirmDeletePlan(plan: Plan, onDeleted: () => void): void {
             AutomationStore.deletePlan(plan.id);
             onDeleted();
         },
+    });
+}
+
+// The test caps every start amount and limit at 2, and a once test ends after the first use of each line
+function confirmTest(plan: Plan, nameOf: (id: string) => string, onConfirm: () => void): void {
+    const may = [
+        ...plan.startWith.map(s => `${nameOf(s.itemId)}: at most ${Math.min(s.perUse, 2)}, once`),
+        ...plan.lines.flatMap(l => l.items.slice(0, 1).map(i => `${nameOf(i.itemId)}: at most ${i.perUse}, once`)),
+    ];
+    Alerts.show({
+        title: "Run a test",
+        body: (
+            <>
+                <Paragraph>It clicks in Roblox and may use these test items:</Paragraph>
+                <ul style={{ margin: "8px 0", paddingLeft: 20 }}>{may.map(text => <li key={text}><Paragraph>{text}</Paragraph></li>)}</ul>
+                <Paragraph>Do not touch the mouse or keyboard while it runs, or it stops.</Paragraph>
+            </>
+        ),
+        confirmText: "Run test",
+        cancelText: "Cancel",
+        onConfirm,
     });
 }
 
@@ -146,6 +178,10 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
             ? "Save the routine first, the test runs the saved one."
             : notTest ? `${notTest.name} is not a test item, and a test only uses test items.` : null;
     const running = run.status === "running";
+    const testStatus = testError
+        ?? (running
+            ? `Running "${run.routineName}": ${run.step || "working"}. Do not touch the mouse.`
+            : run.endedBecause && run.routineName === stored?.name ? `Test ended: ${run.endedBecause}` : null);
 
     const setLine = (line: number, change: (items: PlanItem[]) => PlanItem[]) =>
         setDraft(d => ({ ...d, lines: d.lines.map((l, i) => i === line ? { items: change(l.items) } : l) }));
@@ -235,17 +271,35 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
             </ModalHeader>
 
             <ModalContent>
-                <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "12px 0" }}>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        <span style={labelText}>Name</span>
+                <div style={{ display: "flex", flexDirection: "column", padding: "4px 0 28px" }}>
+                    <Section title="Name" hint="Shown in the lists and in the run history." first>
                         <TextInput value={draft.name} placeholder="Cyber" onChange={name => setDraft(d => ({ ...d, name }))} />
-                    </div>
+                    </Section>
 
-                    <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                            <h3 style={heading}>Start with</h3>
-                            <span style={descriptionText}>Used once each at the start, in this order. Skipped when you do not have it. Nothing waits for them, for example a rune.</span>
+                    <Section title="Runs on" hint="The triggers this routine runs on, after the biome is confirmed.">
+                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 10, padding: "12px 16px" }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, minHeight: 28 }}>
+                                {runsOn.length === 0 && <span style={descriptionText}>No trigger picked yet.</span>}
+                                {runsOn.map(t => (
+                                    <span key={t.id} style={{ ...chip(COLORS.text), display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "4px 6px 4px 10px" }}>
+                                        <TriggerIcon src={t.iconUrl} size={14} />
+                                        {t.name}
+                                        <button
+                                            type="button"
+                                            aria-label={`Remove ${t.name}`}
+                                            onClick={() => setDraft(d => ({ ...d, triggerIds: d.triggerIds.filter(id => id !== t.id) }))}
+                                            style={{ display: "flex", padding: 2, border: "none", background: "transparent", color: "inherit", cursor: "pointer" }}
+                                        >
+                                            <CloseGlyph />
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                            <div><Button size="small" variant="secondary" onClick={openPicker}>+ Pick triggers</Button></div>
                         </div>
+                    </Section>
+
+                    <Section title="At the start" hint="Used once each, in this order. Skipped if you have none. For example a rune.">
                         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
                             {draft.startWith.map((s, si) => (
                                 <div
@@ -275,13 +329,9 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                 />
                             </div>
                         </div>
-                    </section>
+                    </Section>
 
-                    <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                            <h3 style={heading}>Keep these going</h3>
-                            <span style={descriptionText}>Each line uses one potion at a time and uses the next one when its effect ends. When a potion runs out, the line moves down its list. Lines run at the same time.</span>
-                        </div>
+                    <Section title="Potions" hint="Each line pops its potions in order. Lines run side by side.">
 
                         {draft.lines.map((line, li) => {
                             const free = items.filter(i => !taken.has(i.id));
@@ -289,7 +339,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                 <div key={li} style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
                                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                         <span style={badge()}>{li + 1}</span>
-                                        <span style={{ ...labelText, fontWeight: 600, flex: 1 }}>Keep one active</span>
+                                        <span style={{ ...labelText, fontWeight: 600, flex: 1 }}>Line {li + 1}</span>
                                         <SmallIconButton tooltip={`Remove line ${li + 1}`} onClick={() => setDraft(d => ({ ...d, lines: d.lines.filter((_, i) => i !== li) }))}><TrashGlyph /></SmallIconButton>
                                     </div>
 
@@ -311,7 +361,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                                 </div>
                                                 <DropSelect<"all" | "some">
                                                     value={it.limit === null ? "all" : "some"}
-                                                    options={[{ value: "all", label: "As many as I have" }, { value: "some", label: "Up to a number" }]}
+                                                    options={[{ value: "all", label: "All I have" }, { value: "some", label: "Up to a number" }]}
                                                     onChange={v => setItem(li, ii, { limit: v === "all" ? null : DEFAULT_LIMIT })}
                                                 />
                                                 <div>
@@ -322,7 +372,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                                     <span style={{ ...descriptionText, whiteSpace: "nowrap" }}>at a time</span>
                                                 </div>
                                                 <SmallIconButton tooltip={`Remove ${nameOf(it.itemId)}`} onClick={() => setLine(li, list => list.filter((_, i) => i !== ii))}><CloseGlyph /></SmallIconButton>
-                                                <div style={{ gridColumn: "3 / -1", display: "flex", alignItems: "center", gap: 10, minHeight: 36 }}>
+                                                <div style={{ gridColumn: "3 / -1", display: "flex", alignItems: "center", gap: 10, minHeight: 36, paddingLeft: 42 }}>
                                                     <div style={{ width: 200, flexShrink: 0 }}>
                                                         <DropSelect<"spam" | "wait">
                                                             value={it.wait ? "wait" : "spam"}
@@ -350,60 +400,19 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                         })}
 
                         <div><Button size="small" variant="secondary" onClick={() => setDraft(d => ({ ...d, lines: [...d.lines, { items: [] }] }))}>+ Add a line</Button></div>
-                    </section>
+                    </Section>
 
-                    <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        <h3 style={heading}>Runs on</h3>
-                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 10, padding: "12px 16px" }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, minHeight: 28 }}>
-                                {runsOn.length === 0 && <span style={descriptionText}>Pick the triggers this routine runs on. It runs after the biome is confirmed.</span>}
-                                {runsOn.map(t => (
-                                    <span key={t.id} style={{ ...chip(COLORS.text), display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "4px 6px 4px 10px" }}>
-                                        <TriggerIcon src={t.iconUrl} size={14} />
-                                        {t.name}
-                                        <button
-                                            type="button"
-                                            aria-label={`Remove ${t.name}`}
-                                            onClick={() => setDraft(d => ({ ...d, triggerIds: d.triggerIds.filter(id => id !== t.id) }))}
-                                            style={{ display: "flex", padding: 2, border: "none", background: "transparent", color: "inherit", cursor: "pointer" }}
-                                        >
-                                            <CloseGlyph />
-                                        </button>
-                                    </span>
-                                ))}
-                            </div>
-                            <div><Button size="small" variant="secondary" onClick={openPicker}>+ Pick triggers</Button></div>
+                    <Section title="Summary" hint="What this routine does when it runs.">
+                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 6, padding: "12px 16px" }}>
+                            <span style={{ color: COLORS.text, fontSize: 14, lineHeight: 1.5 }}>
+                                {used.length ? describePlan(draft, nameOf) : "Add an item to see what this routine does."}
+                            </span>
+                            <span style={descriptionText}>Stops when the biome ends, every line is out of potions, or you touch the mouse or keyboard.</span>
                         </div>
-                    </section>
 
-                    <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        <h3 style={heading}>Stop when</h3>
-                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
-                            {["The biome ends", "Every line is out of potions", "You touch the mouse or keyboard"].map(text => (
-                                <div key={text} style={{ display: "flex", gap: 10, alignItems: "center", color: COLORS.text, fontSize: 14 }}>
-                                    <span style={{ color: COLORS.positive, display: "flex" }}><CheckGlyph /></span>
-                                    <span>{text}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </section>
-
-                    <div style={{ ...card, display: "flex", flexDirection: "column", gap: 6, padding: "14px 16px", border: "1px solid var(--brand-500)" }}>
-                        <span style={{ color: COLORS.brand, fontSize: 12, fontWeight: 700, letterSpacing: "0.04em" }}>IN SHORT</span>
-                        <span style={{ color: COLORS.text, fontSize: 14, lineHeight: 1.5 }}>
-                            {used.length ? `${describePlan(draft, nameOf)} Stop when the biome ends.` : "Add an item to see what this routine does."}
-                        </span>
-                    </div>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                        <span style={{ color: COLORS.warning, fontSize: 13, minHeight: 18 }}>{saveReason}</span>
-                        <span style={{ ...descriptionText, minHeight: 18, color: testError ? COLORS.danger : COLORS.muted }}>
-                            {testError
-                                ?? (running
-                                    ? `Running "${run.routineName}": ${run.step || "working"}. Do not touch the mouse.`
-                                    : (run.endedBecause && run.routineName === stored?.name ? `Test ended: ${run.endedBecause}` : "The test uses each test item once. Do not touch the mouse while it runs."))}
-                        </span>
-                    </div>
+                        {saveReason && <span style={{ color: COLORS.warning, fontSize: 13 }}>{saveReason}</span>}
+                        {testStatus && <span style={{ ...descriptionText, color: testError ? COLORS.danger : COLORS.muted }}>{testStatus}</span>}
+                    </Section>
                 </div>
             </ModalContent>
 
@@ -417,7 +426,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                     {props => <span {...props}><Button size="small" variant="secondary" disabled>Test</Button></span>}
                                 </Tooltip>
                             )
-                            : <Button size="small" variant="secondary" onClick={test}>Test</Button>}
+                            : <Button size="small" variant="secondary" onClick={() => confirmTest(draft, nameOf, test)}>Test</Button>}
                     {stored && <Button size="small" variant="dangerSecondary" onClick={() => confirmDeletePlan(stored, modalProps.onClose)}>Delete</Button>}
                     <span style={{ flex: 1 }} />
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
