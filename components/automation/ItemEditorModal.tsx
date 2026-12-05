@@ -17,6 +17,7 @@ import { settings } from "../../settings";
 import { AutomationStore, Item } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
+import { openBuffPicker } from "./BuffPickerModal";
 import { openPicker } from "./PickerModal";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode; }) {
@@ -39,6 +40,11 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     const [duration, setDuration] = React.useState(String(item?.durationSec ?? ""));
     const [testItem, setTestItem] = React.useState(item?.testItem ?? false);
     const [error, setError] = React.useState<string | null>(null);
+
+    const pickIconFromBar = async () => {
+        const png = await openBuffPicker();
+        if (png) setIcon(png);
+    };
 
     const pickIcon = async () => {
         const res = await openPicker({ mode: "picture", title: "Pick the buff icon" });
@@ -111,7 +117,8 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                     <Field label="Buff icon" hint="The icon the effect shows in the buff bar. It tells when a round is over.">
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                             {icon && <img src={`data:image/png;base64,${icon}`} style={{ height: 28, imageRendering: "pixelated", borderRadius: 4 }} />}
-                            <Button size="small" variant="secondary" onClick={pickIcon}>{icon ? "Pick again" : "Pick on screen"}</Button>
+                            <Button size="small" variant="secondary" onClick={pickIconFromBar}>Pick from buff bar</Button>
+                            <Button size="small" variant="secondary" onClick={pickIcon}>Pick by hand</Button>
                             {icon && <Button size="small" variant="secondary" onClick={() => setIcon(undefined)}>Remove</Button>}
                         </div>
                     </Field>

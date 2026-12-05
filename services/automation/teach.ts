@@ -11,7 +11,7 @@ import { armDisengage } from "./disengage";
 import { call, isStop } from "./helper";
 import { isTestItemName, NAME_VARIANTS, nameMatches, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { routineRun } from "./RoutineRunState";
-import { AMOUNT_AREA, AMOUNT_CLICK, SELECTED_INFO, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
+import { AMOUNT_AREA, BUFF_GRID, AMOUNT_CLICK, SELECTED_INFO, SLOT_NAME, solsRngPopTemplate, TEMPLATE_ROUTINE_ID } from "./template";
 
 const DIGITS: Digit[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const SETTLE_MS = 300;
@@ -31,6 +31,16 @@ function templateParts() {
         slotName: find?.kind === "findSlot" ? find.nameArea : SLOT_NAME,
         pickedAt: stored?.pickedAt ?? solsRngPopTemplate().pickedAt,
     };
+}
+
+/** The buff grid the runner searches, from the stored template. */
+export function buffGrid() {
+    const wait = AutomationStore.routine(TEMPLATE_ROUTINE_ID)?.loop?.perItem.find(s => s.kind === "waitImage");
+    return (wait?.kind === "waitImage" && wait.grid) || BUFF_GRID;
+}
+
+export function pickedAtSize() {
+    return templateParts().pickedAt;
 }
 
 const quiet = { logInfo() { }, logWarn() { } };

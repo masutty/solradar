@@ -29,7 +29,11 @@ const ROLL_AREA: Area = { x: 47.66, y: 89.49, w: 4.69, h: 3.77 };
 const AUTO_ROLL_AREA: Area = { x: 35.83, y: 89.69, w: 7.19, h: 3.57 };
 const AUTO_ROLL_CLICK: Spot = { x: AUTO_ROLL_AREA.x + AUTO_ROLL_AREA.w / 2, y: AUTO_ROLL_AREA.y + AUTO_ROLL_AREA.h / 2 };
 const BUFF_BAR: Area = { x: 60.4, y: 93.6, w: 39.6, h: 6.4 };
-const BUFF_GRID = { first: { x: 97.27, y: 95.94 }, pitchX: -2.79, cells: 20 };
+export const BUFF_GRID = { first: { x: 97.27, y: 95.94 }, pitchX: -2.79, cells: 20 };
+// The stored icon: a strip from the clean middle of a cell, away from the countdown and the count (offsets from the cell start, percent of the client)
+export const BUFF_ICON_STRIP = { dx: 0.16, w: 1.77, y: 96.33, h: 1.09 };
+// The whole tile as the gallery shows it
+export const BUFF_CELL_VIEW = { dx: -0.2, y: 94.3, h: 5.3 };
 // Placeholder: the user picks the real picture and area, until then the steps are skipped
 const DAILY_REWARDS_WINDOW: Area = { x: 40, y: 28, w: 30, h: 14 };
 
