@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import "./AutoPop.css";
+
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
-import { React } from "@webpack/common";
+import { React, Tooltip } from "@webpack/common";
 
 import { usedSummary } from "../../../services/automation/history";
 import { hasEnterGame } from "../../../services/automation/enterGame";
@@ -31,7 +33,7 @@ export type GroupKey = "windows" | "emulator";
 let sectionNav: React.Context<(id: string) => void> | null = null;
 export const sectionNavContext = () => sectionNav ??= React.createContext<(id: string) => void>(() => { });
 
-const NEEDS_STEP_1 = "Finish 1. Enter the game first";
+const NEEDS_STEP_1 = "Set up Enter the game first";
 
 const strong: React.CSSProperties = { ...labelText, fontWeight: 600 };
 
@@ -106,24 +108,30 @@ export function StatusCard({ go }: { go?: (page: string) => void; }) {
 function RoutineRow({ plan }: { plan: Plan; }) {
     const { items } = useAutomation();
     const issue = planIssue(plan, items);
-    const used = itemsOf(plan, items);
-    const onlyTests = used.length > 0 && used.every(i => i.testItem);
     const triggers = AutomationStore.triggersUsing("plan", plan.id);
     const lines = planLines(plan, items);
+    const open = () => openPlanEditor(plan);
 
     return (
-        <div style={{ ...card, display: "flex", alignItems: "center", gap: 14, padding: "14px 16px" }}>
-            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-                <span style={{ ...strong, fontSize: 15 }}>{plan.name}</span>
-                <span style={descriptionText}>
-                    {[lines && `Keeps on: ${lines}`, triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Runs on no trigger yet"].filter(Boolean).join(" · ")}
-                </span>
-            </div>
-            {issue
-                ? <span title={issue.message} style={{ ...chip(COLORS.warning), maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>{issue.message}</span>
-                : <span style={chip(onlyTests ? COLORS.muted : COLORS.positive)}>{onlyTests ? "Test" : "Ready"}</span>}
-            <Button size="small" variant="secondary" onClick={() => openPlanEditor(plan)}>Edit</Button>
-        </div>
+        <Tooltip text={`Edit ${plan.name}`}>
+            {props => (
+                <div
+                    {...props}
+                    className="vc-sora-hovercard"
+                    onClick={open}
+                    style={{ ...card, display: "flex", alignItems: "center", gap: 14, padding: "14px 16px" }}
+                >
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                        <span style={{ ...strong, fontSize: 15 }}>{plan.name}</span>
+                        <span style={descriptionText}>
+                            {[lines && `Keeps on: ${lines}`, triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Runs on no trigger yet"].filter(Boolean).join(" · ")}
+                        </span>
+                    </div>
+                    {issue && <span title={issue.message} style={{ ...chip(COLORS.warning), maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>{issue.message}</span>}
+                    <Button size="small" variant="secondary" onClick={e => { e.stopPropagation(); open(); }}>Edit</Button>
+                </div>
+            )}
+        </Tooltip>
     );
 }
 
@@ -152,7 +160,11 @@ export function Routines() {
                 </span>
             </SectionHeader>
             {plans.map(plan => <RoutineRow key={plan.id} plan={plan} />)}
-            {!plans.length && <span style={{ ...descriptionText, padding: "4px 2px" }}>No routines yet. A routine says which potions to keep active.</span>}
+            {!plans.length && (
+                <button type="button" className="vc-sora-addcard" disabled={!ready} title={ready ? undefined : NEEDS_STEP_1} onClick={() => openPlanEditor()}>
+                    + New routine
+                </button>
+            )}
         </section>
     );
 }
@@ -172,19 +184,25 @@ function ItemCard({ item }: { item: Item; }) {
     const open = () => openItemEditor(item);
 
     return (
-        <div
-            role="button"
-            tabIndex={0}
-            onClick={open}
-            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
-            style={{ ...card, display: "flex", alignItems: "center", gap: 10, padding: 12, cursor: "pointer" }}
-        >
-            <ItemIcon item={item} />
-            <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={{ ...strong, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</span>
-                <span style={{ ...descriptionText, color: note.warn ? COLORS.warning : COLORS.muted }}>{note.text}</span>
-            </div>
-        </div>
+        <Tooltip text={`Edit ${item.name}`}>
+            {props => (
+                <div
+                    {...props}
+                    role="button"
+                    tabIndex={0}
+                    className="vc-sora-hovercard"
+                    onClick={open}
+                    onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
+                    style={{ ...card, display: "flex", alignItems: "center", gap: 10, padding: 12 }}
+                >
+                    <ItemIcon item={item} />
+                    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span style={{ ...strong, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</span>
+                        <span style={{ ...descriptionText, color: note.warn ? COLORS.warning : COLORS.muted }}>{note.text}</span>
+                    </div>
+                </div>
+            )}
+        </Tooltip>
     );
 }
 
@@ -200,18 +218,17 @@ export function Items() {
                     <Button size="small" variant="primary" disabled={!ready} onClick={() => openItemEditor()}>Add item</Button>
                 </span>
             </SectionHeader>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
-                {items.map(item => <ItemCard key={item.id} item={item} />)}
-                <button
-                    type="button"
-                    disabled={!ready}
-                    title={ready ? undefined : NEEDS_STEP_1}
-                    onClick={() => openItemEditor()}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 12, minHeight: 58, borderRadius: 8, border: "1px dashed var(--background-mod-strong)", background: "transparent", color: COLORS.muted, fontSize: 13, fontWeight: 600, cursor: ready ? "pointer" : "not-allowed", opacity: ready ? 1 : 0.5 }}
-                >
-                    + Add item
-                </button>
-            </div>
+            {items.length > 0
+                ? (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
+                        {items.map(item => <ItemCard key={item.id} item={item} />)}
+                    </div>
+                )
+                : (
+                    <button type="button" className="vc-sora-addcard" disabled={!ready} title={ready ? undefined : NEEDS_STEP_1} onClick={() => openItemEditor()}>
+                        + Add item
+                    </button>
+                )}
         </section>
     );
 }
@@ -240,9 +257,9 @@ function useSetupSteps(): Step[] {
                 : { done: true, text: `${plans.length} ${plans.length === 1 ? "routine" : "routines"}, running on ${used.join(", ")}` };
 
     return [
-        { page: "enter", title: "1. Enter the game", ...enter },
-        { page: "items", title: "2. Items", ...itemsStep },
-        { page: "routines", title: "3. Routines", ...routinesStep },
+        { page: "enter", title: "Enter the game", ...enter },
+        { page: "items", title: "Items", ...itemsStep },
+        { page: "routines", title: "Routines", ...routinesStep },
     ];
 }
 
