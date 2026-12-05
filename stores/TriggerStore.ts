@@ -1029,7 +1029,7 @@ function sortKeys(v: unknown): unknown {
 }
 
 function comparable(t: Trigger): string {
-    const { id, folderId, hidden, defaultRev, forwarding, ...rest } = t;
+    const { id, folderId, hidden, defaultRev, forwarding, automation, ...rest } = t;
     const { rev, folder, ...shape } = rest as ImportedTrigger;
     return JSON.stringify(sortKeys(shape));
 }

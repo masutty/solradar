@@ -7,6 +7,8 @@
 import type { Area, CheckText, OnFail, Routine, Spot } from "../../stores/AutomationStore";
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
+// Bump when the template's steps change: a stored copy with an older rev is replaced
+export const TEMPLATE_REV = 2;
 
 const stop = (reason: string): OnFail => ({ action: "stop", reason });
 
@@ -17,8 +19,8 @@ const SEARCH: Spot = { x: 50.42, y: 32.9 };
 const SLOT_NAME: Area = { x: 41.82, y: 41.82, w: 4.79, h: 3.96 };
 const SLOT_CLICK: Spot = { x: 44.22, y: 46.58 };
 const SLOT_PITCH = 5.31;
-// The count sits somewhere in the tile, so the whole tile is watched
-const SLOT_TILE: Area = { x: 41.82, y: 41.82, w: 4.79, h: 7.5, slot: true };
+// Only the white count text of the slot is compared, not the see-through tile
+const SLOT_COUNT: Area = { x: 43.9, y: 45.6, w: 2.6, h: 2.2, slot: true };
 const AMOUNT_CLICK: Spot = { x: 29.48, y: 53.72 };
 const AMOUNT_AREA: Area = { x: 27.08, y: 51.93, w: 4.95, h: 3.77 };
 const USE: Spot = { x: 35.52, y: 53.81 };
@@ -40,6 +42,7 @@ export function solsRngPopTemplate(): Routine {
         id: TEMPLATE_ROUTINE_ID,
         name: "Pop potion (Sol's RNG)",
         pickedAt: { w: 1920, h: 1009 },
+        rev: TEMPLATE_REV,
         before: [
             { kind: "clickIfSeen", area: DAILY_REWARDS_WINDOW, image: { templateId: "daily-rewards-x" }, minScore: 0.8 },
             { kind: "click", spot: INVENTORY_BUTTON, afterMs: 600, when: { area: INVENTORY_TITLE, text: { literal: "Inventory" }, present: false } },
@@ -54,13 +57,13 @@ export function solsRngPopTemplate(): Routine {
                 { kind: "type", text: { item: "search" }, clearFirst: true, enterAfter: false },
                 { kind: "wait", ms: 500 },
                 { kind: "findSlot", nameArea: SLOT_NAME, clickSpot: SLOT_CLICK, pitchX: SLOT_PITCH, count: 6, text: { item: "name" }, timeoutMs: 10_000, onFail: { action: "skip", reason: "Out of the item" } },
-                { kind: "click", spot: { ...SLOT_CLICK, slot: true }, afterMs: 300 },
+                { kind: "click", spot: { ...SLOT_CLICK, slot: true }, afterMs: 300, noSpend: true },
                 { kind: "checkText", area: { ...SLOT_NAME, slot: true }, text: { item: "name" }, onFail: stop("The selected slot is not the item") },
-                { kind: "click", spot: AMOUNT_CLICK, afterMs: 200 },
+                { kind: "click", spot: AMOUNT_CLICK, afterMs: 200, noSpend: true },
                 { kind: "type", text: { item: "amount" }, clearFirst: true, enterAfter: false },
                 { kind: "checkText", area: AMOUNT_AREA, text: { item: "amount" }, onFail: stop("Could not set the amount") },
-                { kind: "click", spot: USE, afterMs: 0, use: true },
-                { kind: "waitChange", area: SLOT_TILE, timeoutMs: 3000, onFail: stop("The item was not used") },
+                { kind: "click", spot: USE, afterMs: 0 },
+                { kind: "waitChange", area: SLOT_COUNT, timeoutMs: 3000, onFail: stop("The item was not used") },
                 { kind: "waitImage", area: BUFF_BAR, image: { item: "icon" }, until: "seen", minScore: 0.8, timeoutMs: 5000, grid: BUFF_GRID, onFail: { action: "skip", reason: "The effect was already running" } },
             ],
             afterRound: [

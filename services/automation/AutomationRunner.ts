@@ -23,8 +23,9 @@ const logger = new Logger("SolRadar.Routine");
 const POLL_MS = 500;
 const WATCH_MS = 1000;
 const GUARD_RECHECK_MS = 10_000;
-// Mean difference per color byte that counts as "the area changed"
-const CHANGE_MIN = 0.5;
+// Share of count-text pixels whose bright state changed, on this many probes in a row, for "the item was used"
+const BRIGHT_MIN = 0.04;
+const CHANGE_CONFIRMS = 2;
 const SLACK_PX = 3;
 const DIGIT_MIN_SCORE = 0.95;
 
@@ -43,6 +44,8 @@ interface Ctx {
     say: Say;
     test: boolean;
     frame: { id: number; w: number; h: number; } | null;
+    // The frame kept just before a click that may spend the item
+    baseline: number | null;
     item: Item | null;
     amount: number;
     slot: { index: number; pitchX: number; nameArea: Area; } | null;
@@ -258,6 +261,12 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     const [name, amount] = await readAreas(ctx, [slot.nameArea, amountArea]);
     if (!nameMatches(name, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
     if (!await amountHolds(ctx, amountArea, amount)) throw stopFail(`Refused to use: the amount box does not show ${ctx.amount}`);
+    ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
+}
+
+// With an item slot selected any click may spend the item, so each one passes the gate unless it opts out
+async function beforeClick(ctx: Ctx, noSpend?: true): Promise<void> {
+    if (ctx.slot && !noSpend) await checkBeforeUse(ctx);
 }
 
 // Reading a popup title only explains a stop, it never decides a click
@@ -290,7 +299,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
 
     switch (step.kind) {
         case "click":
-            if (step.use) await checkBeforeUse(ctx);
+            await beforeClick(ctx, step.noSpend);
             await click(ctx, step.spot);
             if (step.afterMs > 0) await pause(ctx, step.afterMs);
             return;
@@ -303,6 +312,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const size = pngSize(best.png);
             if (best.score < step.minScore || !size) return;
             const { w, h } = ctx.frame!;
+            await beforeClick(ctx);
             await click(ctx, { x: best.at.x + size.w / w * 50, y: best.at.y + size.h / h * 50 });
             return;
         }
@@ -346,12 +356,17 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
         }
         case "waitChange": {
             const area = place(ctx, step.area);
-            if (!ctx.frame) await snap(ctx);
-            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
-                const since = ctx.frame!.id;
+            if (ctx.baseline === null) {
                 await snap(ctx);
-                const { diff } = await send<{ diff: number; }>(ctx, { op: "frameDiff", area, since });
-                return diff >= CHANGE_MIN;
+                ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
+            }
+            // Against the frame from before the click, so background motion that stops again does not count
+            let streak = 0;
+            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
+                await snap(ctx);
+                const { diff } = await send<{ diff: number; }>(ctx, { op: "frameDiff", area, since: ctx.baseline!, bright: true });
+                streak = diff >= BRIGHT_MIN ? streak + 1 : 0;
+                return streak >= CHANGE_CONFIRMS;
             });
             if (!ok) throw { failed: step.onFail } satisfies Fail;
             return;
@@ -414,11 +429,15 @@ async function runGuards(ctx: Ctx, routine: Routine): Promise<void> {
 function problem(routine: Routine, entries: Entry[], test: boolean): string | null {
     if (!entries.length) return "the trigger has no items";
     for (const { item } of entries) {
-        if (test) continue;
+        if (test) break;
         if (item.lasts === "roll" && !item.icon) return `${item.name} has no buff icon, so the end of a round cannot be seen`;
         if (item.lasts === "timer" && !(item.durationSec && item.durationSec > 0)) return `${item.name} has no duration`;
     }
-    return routine.loop ? null : "the routine has no loop";
+    if (!routine.loop) return "the routine has no loop";
+    const steps = routine.loop.perItem;
+    const found = steps.findIndex(step => step.kind === "findSlot");
+    if (found < 0 || !steps.slice(found + 1).some(step => step.kind === "click" && !step.noSpend)) return "This routine has no Use step after the item check";
+    return null;
 }
 
 async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
@@ -459,6 +478,7 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
             ctx.amount = amount;
             ctx.slot = null;
             ctx.amountArea = null;
+            ctx.baseline = null;
 
             const result = await runSteps(ctx, loop.perItem);
             if (result === "out") {
@@ -474,6 +494,7 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
             }
         }
         ctx.item = null;
+        ctx.slot = null;
 
         ctx.say.logInfo(`Routine: round ${round}, used ${ctx.usedRound.map(u => `${u.amount} ${u.item.name}`).join(", ") || "nothing"}`);
         if (ctx.test) return end("test round done", false);
@@ -490,16 +511,24 @@ async function playRounds(ctx: Ctx, routine: Routine, entries: Entry[]): Promise
     }
 }
 
-async function run(opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; snipeId: number | null; test: boolean; }): Promise<void> {
-    const { routine, entries, uri, say, snipeId, test } = opts;
+// Takes the run slot before any await, so a stop that comes while the run is still starting finds it
+function open(routine: Routine, snipeId: number | null, say: Say): number {
+    if (routineRun.get().status === "running") stopRoutineRun("superseded");
     const token = routineRun.begin(snipeId, routine.name, "Starting");
     currentSay = say;
+    return token;
+}
+
+async function run(token: number, opts: { routine: Routine; entries: Entry[]; uri: string; say: Say; test: boolean; }): Promise<void> {
+    const { routine, entries, uri, say, test } = opts;
     const ctx: Ctx = {
-        token, pid: 0, say, test, frame: null, item: null, amount: 0, slot: null, amountArea: null,
+        token, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, amountArea: null,
         usedRound: [], loaded: new Set(), recheck: null, warnedAmount: false,
     };
 
     try {
+        // A stop during the start must not leave this token as the helper's run
+        alive(ctx);
         if (!await setRun(token)) return end("the input helper is outdated, restart Discord", true);
         alive(ctx);
 
@@ -539,12 +568,10 @@ export function startRoutineRun(snipe: Snipe): void {
 
     const found = lookup(auto.routineId, auto.items);
     const reason = typeof found === "string" ? found : problem(found.routine, found.entries, false);
-    if (reason) return snipe.logWarn(`Routine: not started, ${reason}`);
+    if (reason || typeof found === "string") return snipe.logWarn(`Routine: not started, ${reason}`);
 
-    void (async () => {
-        if (await isUserBack()) return snipe.logInfo("Routine: not started, you are at the PC");
-        await run({ ...(found as Exclude<typeof found, string>), uri: snipe.getJoinUri() ?? "", say: snipe, snipeId: snipe.id, test: false });
-    })();
+    const token = open(found.routine, snipe.id, snipe);
+    void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say: snipe, test: false });
 }
 
 /** Runs one round of a routine with a test item and amount 1, with no wait after the round. Not tied to a snipe. */
@@ -554,9 +581,11 @@ export async function testRoutineOnce(routineId: string, itemId: string): Promis
     if (typeof found === "string") return say.logWarn(`Routine: test refused, ${found}`);
     if (!found.entries[0].item.testItem) return say.logWarn(`Routine: test refused, ${found.entries[0].item.name} is not marked as a test item`);
     if (!settings.store.inputAutomationEnabled) return say.logWarn("Routine: test refused, input automation is off");
-    if (!found.routine.loop) return say.logWarn("Routine: test refused, the routine has no loop");
+    const reason = problem(found.routine, found.entries, true);
+    if (reason) return say.logWarn(`Routine: test refused, ${reason}`);
 
+    const token = open(found.routine, null, say);
     // The click on the test button must not count as the user coming back
     await armDisengage();
-    await run({ ...found, uri: "", say, snipeId: null, test: true });
+    await run(token, { ...found, uri: "", say, test: true });
 }

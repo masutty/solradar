@@ -8,7 +8,7 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
-import { solsRngPopTemplate } from "../services/automation/template";
+import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { getTriggers, Trigger } from "./TriggerStore";
 
 const logger = new Logger("SolRadar:Automation");
@@ -39,8 +39,8 @@ export type CheckText = { kind: "checkText"; area: Area; text: TextRef; onFail: 
 export type CheckColor = { kind: "checkColor"; point: Spot; color: string; tolerance: number; onFail: OnFail; } & Base;
 
 export type Step =
-    // `use` marks the click that spends the item. The runner refuses it unless a fresh read shows the slot name and the amount.
-    | ({ kind: "click"; spot: Spot; afterMs: number; use?: true; } & Base)
+    // While an item slot is selected, every click may spend the item, so the runner first re-reads the slot name and the amount. `noSpend` opts a click out.
+    | ({ kind: "click"; spot: Spot; afterMs: number; noSpend?: true; } & Base)
     | ({ kind: "clickIfSeen"; area: Area; image: ImageRef; minScore: number; } & Base)
     | ({ kind: "type"; text: TextRef; clearFirst: boolean; enterAfter: boolean; } & Base)
     | ({ kind: "key"; key: "Escape" | "Enter" | string; } & Base)
@@ -59,6 +59,8 @@ export interface Routine {
     name: string;
     /** The client size when the spots were picked. The runner refuses a window of another size. */
     pickedAt: { w: number; h: number; };
+    /** Set on the shipped template, so a newer template replaces an older stored copy. */
+    rev?: number;
     /** Once per run. */
     before: Step[];
     loop?: {
@@ -110,8 +112,10 @@ export const automationStoreReady: Promise<void> = (async () => {
     } catch (e) {
         logger.error("Failed to load automation data:", e);
     }
-    if (!data.routines.length) {
-        data.routines = [solsRngPopTemplate()];
+    const stored = data.routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
+    if (!stored || stored.rev !== TEMPLATE_REV) {
+        if (stored) logger.info("Replacing the stored template routine with the current one.");
+        data.routines = [...data.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate()];
         await persist();
     }
     emit();

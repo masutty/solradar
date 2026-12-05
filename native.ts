@@ -929,7 +929,8 @@ export type WinInputCommand =
     | { op: "pixel"; at: Spot; runId?: number; }
     | { op: "loadTemplate"; templateId: string; png: string; runId?: number; }
     | { op: "findImage"; templateId: string; area: Area; grid?: Grid; runId?: number; }
-    | { op: "frameDiff"; area: Area; since: number; runId?: number; }
+    | { op: "frameDiff"; area: Area; since: number; bright?: boolean; runId?: number; }
+    | { op: "keepFrame"; runId?: number; }
     | { op: "readText"; areas: Area[]; variants: OcrVariant[]; runId?: number; }
     | { op: "ocrStatus"; };
 
@@ -1651,7 +1652,8 @@ public static class W {
 
   // --- Frames and images ---
   static Bitmap cur, prev;
-  static byte[] curBytes, prevBytes;
+  static byte[] curBytes, prevBytes, keptBytes;
+  static int keptStride, keptW, keptH, keptId;
   static int curStride, prevStride;
   static int curId, prevId, lastId;
   static readonly Dictionary<string, Bitmap> templates = new Dictionary<string, Bitmap>();
@@ -1770,7 +1772,33 @@ public static class W {
     return res;
   }
 
-  public static bool HasFrame(int id) { return id == curId || (prev != null && id == prevId); }
+  public static bool HasFrame(int id) { return id == curId || (prev != null && id == prevId) || (keptBytes != null && id == keptId); }
+
+  // Keeps the current frame as a baseline that later snapshots do not push out
+  public static int Keep() { keptBytes = curBytes; keptStride = curStride; keptW = cur.Width; keptH = cur.Height; keptId = curId; return keptId; }
+
+  // The share of pixels in the area whose "bright" state (min of R, G, B above 200, like white text) differs from an earlier frame
+  public static double BrightDiff(int since, double ax, double ay, double aw, double ah) {
+    byte[] a; int s1, ow, oh;
+    if (keptBytes != null && since == keptId) { a = keptBytes; s1 = keptStride; ow = keptW; oh = keptH; }
+    else if (since == curId) { a = curBytes; s1 = curStride; ow = cur.Width; oh = cur.Height; }
+    else { a = prevBytes; s1 = prevStride; ow = prev.Width; oh = prev.Height; }
+    if (ow != cur.Width || oh != cur.Height) return -1;
+    byte[] b = curBytes;
+    int x0 = Math.Max(0, Px(ax, cur.Width)), y0 = Math.Max(0, Px(ay, cur.Height));
+    int x1 = Math.Min(cur.Width, Px(ax + aw, cur.Width)), y1 = Math.Min(cur.Height, Px(ay + ah, cur.Height));
+    long changed = 0, count = 0;
+    for (int y = y0; y < y1; y++) {
+      for (int x = x0; x < x1; x++) {
+        int i = y * s1 + x * 3, j = y * curStride + x * 3;
+        bool was = Math.Min(a[i], Math.Min(a[i + 1], a[i + 2])) > 200;
+        bool now = Math.Min(b[j], Math.Min(b[j + 1], b[j + 2])) > 200;
+        if (was != now) changed++;
+        count++;
+      }
+    }
+    return count == 0 ? 0 : changed / (double)count;
+  }
 
   // Mean absolute difference over the RGB bytes of the area, between an earlier frame and the current one
   public static double FrameDiff(int since, double ax, double ay, double aw, double ah) {
@@ -2055,9 +2083,13 @@ function Memory($c) {
     'frameDiff' {
       if ([W]::FrameId -eq 0 -or -not [W]::HasFrame([int]$c.since)) { return @{ ok = $false; error = 'That frame is no longer kept' } }
       $a = $c.area
-      $d = [W]::FrameDiff([int]$c.since, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h)
+      $d = if ($c.bright) { [W]::BrightDiff([int]$c.since, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h) } else { [W]::FrameDiff([int]$c.since, [double]$a.x, [double]$a.y, [double]$a.w, [double]$a.h) }
       if ($d -lt 0) { return @{ ok = $false; error = 'The frames differ in size' } }
-      return @{ ok = $true; diff = [Math]::Round($d, 3) }
+      return @{ ok = $true; diff = [Math]::Round($d, 4) }
+    }
+    'keepFrame' {
+      if ([W]::FrameId -eq 0) { return @{ ok = $false; error = 'No snapshot yet' } }
+      return @{ ok = $true; frameId = [W]::Keep() }
     }
   }
   return $null
