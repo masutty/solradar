@@ -24,7 +24,7 @@ import { useAutoTour } from "../../tour/useAutoTour";
 import { ChipKind } from "../../ui/IdChipInput";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { Note } from "../../ui/Note";
-import { COLORS, descriptionText } from "../../ui/styles";
+import { COLORS, descriptionText, labelText } from "../../ui/styles";
 import { AutomationWebhookEvents, AutomationWebhookTest } from "./AutomationWebhook";
 import { AutoPopPanel, GroupKey } from "./AutoPop";
 import { BiomeActionRule } from "./BiomeActionRule";
@@ -567,24 +567,51 @@ const DEFAULT_OPEN: Record<BlockId, boolean> = {
     inputAutomation: false,
 };
 
+function SectionLabel({ text }: { text: string; }) {
+    return <span style={{ ...labelText, marginTop: 8 }}>{text}</span>;
+}
+
 // The input automation groups open in a modal, which does not re-render with SettingsTab, so it builds them itself
 function useInputAutomationGroups(): GroupEntry[] {
     const { adbAutoPlay, winAutoPlay } = settings.use(["adbAutoPlay", "winAutoPlay"]);
 
     return [
         {
-            key: "playSetup",
-            title: "Click Play after a snipe joins",
-            subtitle: "In Roblox on Windows or on an Android emulator",
+            key: "windows",
+            title: "Windows",
+            subtitle: "Roblox on this PC: Play click, routine webhook and how the game is clicked",
             entries: [
-                { id: "winAutoPlay", label: "Windows: click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
+                { key: "winPlayLabel", search: "windows click play", node: <SectionLabel text="Click Play after a snipe joins" /> },
+                { id: "winAutoPlay", label: "Click Play after a snipe connects", description: "Waits for Roblox to connect, maximizes the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
                 ...(winAutoPlay ? [
-                    { id: "winMaximize" as const, label: "Windows: maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
+                    { id: "winMaximize" as const, label: "Maximize the window", description: "Maximizes the Roblox window before clicking, so Play is always in the same place." },
                     { key: "winPlayPosition", search: "windows play button position capture click", node: <WinPlayPositionEntry /> },
+                    { id: "winPlayDelayMs" as const, label: "First click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
+                    { id: "winPlayIntervalMs" as const, label: "Click interval (ms)", description: "Time between clicks.", tech: true },
+                    { id: "winPlayDurationMs" as const, label: "Click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
                 ] : []),
-                { id: "adbAutoPlay", label: "Emulator: tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
+                { key: "winWebhookLabel", search: "webhook", node: <SectionLabel text="Tell a webhook what the routine did" /> },
+                { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
+                { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
+                { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
+                { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
+                { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
+                { key: "winGameLabel", search: "reading the screen how the game is clicked", node: <SectionLabel text="Reading and clicking the game" /> },
+                { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
+                { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
+            ],
+        },
+        {
+            key: "emulator",
+            title: "Android emulator",
+            subtitle: "Tap Play after Prepare ADB opens Roblox",
+            entries: [
+                { id: "adbAutoPlay", label: "Tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
                 ...(adbAutoPlay ? [
                     { key: "adbPlayPosition", search: "emulator play button position capture tap", node: <AdbPlayPositionEntry /> },
+                    { id: "adbPlayDelayMs" as const, label: "First tap delay (ms)", description: "Wait after opening Roblox before the first tap, for the game to load.", tech: true },
+                    { id: "adbPlayIntervalMs" as const, label: "Tap interval (ms)", description: "Time between taps.", tech: true },
+                    { id: "adbPlayDurationMs" as const, label: "Tap duration (ms)", description: "Stop tapping after this long, so it does not keep tapping inside the game.", tech: true },
                 ] : []),
             ],
         },
@@ -594,37 +621,6 @@ function useInputAutomationGroups(): GroupEntry[] {
             subtitle: "What each routine run did, with pictures",
             entries: [
                 { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
-            ],
-        },
-        {
-            key: "automationWebhook",
-            title: "Tell a webhook what happened",
-            subtitle: "Post to a Discord webhook when a routine starts, ends or fails",
-            entries: [
-                { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
-                { id: "automationWebhookUrl", label: "Webhook URL", description: "Leave empty to use the global webhook." },
-                { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
-                { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
-                { key: "automationWebhookTest", search: "send test message webhook", node: <AutomationWebhookTest /> },
-            ],
-        },
-        {
-            key: "advanced",
-            title: "Advanced",
-            subtitle: "Timings, reading the screen, how the game is clicked",
-            entries: [
-                ...(winAutoPlay ? [
-                    { id: "winPlayDelayMs" as const, label: "Windows: first click delay (ms)", description: "Wait after Roblox connects before the first click, for the title screen to load.", tech: true },
-                    { id: "winPlayIntervalMs" as const, label: "Windows: click interval (ms)", description: "Time between clicks.", tech: true },
-                    { id: "winPlayDurationMs" as const, label: "Windows: click duration (ms)", description: "Stop clicking after this long, so it does not keep clicking inside the game.", tech: true },
-                ] : []),
-                ...(adbAutoPlay ? [
-                    { id: "adbPlayDelayMs" as const, label: "Emulator: first tap delay (ms)", description: "Wait after opening Roblox before the first tap, for the game to load.", tech: true },
-                    { id: "adbPlayIntervalMs" as const, label: "Emulator: tap interval (ms)", description: "Time between taps.", tech: true },
-                    { id: "adbPlayDurationMs" as const, label: "Emulator: tap duration (ms)", description: "Stop tapping after this long, so it does not keep tapping inside the game.", tech: true },
-                ] : []),
-                { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
-                { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
             ],
         },
     ];
@@ -957,7 +953,7 @@ export function SettingsTab() {
             entries: [
                 {
                     key: "autoPop",
-                    search: "input automation auto pop status ready routines new routine items add item potion test item last runs run history when you come back mouse move key press input hook click play webhook advanced",
+                    search: "input automation auto pop status ready routines new routine items add item potion test item last runs run history when you come back mouse move key press input hook windows emulator click play webhook",
                     node: <AutoPopPanel openGroup={openGroup} />,
                 },
                 ...groups,

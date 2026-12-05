@@ -21,7 +21,7 @@ import { itemsOf, planIssue, planLines } from "../../automation/planStatus";
 import { OutcomeChip, openRunDetail, runDuration } from "../../automation/RunDetailModal";
 import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 
-export type GroupKey = "playSetup" | "automationHistory" | "automationWebhook" | "advanced";
+export type GroupKey = "windows" | "emulator" | "automationHistory";
 
 const strong: React.CSSProperties = { ...labelText, fontWeight: 600 };
 
@@ -67,7 +67,7 @@ function StatusCard() {
 
     const problem = !inputAutomationEnabled
         ? "Input automation is off, so nothing runs"
-        : status && !status.ready ? "Windows cannot read text yet. Open Advanced to fix it" : null;
+        : status && !status.ready ? "Windows cannot read text yet. Open Windows to fix it" : null;
     const color = problem ? COLORS.warning : status ? COLORS.positive : COLORS.muted;
 
     return (
@@ -223,18 +223,13 @@ function SetupRow({ title, description, button, onClick }: { title: string; desc
 
 function Setup({ openGroup }: { openGroup: (key: GroupKey) => void; }) {
     const { winAutoPlay, adbAutoPlay, automationWebhookEnabled, automationWebhookUrl } = settings.use(["winAutoPlay", "adbAutoPlay", "automationWebhookEnabled", "automationWebhookUrl"]);
-    const play = [winAutoPlay && "Roblox on Windows", adbAutoPlay && "Android emulator"].filter(Boolean).join(" and ");
+    const onOff = (on: boolean) => on ? "on" : "off";
+    const webhook = automationWebhookEnabled ? (automationWebhookUrl ? "own webhook" : "main webhook") : "off";
 
     return (
         <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 8px" }}>
-            <SetupRow title="Click Play after a snipe joins" description={play || "Off"} button="Set up" onClick={() => openGroup("playSetup")} />
-            <SetupRow
-                title="Tell a webhook what happened"
-                description={automationWebhookEnabled ? (automationWebhookUrl ? "Uses its own webhook" : "Uses your main webhook") : "Off"}
-                button="Set up"
-                onClick={() => openGroup("automationWebhook")}
-            />
-            <SetupRow title="Advanced" description="Timings, reading the screen, how the game is clicked" button="Open" onClick={() => openGroup("advanced")} />
+            <SetupRow title="Windows" description={`Click Play: ${onOff(winAutoPlay)} · Webhook: ${webhook}`} button="Open" onClick={() => openGroup("windows")} />
+            <SetupRow title="Android emulator" description={`Tap Play: ${onOff(adbAutoPlay)}`} button="Open" onClick={() => openGroup("emulator")} />
         </div>
     );
 }
