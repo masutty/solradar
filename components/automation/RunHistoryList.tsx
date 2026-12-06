@@ -43,7 +43,8 @@ export function RunHistoryList() {
                     tabIndex={0}
                     onClick={() => openRunDetail(run.id)}
                     onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRunDetail(run.id); } }}
-                    style={{ ...rowCard, cursor: "pointer", gap: 10, minHeight: 44 }}
+                    className="vc-sora-hovercard"
+                    style={{ ...rowCard, gap: 10 }}
                 >
                     <TruncatedText text={run.routineName} style={labelText} />
                     <span style={{ flexShrink: 0, display: "flex" }}><OutcomeChip run={run} /></span>

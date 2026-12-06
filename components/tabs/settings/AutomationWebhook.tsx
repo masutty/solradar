@@ -93,7 +93,7 @@ export function AutomationWebhookUrl() {
                 <Tooltip text={canSend ? "Posts a sample message to the webhook" : "Set a webhook URL here or a global webhook first"}>
                     {props => (
                         <span {...props} style={{ flexShrink: 0 }}>
-                            <Button size="small" variant="secondary" disabled={!canSend || busy} onClick={send}>Send test</Button>
+                            <Button size="medium" variant="secondary" style={{ minHeight: 40 }} disabled={!canSend || busy} onClick={send}>Send test</Button>
                         </span>
                     )}
                 </Tooltip>

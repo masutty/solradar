@@ -600,7 +600,7 @@ const renderLeaf = (e: SettingEntry | CustomEntry): React.ReactNode => isCustom(
     ? <React.Fragment key={e.key}>{e.node}</React.Fragment>
     : <Setting key={e.id} id={e.id} label={e.label} description={e.description} tooltip={e.tooltip} chipKind={e.chipKind} keywords={e.keywords} tech={e.tech} />;
 
-const groupBox: React.CSSProperties = { borderRadius: 8, background: "var(--background-mod-normal)" };
+const groupBox: React.CSSProperties = { borderRadius: 8, background: "var(--background-mod-subtle)" };
 
 function GroupTitle({ group }: { group: GroupEntry; }) {
     return (

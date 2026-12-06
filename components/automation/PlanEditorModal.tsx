@@ -98,7 +98,7 @@ function GlyphTile({ kind }: { kind: "clock" | "camera"; }) {
 // Says what the trigger card means, on hover
 function InfoTip({ text }: { text: string; }) {
     return (
-        <Tooltip text={text}>
+        <Tooltip text={<div style={{ whiteSpace: "pre-line" }}>{text}</div>}>
             {props => (
                 <span {...props} tabIndex={0} aria-label={text} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 6, color: COLORS.muted, cursor: "help", flexShrink: 0 }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
@@ -123,7 +123,7 @@ function TriggerCard({ triggers, onOpen, onClear }: { triggers: Trigger[]; onOpe
                 <TriggerPill triggers={triggers} emptyLabel="No triggers" clearLabel="Remove every trigger" onOpen={onOpen} onClear={onClear} />
                 <span style={{ whiteSpace: "nowrap" }}>biome confirmation</span>
             </div>
-            <InfoTip text="Waits for the biome to be confirmed, not the first ping. A trigger runs one routine at most." />
+            <InfoTip text={"Starts only once SolRadar confirms the biome.\nEach trigger can start one routine."} />
         </div>
     );
 }

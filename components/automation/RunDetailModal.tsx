@@ -42,9 +42,12 @@ export const pill: React.CSSProperties = {
     background: "var(--background-mod-strong)",
 };
 
+// The result in its own color, on a faint wash of that color
+const outcomeChip = (color: string): React.CSSProperties => ({ ...pill, fontWeight: 700, whiteSpace: "nowrap", color, background: `color-mix(in srgb, ${color} 16%, transparent)` });
+
 export function OutcomeChip({ run }: { run: RunRecord; }) {
-    if (!run.outcome) return <span style={{ ...pill, color: COLORS.brand }}>Running</span>;
-    return <span style={{ ...pill, color: OUTCOME_COLOR[run.outcome] }}>{OUTCOME_LABEL[run.outcome]}</span>;
+    if (!run.outcome) return <span style={outcomeChip(COLORS.brand)}>Running</span>;
+    return <span style={outcomeChip(OUTCOME_COLOR[run.outcome])}>{OUTCOME_LABEL[run.outcome]}</span>;
 }
 
 const triggerChip: React.CSSProperties = {
