@@ -542,7 +542,7 @@ function useInputAutomationGroups(): GroupEntry[] {
         {
             key: "windows",
             title: "Windows",
-            subtitle: "Get into the game, then teach items and routines for Roblox on this PC",
+            subtitle: "Roblox on this PC: enter the game, items and routines",
             entries: [],
             sections: [
                 { id: "overview", label: "Overview", entries: [
@@ -581,7 +581,7 @@ function useInputAutomationGroups(): GroupEntry[] {
         {
             key: "emulator",
             title: "Android emulator",
-            subtitle: "Tap Play after Prepare ADB opens Roblox",
+            subtitle: "Roblox in an emulator: taps Play through ADB",
             entries: [
                 { id: "adbAutoPlay", label: "Tap Play after Prepare ADB", description: "Taps Play on the emulator's title screen after Prepare ADB opens Roblox, and stops on the next snipe." },
                 ...(adbAutoPlay ? [
@@ -600,7 +600,7 @@ const renderLeaf = (e: SettingEntry | CustomEntry): React.ReactNode => isCustom(
     ? <React.Fragment key={e.key}>{e.node}</React.Fragment>
     : <Setting key={e.id} id={e.id} label={e.label} description={e.description} tooltip={e.tooltip} chipKind={e.chipKind} keywords={e.keywords} tech={e.tech} />;
 
-const groupBox: React.CSSProperties = { marginLeft: 8, borderRadius: 8, background: "var(--background-mod-normal)" };
+const groupBox: React.CSSProperties = { borderRadius: 8, background: "var(--background-mod-normal)" };
 
 function GroupTitle({ group }: { group: GroupEntry; }) {
     return (
@@ -979,7 +979,7 @@ export function SettingsTab() {
         {
             id: "inputAutomation" as const,
             title: "Input automation",
-            subtitle: "Click Play for you when nobody is at the PC",
+            subtitle: "After a snipe, gets you into the game and uses your potions",
             tech: true,
             master: master("inputAutomation", inputAutomationEnabled, v => { settings.store.inputAutomationEnabled = v; }),
             note:<Note variant="warning">This is an early prototype, so it's best left off unless you know what you're doing: while it's on, your mouse is moved and clicked for you.</Note>,

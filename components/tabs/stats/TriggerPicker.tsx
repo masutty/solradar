@@ -4,29 +4,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { Menu, React, Tooltip } from "@webpack/common";
+import { Menu, React } from "@webpack/common";
 
 import { useTriggers } from "../../../stores/TriggerStore";
 import { openTriggerMenu, TriggerMenu } from "../../ui/TriggerMenu";
-import { TriggerIcon } from "./parts";
+import { TriggerPill } from "../../ui/TriggerPill";
 import { Selection, tickState, toggleNames } from "./pick";
-
-function LayersIcon() {
-    return (
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M12 3l9 5-9 5-9-5 9-5z" />
-            <path d="M3 13l9 5 9-5" />
-        </svg>
-    );
-}
-
-function ChevronIcon() {
-    return (
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M6 9l6 6 6-6" />
-        </svg>
-    );
-}
 
 function PickerMenu({ initial, counts, onChange, onClose }: { initial: Selection; counts: Map<string, number>; onChange: (s: Selection) => void; onClose: () => void; }) {
     const triggers = useTriggers();
@@ -66,46 +49,15 @@ function openMenu(e: React.MouseEvent, selection: Selection, counts: Map<string,
 
 /** A dropdown for which triggers and folders the whole Stats tab shows. No selection means all triggers. */
 export function TriggerPicker({ selection, counts, onChange }: { selection: Selection; counts: Map<string, number>; onChange: (s: Selection) => void; }) {
-    const triggers = useTriggers();
-    const names = selection ? [...selection] : [];
-    const icons = selection ? triggers.filter(t => selection.has(t.name)).slice(0, 3) : [];
+    const picked = useTriggers().filter(t => selection?.has(t.name));
 
     return (
-        <Tooltip text={names.join(", ")} shouldShow={selection !== null}>
-            {tipProps => (
-                <button
-                    {...tipProps}
-                    type="button"
-                    className={`vc-sora-stats-period-btn${selection ? " vc-sora-stats-pick-on" : ""}`}
-                    aria-haspopup="menu"
-                    onClick={e => openMenu(e, selection, counts, onChange)}
-                >
-                    {selection ? (
-                        <>
-                            <span className="vc-sora-stats-pick-stack">
-                                {icons.map(t => <TriggerIcon key={t.id} src={t.iconUrl} size={16} />)}
-                            </span>
-                            <span className="vc-sora-stats-pick-label">{names.length === 1 ? names[0] : `${names.length} triggers`}</span>
-                            <span
-                                role="button"
-                                aria-label="Show all triggers"
-                                className="vc-sora-stats-pick-x"
-                                onClick={e => { e.stopPropagation(); onChange(null); }}
-                            >
-                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
-                                    <path d="M6 6l12 12M18 6L6 18" />
-                                </svg>
-                            </span>
-                        </>
-                    ) : (
-                        <>
-                            <LayersIcon />
-                            <span>All triggers</span>
-                            <ChevronIcon />
-                        </>
-                    )}
-                </button>
-            )}
-        </Tooltip>
+        <TriggerPill
+            triggers={picked}
+            emptyLabel="All triggers"
+            clearLabel="Show all triggers"
+            onOpen={e => openMenu(e, selection, counts, onChange)}
+            onClear={() => onChange(null)}
+        />
     );
 }

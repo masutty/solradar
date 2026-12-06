@@ -15,13 +15,13 @@ import { stopRoutineRun, testPlan, useRoutineRun } from "../../services/automati
 import { describePlan, isItemStep, NOTE_MAX, planProblem, TEST_WAIT_SECONDS } from "../../services/automation/plan";
 import { takenTriggers, tickOf, toggleTriggerIds } from "../../services/automation/runsOn";
 import { AutomationStore, Item, ItemStep, Plan, PlanStep, StepMode, useAutomation } from "../../stores/AutomationStore";
-import { hasBiomeCheck, Trigger, useFolders, useTriggers } from "../../stores/TriggerStore";
-import { TriggerIcon } from "../tabs/stats/parts";
+import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
 import { CloseGlyph, SmallIconButton } from "../ui/IconButton";
 import { DropEdge, DropLine, draggedRow, useFlip } from "../ui/reorder";
 import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
+import { TriggerPill } from "../ui/TriggerPill";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
 import { ItemIcon } from "./ItemIcon";
@@ -95,19 +95,35 @@ function GlyphTile({ kind }: { kind: "clock" | "camera"; }) {
     );
 }
 
-function TriggerRow({ trigger, folder, onRemove }: { trigger: Trigger; folder?: string; onRemove: () => void; }) {
-    const [hover, setHover] = React.useState(false);
+// Says what the trigger card means, on hover
+function InfoTip({ text }: { text: string; }) {
     return (
-        <div
-            onMouseEnter={() => setHover(true)}
-            onMouseLeave={() => setHover(false)}
-            style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 40, padding: "4px 8px", borderRadius: 6, background: hover ? "var(--background-mod-strong)" : "transparent" }}
-        >
-            <TriggerIcon src={trigger.iconUrl} size={22} />
-            <span style={{ ...labelText, flexShrink: 0 }}>{trigger.name}</span>
-            {folder && <span style={{ ...descriptionText, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{folder}</span>}
-            <span style={{ flex: folder ? undefined : 1 }} />
-            <SmallIconButton danger tooltip={`Remove ${trigger.name}`} onClick={onRemove}><CloseGlyph /></SmallIconButton>
+        <Tooltip text={text}>
+            {props => (
+                <span {...props} tabIndex={0} aria-label={text} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 6, color: COLORS.muted, cursor: "help", flexShrink: 0 }}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                        <circle cx="12" cy="12" r="9.5" />
+                        <path d="M12 11v6M12 7.5v.5" />
+                    </svg>
+                </span>
+            )}
+        </Tooltip>
+    );
+}
+
+// The first card of the steps: which triggers start the routine
+function TriggerCard({ triggers, onOpen, onClear }: { triggers: Trigger[]; onOpen: (e: React.MouseEvent) => void; onClear: () => void; }) {
+    return (
+        <div style={{ ...card, display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--brand-500) 35%, transparent)" }}>
+            <span style={{ width: 24, height: 24, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "color-mix(in srgb, var(--brand-500) 22%, transparent)", color: "var(--brand-360, #aab1ff)" }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M13 2 4 14h7l-1 8 9-12h-7Z" /></svg>
+            </span>
+            <div style={{ ...labelText, fontWeight: 600, flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                <span>On</span>
+                <TriggerPill triggers={triggers} emptyLabel="No triggers" clearLabel="Remove every trigger" onOpen={onOpen} onClear={onClear} />
+                <span style={{ whiteSpace: "nowrap" }}>biome confirmation</span>
+            </div>
+            <InfoTip text="Waits for the biome to be confirmed, not the first ping. A trigger runs one routine at most." />
         </div>
     );
 }
@@ -174,6 +190,12 @@ function RunsOnMenu({ initial, taken, onChange, onClose }: { initial: string[]; 
             onClose={onClose}
         />
     );
+}
+
+/** Opens the trigger menu of a routine. Triggers that other routines hold show who holds them and cannot be picked. */
+export function openRunsOnMenu(e: React.MouseEvent, planId: string, initial: string[], onChange: (ids: string[]) => void): void {
+    const taken = takenTriggers(AutomationStore.get().plans, planId);
+    openTriggerMenu(e, onClose => <RunsOnMenu initial={initial} taken={taken} onChange={onChange} onClose={onClose} />);
 }
 
 const stepLabel: React.CSSProperties = { ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
@@ -255,7 +277,6 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     const used = itemsOf(draft, items);
     const nameOf = (id: string) => items.find(i => i.id === id)?.name ?? "a missing item";
     const allTriggers = useTriggers();
-    const folders = useFolders();
     // An id of a deleted trigger stays in the routine but is not shown
     const runsOn = draft.triggerIds.map(id => allTriggers.find(t => t.id === id)).filter((t): t is Trigger => !!t);
 
@@ -331,17 +352,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
         window.addEventListener("pointerup", end, { once: true });
     };
 
-    const openPicker = (e: React.MouseEvent) => {
-        const taken = takenTriggers(AutomationStore.get().plans, draft.id);
-        openTriggerMenu(e, onClose => (
-            <RunsOnMenu
-                initial={draft.triggerIds}
-                taken={taken}
-                onChange={triggerIds => setDraft(d => ({ ...d, triggerIds }))}
-                onClose={onClose}
-            />
-        ));
-    };
+    const openPicker = (e: React.MouseEvent) => openRunsOnMenu(e, draft.id, draft.triggerIds, triggerIds => setDraft(d => ({ ...d, triggerIds })));
 
     const save = () => {
         if (saveReason) return;
@@ -377,25 +388,10 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                         <TextInput value={draft.name} placeholder="Cyber" onChange={name => setDraft(d => ({ ...d, name }))} />
                     </Section>
 
-                    <Section
-                        title="Runs on"
-                        hint="The triggers this routine runs on, after the biome is confirmed. A trigger runs one routine at most."
-                        action={<Button size="small" variant="secondary" onClick={openPicker}>Pick triggers</Button>}
-                    >
-                        <div style={{ ...card, display: "flex", flexDirection: "column", gap: 2, padding: 6 }}>
-                            {runsOn.length === 0 && <span style={{ ...descriptionText, padding: "10px 8px" }}>No trigger yet. This routine only runs from Test.</span>}
-                            {runsOn.map(t => (
-                                <TriggerRow
-                                    key={t.id}
-                                    trigger={t}
-                                    folder={folders.find(f => f.id === t.folderId)?.name}
-                                    onRemove={() => setDraft(d => ({ ...d, triggerIds: d.triggerIds.filter(id => id !== t.id) }))}
-                                />
-                            ))}
-                        </div>
-                    </Section>
-
                     <Section title="Steps" hint="Runs from top to bottom, then stops.">
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                            <TriggerCard triggers={runsOn} onOpen={openPicker} onClear={() => setDraft(d => ({ ...d, triggerIds: [] }))} />
+                            <div style={{ width: 2, height: 12, marginLeft: 27, background: "var(--background-mod-strong)" }} />
                         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: "12px 16px" }}>
                             <div ref={rows} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                                 {draft.steps.map((step, si) => (
@@ -432,6 +428,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                 />
                             </div>
                             <span style={descriptionText}>Use once: skipped if you have none. One after another: no waiting. Wait for each to end: for potions like Warp.</span>
+                        </div>
                         </div>
                     </Section>
 

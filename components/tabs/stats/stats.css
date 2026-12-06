@@ -563,7 +563,7 @@ button.vc-sora-stats-who {
     min-height: 28px;
 }
 
-.vc-sora-stats-crumb > button:not(.vc-sora-stats-period-btn) {
+.vc-sora-stats-crumb > button:not(.vc-sora-stats-period-btn, .vc-sora-tpill) {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -577,7 +577,7 @@ button.vc-sora-stats-who {
     cursor: pointer;
 }
 
-.vc-sora-stats-crumb > button:not(.vc-sora-stats-period-btn):hover {
+.vc-sora-stats-crumb > button:not(.vc-sora-stats-period-btn, .vc-sora-tpill):hover {
     background: var(--background-mod-subtle);
     color: var(--text-default);
 }
@@ -845,45 +845,6 @@ button.vc-sora-stats-who {
 
 .vc-sora-stats-crumb-root {
     padding: 3px 4px;
-}
-
-/* --- Trigger picker --- */
-
-.vc-sora-stats-pick-on {
-    background: color-mix(in srgb, var(--brand-500) 30%, transparent);
-}
-
-.vc-sora-stats-pick-on:hover {
-    background: color-mix(in srgb, var(--brand-500) 40%, transparent);
-}
-
-.vc-sora-stats-pick-stack {
-    display: inline-flex;
-}
-
-.vc-sora-stats-pick-stack > * + * {
-    margin-left: -5px;
-}
-
-.vc-sora-stats-pick-label {
-    max-width: 220px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.vc-sora-stats-pick-x {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    margin-right: -3px;
-}
-
-.vc-sora-stats-pick-x:hover {
-    background: rgb(255 255 255 / 12%);
 }
 
 /* Outcome filter on the Timing page */

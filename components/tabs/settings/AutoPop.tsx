@@ -8,6 +8,7 @@ import "./AutoPop.css";
 
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
+import { Switch } from "@components/Switch";
 import { React, Tooltip } from "@webpack/common";
 
 import { usedSummary } from "../../../services/automation/history";
@@ -17,14 +18,17 @@ import { isWaitedFor } from "../../../services/automation/plan";
 import { settings } from "../../../settings";
 import { AutomationStore, EnterGame, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
 import { useRunHistory } from "../../../stores/RunHistoryStore";
+import { Trigger, useTriggers } from "../../../stores/TriggerStore";
 import { Native } from "../../../utils";
 import { useOcrStatus } from "../../automation/AutomationLists";
 import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
-import { openPlanEditor } from "../../automation/PlanEditorModal";
-import { planIssue, planItemNames } from "../../automation/planStatus";
+import { openPlanEditor, openRunsOnMenu } from "../../automation/PlanEditorModal";
+import { planIssue } from "../../automation/planStatus";
 import { OutcomeChip } from "../../automation/RunDetailModal";
 import { Note } from "../../ui/Note";
+import { TriggerPill } from "../../ui/TriggerPill";
+import { TruncatedText } from "../../ui/TruncatedText";
 import { badge, card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 
 export type GroupKey = "windows" | "emulator";
@@ -106,33 +110,53 @@ export function StatusCard({ go }: { go?: (page: string) => void; }) {
     );
 }
 
+function savePlanChange(planId: string, change: Partial<Plan>): void {
+    const current = AutomationStore.plan(planId);
+    if (current) AutomationStore.savePlan({ ...current, ...change });
+}
+
+function setPlanOn(plan: Plan, on: boolean): void {
+    const { disabled: _, ...rest } = plan;
+    AutomationStore.savePlan(on ? rest : { ...rest, disabled: true });
+}
+
 function RoutineRow({ plan }: { plan: Plan; }) {
     const { items } = useAutomation();
+    const allTriggers = useTriggers();
     const issue = planIssue(plan, items);
-    const triggers = AutomationStore.triggersUsing("plan", plan.id);
-    const uses = planItemNames(plan, items);
+    const triggers = plan.triggerIds.map(id => allTriggers.find(t => t.id === id)).filter((t): t is Trigger => !!t);
+    const on = !plan.disabled;
     const open = () => openPlanEditor(plan);
+    const dim: React.CSSProperties = { opacity: on ? 1 : 0.45, transition: "opacity 0.15s ease-out" };
 
     return (
-        <Tooltip text={`Edit ${plan.name}`}>
-            {props => (
-                <div
-                    {...props}
-                    className="vc-sora-hovercard"
-                    onClick={open}
-                    style={{ ...card, display: "flex", alignItems: "center", gap: 14, padding: "14px 16px" }}
-                >
-                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-                        <span style={{ ...strong, fontSize: 15 }}>{plan.name}</span>
-                        <span style={descriptionText}>
-                            {[uses && `Uses: ${uses}`, triggers.length ? `Runs on ${triggers.map(t => t.name).join(", ")}` : "Runs on no trigger yet"].filter(Boolean).join(" · ")}
-                        </span>
-                    </div>
-                    {issue && <span title={issue.message} style={{ ...chip(COLORS.warning), maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>{issue.message}</span>}
-                    <Button size="small" variant="secondary" onClick={e => { e.stopPropagation(); open(); }}>Edit</Button>
-                </div>
-            )}
-        </Tooltip>
+        <div
+            role="button"
+            tabIndex={0}
+            className="vc-sora-hovercard"
+            onClick={open}
+            onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } }}
+            style={{ ...card, display: "flex", alignItems: "center", gap: 14, padding: "12px 16px" }}
+        >
+            <div onClick={e => e.stopPropagation()} style={{ display: "flex", flexShrink: 0 }}>
+                <Switch checked={on} onChange={v => setPlanOn(plan, v)} />
+            </div>
+            <div style={{ ...dim, flex: 1, minWidth: 0, display: "flex", alignItems: "baseline", gap: 8 }}>
+                <TruncatedText text={plan.name} style={{ ...strong, fontSize: 15 }} />
+                <span style={{ ...descriptionText, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{plan.steps.length} {plan.steps.length === 1 ? "step" : "steps"}</span>
+            </div>
+            {issue && <span title={issue.message} style={{ ...chip(COLORS.warning), maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", flexShrink: 0 }}>{issue.message}</span>}
+            <span style={{ ...dim, display: "flex", minWidth: 0, maxWidth: 260 }}>
+                <TriggerPill
+                    triggers={triggers}
+                    emptyLabel="No triggers"
+                    clearLabel="Remove every trigger"
+                    onOpen={e => openRunsOnMenu(e, plan.id, plan.triggerIds, triggerIds => savePlanChange(plan.id, { triggerIds }))}
+                    onClear={() => savePlanChange(plan.id, { triggerIds: [] })}
+                />
+            </span>
+            <Button size="small" variant="secondary" onClick={e => { e.stopPropagation(); open(); }}>Edit</Button>
+        </div>
     );
 }
 
@@ -198,8 +222,8 @@ function ItemCard({ item }: { item: Item; }) {
                 >
                     <ItemIcon item={item} />
                     <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                        <span style={{ ...strong, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</span>
-                        <span style={{ ...descriptionText, color: note.warn ? COLORS.warning : COLORS.muted }}>{note.text}</span>
+                        <span style={{ ...strong, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflowWrap: "anywhere" }}>{item.name}</span>
+                        {note.warn && <span style={{ ...descriptionText, color: COLORS.warning }}>{note.text}</span>}
                     </div>
                 </div>
             )}
@@ -254,7 +278,7 @@ function useSetupSteps(): Step[] {
             : { done: true, text: `${items.length} ${items.length === 1 ? "item" : "items"} ready` };
 
     const issue = plans.map(plan => ({ plan, issue: planIssue(plan, items) })).find(x => x.issue);
-    const unused = plans.find(plan => !AutomationStore.triggersUsing("plan", plan.id).length);
+    const unused = plans.find(plan => !plan.disabled && !AutomationStore.triggersUsing("plan", plan.id).length);
     const used = [...new Set(plans.flatMap(plan => AutomationStore.triggersUsing("plan", plan.id).map(t => t.name)))];
     const routinesStep = plans.length === 0 ? { done: false, text: "Make a routine" }
         : issue ? { done: false, text: `${issue.plan.name}: ${issue.issue!.message}` }

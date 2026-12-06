@@ -1,0 +1,76 @@
+/* The trigger picker button of the Stats tab, shared with the routine screens */
+.vc-sora-tpill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--background-mod-normal);
+    color: var(--text-default);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.12s ease-out, scale 0.12s ease-out;
+}
+
+.vc-sora-tpill:hover {
+    background: var(--background-mod-strong);
+}
+
+.vc-sora-tpill:active {
+    scale: 0.96;
+}
+
+.vc-sora-tpill:focus-visible {
+    outline: 2px solid var(--focus-primary, var(--brand-500));
+    outline-offset: 1px;
+}
+
+.vc-sora-tpill-on {
+    background: color-mix(in srgb, var(--brand-500) 30%, transparent);
+}
+
+.vc-sora-tpill-on:hover {
+    background: color-mix(in srgb, var(--brand-500) 40%, transparent);
+}
+
+.vc-sora-tpill-empty {
+    color: var(--text-muted);
+}
+
+.vc-sora-tpill-stack {
+    display: inline-flex;
+    flex-shrink: 0;
+}
+
+.vc-sora-tpill-stack > * + * {
+    margin-left: -5px;
+}
+
+.vc-sora-tpill-label {
+    max-width: 220px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vc-sora-tpill-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    margin-right: -3px;
+}
+
+.vc-sora-tpill-x:hover {
+    background: rgb(255 255 255 / 12%);
+}
