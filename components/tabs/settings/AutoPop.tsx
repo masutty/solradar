@@ -11,7 +11,6 @@ import { Heading } from "@components/Heading";
 import { Switch } from "@components/Switch";
 import { React, Tooltip } from "@webpack/common";
 
-import { usedSummary } from "../../../services/automation/history";
 import { layoutProblem, resolveLayout } from "../../../services/automation/layout";
 import { hasEnterGame } from "../../../services/automation/enterGame";
 import { isWaitedFor } from "../../../services/automation/plan";
@@ -25,11 +24,11 @@ import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor, openRunsOnMenu } from "../../automation/PlanEditorModal";
 import { planIssue } from "../../automation/planStatus";
-import { OutcomeChip } from "../../automation/RunDetailModal";
+import { RunRow } from "../../automation/RunHistoryList";
 import { Note } from "../../ui/Note";
 import { TriggerPill } from "../../ui/TriggerPill";
 import { TruncatedText } from "../../ui/TruncatedText";
-import { badge, card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
+import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 
 export type GroupKey = "windows" | "emulator";
 
@@ -295,39 +294,73 @@ function useSetupSteps(): Step[] {
     ];
 }
 
+const checkGlyph = (
+    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 12 5 5 9-10" /></svg>
+);
+
+function StepRow({ step, go }: { step: Step; go: (page: string) => void; }) {
+    const open = () => go(step.page);
+    if (!step.done) {
+        return (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 10, margin: "2px 0", borderRadius: 6, background: "color-mix(in srgb, var(--status-warning) 10%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--status-warning) 35%, transparent)" }}>
+                <span style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, boxShadow: `inset 0 0 0 2px ${COLORS.warning}` }} />
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={strong}>{step.title}</span>
+                    <span style={{ ...descriptionText, color: COLORS.warning }}>{step.text}</span>
+                </div>
+                <Button size="small" variant="primary" onClick={open}>Fix</Button>
+            </div>
+        );
+    }
+    return (
+        <div
+            role="button"
+            tabIndex={0}
+            className="vc-sora-hovercard"
+            onClick={open}
+            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
+            style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 10px", height: 38, borderRadius: 6 }}
+        >
+            <span style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: COLORS.positive, color: "#fff" }}>{checkGlyph}</span>
+            <span style={{ ...labelText, flexShrink: 0 }}>{step.title}</span>
+            <span style={{ flex: 1 }} />
+            <span style={{ ...descriptionText, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{step.text}</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden style={{ color: COLORS.muted, flexShrink: 0 }}><path d="m9 6 6 6-6 6" /></svg>
+        </div>
+    );
+}
+
 // Read only: what is set up and what still needs something, so the other pages are only for changes
 export function WindowsOverview() {
     const runs = useRunHistory();
+    const triggers = useTriggers();
     const steps = useSetupSteps();
     const go = React.useContext(sectionNavContext());
-    const next = steps.findIndex(step => !step.done);
-    const last = runs[runs.length - 1];
+    const done = steps.filter(step => step.done).length;
+    const last = [...runs].reverse().slice(0, 3);
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <StatusCard go={go} />
             <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>Setup</Heading>
-                <div style={{ ...card, display: "flex", flexDirection: "column", padding: "4px 0" }}>
-                    {steps.map((step, i) => (
-                        <div key={step.page} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 14px", minHeight: 40 }}>
-                            <span style={badge(step.done)}>{step.done ? "\u2713" : i + 1}</span>
-                            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                                <span style={labelText}>{step.title}</span>
-                                <span style={{ ...descriptionText, color: step.done ? COLORS.muted : COLORS.warning }}>{step.text}</span>
-                            </div>
-                            {i === next && <Button size="small" variant="primary" onClick={() => go(step.page)}>Next step</Button>}
-                        </div>
-                    ))}
-                </div>
-                <div style={{ ...card, display: "flex", alignItems: "center", gap: 12, padding: "8px 14px" }}>
-                    <span style={{ ...labelText, flex: 1, minWidth: 0 }}>Last run</span>
-                    <span style={{ ...descriptionText, textAlign: "right" }}>
-                        {last
-                            ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><OutcomeChip run={last} />{[last.routineName, usedSummary(last.used, last.totals)].filter(Boolean).join(" \u00b7 ")}</span>
-                            : "No runs yet"}
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>Setup</Heading>
+                    <span style={{ ...descriptionText, fontVariantNumeric: "tabular-nums" }}>{done} of {steps.length}</span>
+                    <span style={{ marginLeft: "auto", display: "flex", gap: 4, width: 160 }}>
+                        {steps.map(step => <span key={step.page} style={{ flex: 1, height: 4, borderRadius: 2, background: step.done ? COLORS.positive : "var(--background-mod-strong)" }} />)}
                     </span>
                 </div>
+                <div style={{ ...card, display: "flex", flexDirection: "column", padding: 4 }}>
+                    {steps.map(step => <StepRow key={step.page} step={step} go={go} />)}
+                </div>
+            </section>
+            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center" }}>
+                    <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15, flex: 1 }}>Last runs</Heading>
+                    {runs.length > 0 && <button type="button" className="vc-sora-seeall" onClick={() => go("history")}>See all</button>}
+                </div>
+                {last.map(run => <RunRow key={run.id} run={run} triggers={triggers} />)}
+                {!runs.length && <span style={descriptionText}>No runs yet.</span>}
             </section>
         </div>
     );

@@ -123,7 +123,7 @@ function TriggerCard({ triggers, onOpen, onClear }: { triggers: Trigger[]; onOpe
                 <TriggerPill triggers={triggers} emptyLabel="No triggers" clearLabel="Remove every trigger" onOpen={onOpen} onClear={onClear} />
                 <span style={{ whiteSpace: "nowrap" }}>biome confirmation</span>
             </div>
-            <InfoTip text={"Starts only once SolRadar confirms the biome.\nEach trigger can start one routine."} />
+            <InfoTip text={"Starts only once the biome is confirmed.\nEach trigger can start one routine."} />
         </div>
     );
 }
