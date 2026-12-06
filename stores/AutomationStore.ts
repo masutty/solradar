@@ -125,6 +125,8 @@ export interface Plan {
     /** The triggers this routine runs on, once their biome is confirmed. One trigger runs at most one routine. */
     triggerIds: string[];
     steps: PlanStep[];
+    /** Turned off from the routine list. It keeps its triggers, so no other routine takes them, but it never runs on them. */
+    disabled?: boolean;
 }
 
 export type PixelCheck = { at: Spot; rgb: string; };

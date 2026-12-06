@@ -14,6 +14,12 @@ export type LegacyAutomation = { triggerId: string; enabled: boolean; planId: st
 export const planForTrigger = (plans: Plan[], triggerId: string): Plan | undefined =>
     plans.find(p => p.triggerIds.includes(triggerId));
 
+/** The routine that runs when this trigger fires: the one that holds it, unless it is turned off. */
+export function runningPlanForTrigger(plans: Plan[], triggerId: string): Plan | undefined {
+    const plan = planForTrigger(plans, triggerId);
+    return plan && !plan.disabled ? plan : undefined;
+}
+
 /** Trigger id -> name of the routine that holds it, leaving out `exceptPlanId` (the routine being edited). */
 export function takenTriggers(plans: Plan[], exceptPlanId: string): Map<string, string> {
     const taken = new Map<string, string>();

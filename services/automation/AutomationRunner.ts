@@ -20,7 +20,7 @@ import { outcomeOf } from "./history";
 import { layoutProblem } from "./layout";
 import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
-import { planForTrigger } from "./runsOn";
+import { runningPlanForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
 import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
 import { reportPurchase } from "./purchase";
@@ -1050,7 +1050,7 @@ function lookup(plan: Plan, routineId = TEMPLATE_ROUTINE_ID) {
 
 /** Runs the routine that lists this snipe's trigger on the Roblox window of this snipe. Does nothing unless every start rule holds. */
 export function startRoutineRun(snipe: Snipe): void {
-    const planOfTrigger = planForTrigger(AutomationStore.get().plans, snipe.trigger.id);
+    const planOfTrigger = runningPlanForTrigger(AutomationStore.get().plans, snipe.trigger.id);
     if (!settings.store.inputAutomationEnabled || !planOfTrigger) return;
 
     const refuse = (why: string) => {

@@ -61,6 +61,17 @@ export function outcomeOf(reason: string, warn: boolean): RunOutcome {
     return FINISHED.test(reason) ? "finished" : "stopped";
 }
 
+// The kinds of click path steps. The runner logs each as "<item>: <kind>".
+const ACTION_KINDS = new Set(["click", "clickIfSeen", "type", "key", "wait", "waitText", "checkText", "checkColor", "waitImage", "waitChange", "findSlot"]);
+
+/** True for an event that is one small action of the click path, or its step times. The run detail folds these away. */
+export function isDetailEvent(e: RunEvent): boolean {
+    if (e.level !== "info" || e.shot) return false;
+    if (e.text.startsWith("Step times: ")) return true;
+    const kind = /^(.+): (\w+)$/.exec(e.text);
+    return !!kind && !/^Step \d+$/.test(kind[1]) && ACTION_KINDS.has(kind[2]);
+}
+
 /** Keeps the newest `keep` runs. `runs` is in start order, oldest first. */
 export function pruneRuns(runs: RunRecord[], keep = KEEP_RUNS): { kept: RunRecord[]; dropped: RunRecord[]; } {
     const ordered = [...runs].sort((a, b) => a.startedAt - b.startedAt);

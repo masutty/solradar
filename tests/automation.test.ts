@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
-import { OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
+import { isDetailEvent, OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
@@ -229,6 +229,10 @@ test("loading drops bad steps and fixes the count", () => {
     assert.deepEqual(result.steps, [st("l", "spam", 4), st("w", "once")]);
     assert.deepEqual(result.triggerIds, []);
 });
+test("a turned off routine stays off after loading, and an on one stores no flag", () => {
+    assert.equal(cleanPlan({ id: "p", name: "X", triggerIds: [], steps: [], disabled: true }).disabled, true);
+    assert.ok(!("disabled" in cleanPlan({ id: "p", name: "X", triggerIds: [], steps: [], disabled: "yes" })));
+});
 test("something that is not a routine does not load", () => {
     assert.equal(cleanPlan({ id: "p", name: "X" }), null);
     assert.equal(cleanPlan({ name: "X", steps: [] }), null);
@@ -252,7 +256,7 @@ test("a channel just past the tolerance fails", () => {
     assert.ok(!pixelsMatch(["#313030"], [{ rgb: "#121212" }], PIXEL_TOLERANCE));
 });
 
-import { moveAutomationToPlans, planForTrigger, takenTriggers, tickOf, toggleTriggerIds } from "../services/automation/runsOn.ts";
+import { moveAutomationToPlans, planForTrigger, runningPlanForTrigger, takenTriggers, tickOf, toggleTriggerIds } from "../services/automation/runsOn.ts";
 
 const planOf = (id, name, triggerIds) => ({ id, name, steps: [], triggerIds });
 
@@ -260,6 +264,13 @@ test("the routine that lists a trigger runs on it", () => {
     const plans = [planOf("a", "A", ["t1"]), planOf("b", "B", ["t2"])];
     assert.equal(planForTrigger(plans, "t2").id, "b");
     assert.equal(planForTrigger(plans, "t3"), undefined);
+});
+test("a turned off routine keeps its trigger but does not run on it", () => {
+    const plans = [{ ...planOf("a", "A", ["t1"]), disabled: true }, planOf("b", "B", ["t2"])];
+    assert.equal(planForTrigger(plans, "t1").id, "a");
+    assert.equal(runningPlanForTrigger(plans, "t1"), undefined);
+    assert.equal(runningPlanForTrigger(plans, "t2").id, "b");
+    assert.deepEqual([...takenTriggers(plans, "b")], [["t1", "A"]]);
 });
 test("taken triggers name the other routine and skip the one being edited", () => {
     const taken = takenTriggers([planOf("a", "A", ["t1"]), planOf("b", "B", ["t2"])], "a");
@@ -309,3 +320,19 @@ test("an unreadable amount box never matches", () => assert.ok(!amountReadMatche
 test("an empty read holds the amount this run put in the box", () => assert.ok(amountHolds(["", "", ""], 1, 1)));
 test("an empty read holds nothing when the run did not set the box", () => assert.ok(!amountHolds(["", ""], 1, null)));
 test("a read of another amount never holds, even when the run set the box", () => assert.ok(!amountHolds(["", "10"], 1, 1)));
+
+const ev = (text, level = "info", shot) => ({ at: 0, level, text, ...(shot && { shot }) });
+
+test("a click path action and the step times are details of a run", () => {
+    assert.ok(isDetailEvent(ev("Lucky Potion: click")));
+    assert.ok(isDetailEvent(ev("Setup: findSlot")));
+    assert.ok(isDetailEvent(ev("Step times: click 657 ms, type search 2021 ms")));
+});
+test("milestones, warnings and pictures are never details", () => {
+    assert.ok(!isDetailEvent(ev("Step 1: Lucky Potion")));
+    assert.ok(!isDetailEvent(ev("Step 2: screenshot")));
+    assert.ok(!isDetailEvent(ev("Routine: used 1 Lucky Potion")));
+    assert.ok(!isDetailEvent(ev("Ended: stopped")));
+    assert.ok(!isDetailEvent(ev("Lucky Potion: click", "warn")));
+    assert.ok(!isDetailEvent(ev("Lucky Potion: click", "info", "s1")));
+});

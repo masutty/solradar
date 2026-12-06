@@ -100,7 +100,7 @@ export function cleanPlan(raw: any, onMigrated?: (name: string) => void): Plan |
     const steps = stored.map(cleanStep).filter((s): s is PlanStep => s !== null);
     // Ids of triggers that no longer exist stay, because the triggers may not have loaded yet
     const triggerIds: string[] = Array.isArray(raw.triggerIds) ? [...new Set<string>(raw.triggerIds.filter((id: unknown): id is string => typeof id === "string" && id !== ""))] : [];
-    return { id: raw.id, name: raw.name, triggerIds, steps };
+    return { id: raw.id, name: raw.name, triggerIds, steps, ...(raw.disabled === true && { disabled: true }) };
 }
 
 /** The first item that a routine waits for whose effect cannot be watched: it has no icon (roll) or no duration (timer). A "wait until it ends" step always needs the icon. */

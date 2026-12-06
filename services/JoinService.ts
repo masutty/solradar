@@ -16,7 +16,7 @@ import { SnipableLink, SnipeMetrics, Trigger } from "../types";
 import { getEffectiveKillTargets, Native, parseCsv } from "../utils";
 import { executeAction } from "./ActionExecutor";
 import { armDisengage } from "./automation/disengage";
-import { planForTrigger } from "./automation/runsOn";
+import { runningPlanForTrigger } from "./automation/runsOn";
 import { BiomeDetector } from "./BiomeDetector";
 import { startBiomeDetection } from "./BiomeWatcher";
 import { startLeaveWatch, stopLeaveWatch } from "./LeaveWatcher";
@@ -265,7 +265,7 @@ const toWall = (t: number) => Math.round(Date.now() - (performance.now() - t));
 // A routine only starts after the biome is confirmed, so it needs the watch to stay on until then
 function routineMayStart(snipe: Snipe): boolean {
     const { trigger } = snipe;
-    return !!planForTrigger(AutomationStore.get().plans, trigger.id) && hasBiomeCheck(trigger.type) && !!trigger.biome?.detectionEnabled && settings.store.detectorEnabled;
+    return !!runningPlanForTrigger(AutomationStore.get().plans, trigger.id) && hasBiomeCheck(trigger.type) && !!trigger.biome?.detectionEnabled && settings.store.detectorEnabled;
 }
 
 async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> {
