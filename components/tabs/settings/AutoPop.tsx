@@ -294,9 +294,10 @@ function useSetupSteps(): Step[] {
     ];
 }
 
-const checkGlyph = (
-    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 12 5 5 9-10" /></svg>
-);
+// A function, not a constant: JSX at module load needs React, which webpack has not given yet
+function CheckGlyph() {
+    return <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 12 5 5 9-10" /></svg>;
+}
 
 function StepRow({ step, go }: { step: Step; go: (page: string) => void; }) {
     const open = () => go(step.page);
@@ -321,7 +322,7 @@ function StepRow({ step, go }: { step: Step; go: (page: string) => void; }) {
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
             style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 10px", height: 38, borderRadius: 6 }}
         >
-            <span style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: COLORS.positive, color: "#fff" }}>{checkGlyph}</span>
+            <span style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: COLORS.positive, color: "#fff" }}><CheckGlyph /></span>
             <span style={{ ...labelText, flexShrink: 0 }}>{step.title}</span>
             <span style={{ flex: 1 }} />
             <span style={{ ...descriptionText, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{step.text}</span>
