@@ -279,11 +279,13 @@ function useSetupSteps(): Step[] {
 
     const issue = plans.map(plan => ({ plan, issue: planIssue(plan, items) })).find(x => x.issue);
     const unused = plans.find(plan => !plan.disabled && !AutomationStore.triggersUsing("plan", plan.id).length);
-    const used = [...new Set(plans.flatMap(plan => AutomationStore.triggersUsing("plan", plan.id).map(t => t.name)))];
+    const on = plans.filter(plan => !plan.disabled);
+    const used = [...new Set(on.flatMap(plan => AutomationStore.triggersUsing("plan", plan.id).map(t => t.name)))];
     const routinesStep = plans.length === 0 ? { done: false, text: "Make a routine" }
         : issue ? { done: false, text: `${issue.plan.name}: ${issue.issue!.message}` }
             : unused ? { done: false, text: `${unused.name} does not run on any trigger` }
-                : { done: true, text: `${plans.length} ${plans.length === 1 ? "routine" : "routines"}, running on ${used.join(", ")}` };
+                : !on.length ? { done: false, text: "Every routine is turned off" }
+                    : { done: true, text: `${on.length} ${on.length === 1 ? "routine" : "routines"} on, running on ${used.join(", ")}` };
 
     return [
         { page: "enter", title: "Enter the game", ...enter },

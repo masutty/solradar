@@ -113,7 +113,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode; }
     );
 }
 
-const timeOf = (at: number) => new Date(at).toLocaleTimeString();
+const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hourCycle: "h23" });
 const TIME_W = 64;
 
 type LogPart = { kind: "line"; event: RunEvent; } | { kind: "details"; at: number; events: RunEvent[]; };
