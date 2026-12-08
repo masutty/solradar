@@ -68,3 +68,14 @@ test("layoutFromEdit keeps only the points that differ from the preset", () => {
     assert.deepEqual(layoutFromEdit(moved, preset, size), { pickedAt: size, spots: { USE: { x: 40, y: 50 } } });
     assert.equal(Object.keys(layoutFromEdit({ ...preset }, null, size).spots).length, Object.keys(preset).length);
 });
+
+test("at a size with no preset, guessed points left where they were stay missing", () => {
+    const size = { w: 1000, h: 700 };
+    const { spots, missing } = resolveLayout(null, size);
+    assert.ok(missing.length > 0);
+    const guessed = Object.fromEntries(missing.map(k => [k, spots[k]]));
+    assert.equal(layoutFromEdit({ ...spots }, null, size, guessed), null);
+    const moved = layoutFromEdit({ ...spots, USE: { x: 40, y: 50 } }, null, size, guessed);
+    assert.deepEqual(moved, { pickedAt: size, spots: { USE: { x: 40, y: 50 } } });
+    assert.ok(resolveLayout(moved, size).missing.includes("SEARCH"));
+});

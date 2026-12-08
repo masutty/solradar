@@ -11,6 +11,7 @@ import { Logger } from "../../logger";
 import { Native } from "../../utils";
 import { resolveEnterGame } from "./enterPixels";
 import { LAYOUT_POINTS, presetFor, resolveLayout } from "./layout";
+import { sizeMismatch } from "./match";
 import { buildScene, layoutFromEdit, SceneInput, seenOf } from "./overlayScene";
 import { routineRun } from "./RoutineRunState";
 
@@ -18,6 +19,8 @@ const logger = new Logger("SolRadar:Overlay");
 
 const TICK_MS = 400;
 const CLICK_MS = 2500;
+// A wait reads its place again and again, so its box stays while it waits and goes soon after
+const TARGET_MS = 1500;
 const FIND_PID_MS = 5000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -26,7 +29,7 @@ let shown = false;
 let lastDrawn = "";
 let pid: number | null = null;
 let lastFind = 0;
-let target: SceneInput["target"] = null;
+let target: (NonNullable<SceneInput["target"]> & { at: number; }) | null = null;
 let click: (NonNullable<SceneInput["click"]> & { at: number; }) | null = null;
 let lastProblem = "";
 let editing = false;
@@ -44,7 +47,7 @@ export function overlayNote(cmd: WinInputCommand, res: any): void {
     if (!settings.store.winOverlay) return;
     const seen = seenOf(cmd, res, routineRun.get().step);
     if (!seen) return;
-    if ("target" in seen) target = seen.target;
+    if ("target" in seen) target = { ...seen.target, at: Date.now() };
     else click = { ...seen.click, at: Date.now() };
 }
 
@@ -88,6 +91,7 @@ async function tick() {
     const size = { w: info.w, h: info.h };
     const layout = resolveLayout(AutomationStore.layout(), size);
     if (click && Date.now() - click.at > CLICK_MS) click = null;
+    if (target && Date.now() - target.at > TARGET_MS) target = null;
     const status = running
         ? { state: "running" as const, title: `${run.routineName}${run.round ? ` · round ${run.round}` : ""}`, step: run.step, meta: run.startedAt ? clock(Date.now() - run.startedAt) : "" }
         : {
@@ -99,7 +103,7 @@ async function tick() {
         running,
         layout: layout.source === "none" ? null : layout,
         enter: resolveEnterGame(AutomationStore.enterGame(), size),
-        target,
+        target: target && { x: target.x, y: target.y, w: target.w, h: target.h, title: target.title, read: target.read },
         click: click && { x: click.x, y: click.y, label: click.label },
         status,
     });
@@ -129,9 +133,10 @@ export async function editPointsOnScreen(): Promise<string> {
 
     const size = { w: info.w, h: info.h };
     AutomationStore.noteSize(size);
-    const { spots } = resolveLayout(AutomationStore.layout(), size);
+    const { spots, missing } = resolveLayout(AutomationStore.layout(), size);
     const preset = presetFor(size)?.spots ?? null;
-    const points = Object.entries(spots).map(([key, p]) => ({ key, label: LAYOUT_POINTS[key as keyof typeof LAYOUT_POINTS].label, ...p }));
+    const guessed = Object.fromEntries(missing.map(k => [k, spots[k]]));
+    const points = Object.entries(spots).map(([key, p]) => ({ key, label: LAYOUT_POINTS[key as keyof typeof LAYOUT_POINTS].label, guessed: key in guessed, ...p }));
 
     editing = true;
     await hide();
@@ -139,11 +144,17 @@ export async function editPointsOnScreen(): Promise<string> {
         const res = await Native.overlayEdit({ x: info.x, y: info.y, w: info.w, h: info.h }, { points, preset, size: `${size.w}x${size.h}` });
         if (res.action === "blocked") return res.reason;
         if (res.action === "cancel") return "Closed without saving.";
-        const next = layoutFromEdit(res.points as any, preset, size);
+        const next = layoutFromEdit(res.points as any, preset, size, guessed);
         const current = AutomationStore.layout();
-        if (next) AutomationStore.saveLayout(next);
-        else if (current && current.pickedAt.w === size.w && current.pickedAt.h === size.h) AutomationStore.resetLayout();
-        return next ? `Saved your points for ${size.w}x${size.h}.` : `Saved. Every point matches the preset for ${size.w}x${size.h}.`;
+        const otherSize = !!current && Object.keys(current.spots).length > 0 && sizeMismatch(current.pickedAt, size);
+        if (!next) {
+            if (current && !otherSize) AutomationStore.resetLayout();
+            return missing.length ? "Nothing was moved, so nothing was saved." : `Saved. Every point matches the preset for ${size.w}x${size.h}.`;
+        }
+        AutomationStore.saveLayout(next);
+        const cleared = otherSize ? ` Your points for ${current!.pickedAt.w}x${current!.pickedAt.h} were cleared.` : "";
+        const left = resolveLayout(next, size).missing.length;
+        return `Saved your points for ${size.w}x${size.h}.${cleared}${left ? ` ${left} points are still not picked.` : ""}`;
     } finally {
         editing = false;
         lastDrawn = "";

@@ -1096,7 +1096,7 @@ const info=document.createElement("div");info.style.cssText="display:flex;flex-d
 const btn=(label,primary,fn)=>{const b=document.createElement("button");b.textContent=label;b.style.cssText="border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px Segoe UI,system-ui;"+(primary?"background:#5865f2;color:#fff":"background:#2b2d31;color:#dbdee1");b.onclick=fn;return b;};
 const toast=document.createElement("div");toast.style.cssText="position:absolute;left:50%;bottom:4%;transform:translateX(-50%);background:#1e1f22;color:#f2f3f5;border-radius:8px;padding:8px 14px;font:500 13px Segoe UI,system-ui;box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none;z-index:10";
 const say=m=>{toast.textContent=m;toast.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>toast.style.display="none",2000);};
-const close=out=>{finish=null;removeEventListener("keydown",key);E.remove();bar.remove();toast.remove();res(out);};
+const close=out=>{finish=null;removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();res(out);};
 finish=close;
 const key=e=>{if(e.key==="Escape")close({action:"cancel"});};addEventListener("keydown",key);
 bar.append(info,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
@@ -1104,8 +1104,8 @@ document.body.append(bar,toast);
 const pct=e=>({x:e.clientX/innerWidth*100,y:e.clientY/innerHeight*100});
 const layer=document.createElement("div");layer.style.cssText="position:absolute;inset:0";E.append(layer);
 function draw(){layer.replaceChildren();let changed=0;
-pts.forEach((p,i)=>{const moved=!same(p,orig[p.key]);if(moved)changed++;const col=moved?"#7c8cff":"#5eead4";
-const lab=document.createElement("span");lab.textContent=p.label;lab.style.cssText="position:absolute;white-space:nowrap;background:rgba(0,0,0,.75);padding:1px 6px;border-radius:3px;font:600 10.5px Segoe UI,system-ui;pointer-events:none;color:"+col;
+pts.forEach((p,i)=>{const moved=!same(p,orig[p.key]);if(moved)changed++;const col=moved?"#7c8cff":p.guessed?"#f87171":"#5eead4";
+const lab=document.createElement("span");lab.textContent=p.guessed&&!moved?p.label+" (not picked, guessed)":p.label;lab.style.cssText="position:absolute;white-space:nowrap;background:rgba(0,0,0,.75);padding:1px 6px;border-radius:3px;font:600 10.5px Segoe UI,system-ui;pointer-events:none;color:"+col;
 if(p.w!==undefined){const b=document.createElement("div");b.style.cssText="position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:"+p.w+"%;height:"+p.h+"%;border:2px "+(moved?"solid":"dashed")+" "+col+";border-radius:3px;cursor:grab;background:"+(moved?"rgba(124,140,255,.12)":"transparent");
 lab.style.left="-2px";lab.style.bottom="100%";lab.style.marginBottom="3px";b.append(lab);
 const h=document.createElement("div");h.style.cssText="position:absolute;right:-7px;bottom:-7px;width:12px;height:12px;border-radius:3px;cursor:nwse-resize;box-shadow:0 0 0 2px rgba(0,0,0,.6);background:"+col;b.append(h);
@@ -1115,10 +1115,10 @@ else{const b=document.createElement("div");b.style.cssText="position:absolute;le
 b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const c=pct(e);drag={i,kind:"move",dx:c.x-p.x,dy:c.y-p.y};};
 lab.style.left="calc("+p.x+"% + 12px)";lab.style.top="calc("+p.y+"% - 9px)";layer.append(b,lab);}});
 t2.textContent=changed?changed+" changed, not saved":"Drag a point, or pull a corner to resize";}
-addEventListener("pointermove",e=>{if(!drag)return;const c=pct(e);const p=pts[drag.i];
+const mv=e=>{if(!drag)return;const c=pct(e);const p=pts[drag.i];
 if(drag.kind==="move"){p.x=r2(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.y=r2(Math.max(0,Math.min(100-(p.h||0),c.y-drag.dy)));}
-else{p.w=r2(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=r2(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();});
-addEventListener("pointerup",()=>{drag=null;});
+else{p.w=r2(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=r2(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();};
+const upf=()=>{drag=null;};addEventListener("pointermove",mv);addEventListener("pointerup",upf);
 draw();});};
 </script></body></html>`;
 
@@ -1172,7 +1172,7 @@ function endOverlayEdit(): void {
     overlay.webContents.executeJavaScript("window.cancelEdit()", false).catch(() => { });
 }
 
-export type OverlayEditPoint = { key: string; label: string; x: number; y: number; w?: number; h?: number; };
+export type OverlayEditPoint = { key: string; label: string; guessed: boolean; x: number; y: number; w?: number; h?: number; };
 export type OverlayEditResult = { action: "save"; points: Record<string, { x: number; y: number; w?: number; h?: number; }>; } | { action: "cancel"; } | { action: "blocked"; reason: string; };
 
 /** Lets the user drag and resize the points over the game. Ends with Save or Cancel, or by itself before the input helper does anything to the game. */

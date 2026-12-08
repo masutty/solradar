@@ -80,14 +80,16 @@ const samePoint = (a: Spot | Area, b: Spot | Area | undefined) =>
 
 /**
  * What to store after the points were edited on screen at `size`. Only points that differ from the preset are kept, so the rest follow preset updates.
+ * `guessed` are the stand-ins shown for points never picked at this size: one left where it was is not a pick, so it stays missing.
  * Null means nothing differs from the preset, so the user's points can go.
  */
-export function layoutFromEdit(edited: Partial<Record<LayoutKey, Spot | Area>>, preset: Partial<Record<LayoutKey, Spot | Area>> | null, size: { w: number; h: number; }): GameLayout | null {
+export function layoutFromEdit(edited: Partial<Record<LayoutKey, Spot | Area>>, preset: Partial<Record<LayoutKey, Spot | Area>> | null, size: { w: number; h: number; }, guessed: Partial<Record<LayoutKey, Spot | Area>> = {}): GameLayout | null {
     const spots: GameLayout["spots"] = {};
     for (const key of LAYOUT_KEYS) {
         const v = edited[key];
         if (!v) continue;
         if (preset && samePoint(v, preset[key])) continue;
+        if (samePoint(v, guessed[key])) continue;
         spots[key] = "w" in v ? { x: v.x, y: v.y, w: v.w, h: v.h } : { x: v.x, y: v.y };
     }
     return Object.keys(spots).length ? { pickedAt: size, spots } : null;
