@@ -928,7 +928,8 @@ export type WinInputCommand =
     // `look`: only looks, so it is allowed while you use the PC. Never with `park`.
     | { op: "snapshot"; pid: number; save?: boolean; park?: Spot; look?: true; runId?: number; }
     | { op: "pixel"; at: Spot; runId?: number; }
-    | { op: "loadTemplate"; templateId: string; png: string; runId?: number; }
+    // `scale` resizes the picture first, 1 when unset. Returns the loaded size.
+    | { op: "loadTemplate"; templateId: string; png: string; scale?: number; runId?: number; }
     | { op: "findImage"; templateId: string; area: Area; grid?: Grid; runId?: number; }
     | { op: "frameDiff"; area: Area; since: number; bright?: boolean; runId?: number; }
     | { op: "keepFrame"; runId?: number; }
@@ -1748,11 +1749,26 @@ public static class W {
     return string.Format("#{0:x2}{1:x2}{2:x2}", c.R, c.G, c.B);
   }
 
-  public static void LoadTemplate(string id, byte[] png) {
+  // Returns the loaded width and height
+  public static int[] LoadTemplate(string id, byte[] png, double scale) {
     Bitmap b;
     using (MemoryStream ms = new MemoryStream(png)) using (Bitmap src = new Bitmap(ms)) {
-      b = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
-      using (Graphics g = Graphics.FromImage(b)) { g.DrawImage(src, 0, 0, src.Width, src.Height); }
+      if (scale == 1) {
+        b = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
+        using (Graphics g = Graphics.FromImage(b)) { g.DrawImage(src, 0, 0, src.Width, src.Height); }
+      } else {
+        int w = Math.Max(4, (int)Math.Round(src.Width * scale)), h = Math.Max(4, (int)Math.Round(src.Height * scale));
+        b = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        using (Graphics g = Graphics.FromImage(b)) {
+          g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+          g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+          using (ImageAttributes edges = new ImageAttributes()) {
+            // Without it the border pixels blend with the transparent outside
+            edges.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+            g.DrawImage(src, new Rectangle(0, 0, w, h), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, edges);
+          }
+        }
+      }
     }
     Bitmap old;
     if (templates.TryGetValue(id, out old)) old.Dispose();
@@ -1760,6 +1776,7 @@ public static class W {
     int stride;
     templateBytes[id] = Bytes(b, out stride);
     templateStrides[id] = stride;
+    return new int[] { b.Width, b.Height };
   }
 
   static byte[] Bytes(Bitmap b, out int stride) {
@@ -2200,8 +2217,9 @@ function Memory($c) {
       return @{ ok = $true; rgb = [W]::Pixel([double]$c.at.x, [double]$c.at.y) }
     }
     'loadTemplate' {
-      [W]::LoadTemplate([string]$c.templateId, [Convert]::FromBase64String([string]$c.png))
-      return @{ ok = $true }
+      $scale = if ($null -ne $c.scale) { [double]$c.scale } else { 1.0 }
+      $size = [W]::LoadTemplate([string]$c.templateId, [Convert]::FromBase64String([string]$c.png), $scale)
+      return @{ ok = $true; w = $size[0]; h = $size[1] }
     }
     'findImage' {
       if ([W]::FrameId -eq 0) { return @{ ok = $false; error = 'No snapshot yet' } }

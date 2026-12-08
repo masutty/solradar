@@ -17,12 +17,13 @@ import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, US
 import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
-import { layoutProblem } from "./layout";
+import { buffTilePx, cleanSize, layoutProblem } from "./layout";
 import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { runningPlanForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
-import { BUILTIN_PICTURES, routineForSize, TEMPLATE_ROUTINE_ID } from "./template";
+import { pictureScale } from "./scale";
+import { BUILTIN_PICTURES, BUILTIN_TILE_PX, routineForSize, TEMPLATE_ROUTINE_ID } from "./template";
 import { reportPurchase } from "./purchase";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
@@ -51,6 +52,8 @@ type Fail = { failed: OnFail; };
 // `total` is null for an item with no limit
 type Entry = { item: Item; total: number | null; };
 type IconStep = Extract<Step, { kind: "waitImage"; }>;
+// `tilePx` is the buff tile height where the picture was cut, unset when unknown
+type Picture = { id: string; png: string; tilePx?: number; };
 type Cmd = WinInputCommand extends infer C ? C extends unknown ? Omit<C, "runId"> : never : never;
 
 interface Ctx {
@@ -58,6 +61,8 @@ interface Ctx {
     // The id of this run's history record
     rec: string;
     pid: number;
+    // The Roblox client size read when the run started
+    size: { w: number; h: number; } | null;
     say: Say;
     test: boolean;
     frame: { id: number; w: number; h: number; } | null;
@@ -297,10 +302,16 @@ function place<T extends { x: number; slot?: true; }>(ctx: Ctx, p: T): T {
     return atSlot(p, ctx.slot.pitchX, ctx.slot.index);
 }
 
-async function ensureTemplate(ctx: Ctx, id: string, png: string): Promise<void> {
-    if (ctx.loaded.has(id)) return;
-    await send(ctx, { op: "loadTemplate", templateId: id, png });
+// Returns the id the picture is loaded under, one per scale
+async function ensureTemplate(ctx: Ctx, pic: Picture): Promise<string> {
+    const scale = pictureScale(pic.tilePx, buffTilePx(AutomationStore.layout(), ctx.size ?? undefined));
+    const id = `${pic.id}@${scale.toFixed(3)}`;
+    if (ctx.loaded.has(id)) return id;
+    const res = await send<{ w?: number; }>(ctx, { op: "loadTemplate", templateId: id, png: pic.png, scale });
+    // A helper from before resizing ignores the scale and returns no size
+    if (scale !== 1 && res.w === undefined) throw { stop: "the input helper is outdated, restart Discord" } satisfies Stop;
     ctx.loaded.add(id);
+    return id;
 }
 
 // The items whose buff icon an "item icon" reference stands for: the item that is being used
@@ -308,25 +319,28 @@ function iconItems(ctx: Ctx): Item[] {
     return ctx.item?.icon ? [ctx.item] : [];
 }
 
-async function pictures(ctx: Ctx, ref: ImageRef): Promise<{ id: string; png: string; }[]> {
+const iconPicture = (item: Item): Picture => ({ id: `icon-${item.id}`, png: item.icon!, tilePx: item.iconTilePx });
+
+async function pictures(ctx: Ctx, ref: ImageRef): Promise<Picture[]> {
     if ("templateId" in ref) {
-        const png = ref.png ?? BUILTIN_PICTURES[ref.templateId];
-        return png ? [{ id: `img-${ref.templateId}`, png }] : [];
+        if (ref.png) return [{ id: `img-${ref.templateId}`, png: ref.png, tilePx: ref.tilePx }];
+        const builtin = BUILTIN_PICTURES[ref.templateId];
+        return builtin ? [{ id: `img-${ref.templateId}`, png: builtin, tilePx: BUILTIN_TILE_PX }] : [];
     }
-    return iconItems(ctx).map(i => ({ id: `icon-${i.id}`, png: i.icon! }));
+    return iconItems(ctx).map(iconPicture);
 }
 
-async function matchPicture(ctx: Ctx, pic: { id: string; png: string; }, area: Area, grid?: IconStep["grid"]) {
-    await ensureTemplate(ctx, pic.id, pic.png);
+async function matchPicture(ctx: Ctx, pic: Picture, area: Area, grid?: IconStep["grid"]) {
+    const templateId = await ensureTemplate(ctx, pic);
     return send<{ score: number; at: { x: number; y: number; }; }>(ctx, {
         op: "findImage",
-        templateId: pic.id,
+        templateId,
         area,
         grid: grid && { first: place(ctx, grid.first), pitchX: grid.pitchX, cells: grid.cells },
     });
 }
 
-async function bestMatch(ctx: Ctx, pics: { id: string; png: string; }[], area: Area, grid?: IconStep["grid"]) {
+async function bestMatch(ctx: Ctx, pics: Picture[], area: Area, grid?: IconStep["grid"]) {
     let best = { score: -1, at: { x: 0, y: 0 }, png: "" };
     for (const pic of pics) {
         const res = await matchPicture(ctx, pic, area, grid);
@@ -344,7 +358,7 @@ async function activeIcons(ctx: Ctx, items: Item[]): Promise<Set<string>> {
     const area = place(ctx, step.area);
     await snap(ctx);
     for (const item of withIcon) {
-        const { score } = await matchPicture(ctx, { id: `icon-${item.id}`, png: item.icon! }, area, step.grid);
+        const { score } = await matchPicture(ctx, iconPicture(item), area, step.grid);
         if (score >= step.minScore) showing.add(item.id);
     }
     return showing;
@@ -714,6 +728,7 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     if (settings.store.winMaximize) await send(ctx, { op: "maximize", pid });
     const size = await send<{ w: number; h: number; }>(ctx, { op: "info", pid });
     AutomationStore.noteSize(size);
+    ctx.size = cleanSize(size);
     const active = routineForSize(routine, AutomationStore.layout(), size);
     if ("stop" in active) throw active satisfies Stop;
     // The check before the run read an older size
@@ -1001,7 +1016,7 @@ function open(name: string, snipeId: number | null, say: Say, report: { snipe: S
 async function run(token: number, opts: { routine: Routine; plan: Plan; items: Map<string, Item>; entries: Entry[]; uri: string; say: Say; rec: string; test: boolean; }): Promise<void> {
     const { routine, plan, items, entries, uri, say, rec, test } = opts;
     const ctx: Ctx = {
-        token, rec, pid: 0, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, repeat: null, amountTyped: false, amountRead: false, amountVerified: false,
+        token, rec, pid: 0, size: null, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, repeat: null, amountTyped: false, amountRead: false, amountVerified: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(), spam: false,
         iconStep: iconStepOf(routine), loaded: new Set(), recheck: null,
     };

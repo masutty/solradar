@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { isDetailEvent, OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
+import { pictureScale, withIconTiles } from "../services/automation/scale.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
@@ -335,4 +336,20 @@ test("milestones, warnings and pictures are never details", () => {
     assert.ok(!isDetailEvent(ev("Ended: stopped")));
     assert.ok(!isDetailEvent(ev("Lucky Potion: click", "warn")));
     assert.ok(!isDetailEvent(ev("Lucky Potion: click", "info", "s1")));
+});
+
+test("a picture with no capture tile is never resized", () => assert.equal(pictureScale(undefined, 40), 1));
+test("a tile within 2 percent is not resized", () => assert.equal(pictureScale(53.477, 53.9), 1));
+test("a smaller tile scales the picture down by the ratio", () => assert.ok(Math.abs(pictureScale(53.477, 41.1) - 0.7686) < 0.0001));
+test("only items with an icon and no tile get the tile", () => {
+    const items = [
+        { id: "a", icon: "png" },
+        { id: "b" },
+        { id: "c", icon: "png", iconTilePx: 41.1 },
+    ];
+    const out = withIconTiles(items, 5.3 * 1009 / 100);
+    assert.ok(Math.abs(out[0].iconTilePx - 53.477) < 1e-9);
+    assert.equal(out[1], items[1]);
+    assert.equal(out[2], items[2]);
+    assert.equal(items[0].iconTilePx, undefined);
 });

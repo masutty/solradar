@@ -11,6 +11,7 @@ import { Heading } from "@components/Heading";
 import { Paragraph } from "@components/Paragraph";
 import { Alerts, Checkbox, React, TextInput } from "@webpack/common";
 
+import { buffTilePx } from "../../services/automation/layout";
 import { isTestItemName, normalizeDescribe, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { readSelectedInfo } from "../../services/automation/teach";
 import { settings } from "../../settings";
@@ -66,6 +67,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     const [advanced, setAdvanced] = React.useState(!!(search || readName));
     const [describe, setDescribe] = React.useState(item?.describe ?? "");
     const [icon, setIcon] = React.useState(item?.icon);
+    const [iconTilePx, setIconTilePx] = React.useState(item?.iconTilePx);
     const [lasts, setLasts] = React.useState<Item["lasts"]>(item?.lasts ?? "roll");
     const [duration, setDuration] = React.useState(String(item?.durationSec ?? ""));
     const [testItem, setTestItem] = React.useState(item?.testItem ?? false);
@@ -73,13 +75,17 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     const [justRead, setJustRead] = React.useState(false);
 
     const pickIconFromBar = async () => {
-        const png = await openBuffPicker();
-        if (png) setIcon(png);
+        const picked = await openBuffPicker();
+        if (!picked) return;
+        setIcon(picked.png);
+        setIconTilePx(picked.tilePx);
     };
 
     const pickIcon = async () => {
         const res = await openPicker({ mode: "picture", title: "Pick the buff icon" });
-        if (res && "png" in res) setIcon(res.png);
+        if (!res || !("png" in res)) return;
+        setIcon(res.png);
+        setIconTilePx(buffTilePx(AutomationStore.layout(), res.size));
     };
 
     const pickName = async () => {
@@ -115,6 +121,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
             search: search.trim() || shownName,
             readName: readName.trim() || shownName,
             icon,
+            iconTilePx: icon ? iconTilePx : undefined,
             lasts,
             durationSec: lasts === "timer" && durationSec > 0 ? durationSec : undefined,
             describe: describe.trim() || undefined,
@@ -180,7 +187,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                             </div>
                             <Button size="small" variant="secondary" onClick={pickIconFromBar}>{icon ? "Pick again" : "Pick from buff bar"}</Button>
                             <Button size="small" variant="secondary" onClick={pickIcon}>Pick by hand</Button>
-                            {icon && <Button size="small" variant="secondary" onClick={() => setIcon(undefined)}>Remove</Button>}
+                            {icon && <Button size="small" variant="secondary" onClick={() => { setIcon(undefined); setIconTilePx(undefined); }}>Remove</Button>}
                         </div>
                     </Step>
 

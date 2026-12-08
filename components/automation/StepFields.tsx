@@ -8,7 +8,8 @@ import { Button } from "@components/Button";
 import { FormSwitch } from "@components/FormSwitch";
 import { React, TextInput } from "@webpack/common";
 
-import { Area, Condition, ImageRef, OnFail, Spot, TextRef } from "../../stores/AutomationStore";
+import { buffTilePx } from "../../services/automation/layout";
+import { Area, AutomationStore, Condition, ImageRef, OnFail, Spot, TextRef } from "../../stores/AutomationStore";
 import { DropSelect } from "../ui/DropSelect";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
 import { openPicker } from "./PickerModal";
@@ -149,10 +150,13 @@ export function TextRefField({ label, value, onChange }: { label: string; value:
 
 export const hasPicture = (ref: ImageRef) => "item" in ref || !!ref.png;
 
-export function ImageRefField({ label, value, onChange }: { label: string; value: ImageRef; onChange: (i: ImageRef) => void; }) {
+// `inGrid`: the picture is looked for in buff tiles, so it is resized to the tile at the run's window size
+export function ImageRefField({ label, value, onChange, inGrid }: { label: string; value: ImageRef; onChange: (i: ImageRef) => void; inGrid?: boolean; }) {
     const pick = async () => {
         const res = await openPicker({ mode: "picture", title: label });
-        if (res && "png" in res) onChange({ templateId: "templateId" in value ? value.templateId : crypto.randomUUID(), png: res.png });
+        if (!res || !("png" in res)) return;
+        const templateId = "templateId" in value ? value.templateId : crypto.randomUUID();
+        onChange({ templateId, png: res.png, tilePx: inGrid ? buffTilePx(AutomationStore.layout(), res.size) : undefined });
     };
 
     return (

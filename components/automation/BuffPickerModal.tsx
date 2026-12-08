@@ -13,7 +13,7 @@ import { React } from "@webpack/common";
 import { cropPng, Frame } from "../../services/automation/crop";
 import { call, isStop } from "../../services/automation/helper";
 import { routineRun } from "../../services/automation/RoutineRunState";
-import { layoutProblem } from "../../services/automation/layout";
+import { buffTilePx, layoutProblem } from "../../services/automation/layout";
 import { buffGrid, COVERED, effectiveLayout } from "../../services/automation/teach";
 import { findRobloxWindow } from "../../services/WindowsAutoPlay";
 import { AutomationStore } from "../../stores/AutomationStore";
@@ -21,6 +21,7 @@ import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSiz
 import { COLORS, descriptionText } from "../ui/styles";
 
 interface Cell { index: number; view: string; strip: string; }
+type Picked = { png: string; tilePx: number; };
 
 const HINT = "Use one of the item yourself first, so its buff shows in the bar. If the bar shows a + with more buffs hidden, open it first.";
 
@@ -40,8 +41,9 @@ async function cutCells(frame: Frame): Promise<Cell[]> {
     return out.reverse();
 }
 
-function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (png: string | null) => void; }) {
+function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (picked: Picked | null) => void; }) {
     const [cells, setCells] = React.useState<Cell[]>([]);
+    const [tilePx, setTilePx] = React.useState(0);
     const [busy, setBusy] = React.useState<string | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [selected, setSelected] = React.useState<number | null>(null);
@@ -65,6 +67,7 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
             const res = await call<Frame & { visible?: boolean; }>({ op: "snapshot", pid, look: true, save: true });
             if (!res.visible) return setError(COVERED);
             setCells(await cutCells(res));
+            setTilePx(buffTilePx(AutomationStore.layout(), size));
         } catch (err) {
             setError(isStop(err) ? err.stop : String(err));
         } finally {
@@ -128,7 +131,7 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
                         variant="primary"
                         disabled={!chosen}
                         onClick={() => {
-                            done(chosen!.strip);
+                            done({ png: chosen!.strip, tilePx });
                             modalProps.onClose();
                         }}
                     >
@@ -140,11 +143,11 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
     );
 }
 
-/** Opens a gallery of the buff bar cells from one Roblox snapshot. Resolves with the icon strip as base64 PNG, or null when the user cancels. */
-export function openBuffPicker(): Promise<string | null> {
+/** Opens a gallery of the buff bar cells from one Roblox snapshot. Resolves with the icon strip as base64 PNG and the buff tile height in pixels at that size, or null when the user cancels. */
+export function openBuffPicker(): Promise<Picked | null> {
     return new Promise(resolve => {
         let settled = false;
-        const finish = (r: string | null) => {
+        const finish = (r: Picked | null) => {
             if (settled) return;
             settled = true;
             resolve(r);

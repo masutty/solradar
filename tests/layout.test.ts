@@ -11,6 +11,8 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 const { routineForSize, solsRngPopTemplate } = await import("../services/automation/template.ts");
 const { applyPick, buffTilePx, cleanLayout, cleanSize, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
 const { PRESETS } = await import("../services/automation/presets.ts");
+const { pictureScale, withIconTiles } = await import("../services/automation/scale.ts");
+const { BUILTIN_TILE_PX } = await import("../services/automation/template.ts");
 
 const QHD = { w: 2560, h: 1369 };
 const full = size => ({ pickedAt: size, spots: Object.fromEntries(LAYOUT_KEYS.map(k => [k, LAYOUT_POINTS[k].kind === "spot" ? { x: 10, y: 20 } : { x: 10, y: 20, w: 5, h: 5 }])) });
@@ -206,4 +208,14 @@ test("cleanSize keeps only a real window size", () => {
     assert.equal(cleanSize({ w: NaN, h: 829 }), null);
     assert.equal(cleanSize({ w: Infinity, h: 829 }), null);
     assert.equal(cleanSize(null), null);
+});
+
+test("an icon saved before tiles existed still matches at 1920x1009 at scale 1", () => {
+    const [item] = withIconTiles([{ id: "old", icon: "png" }], buffTilePx(null, null?.pickedAt ?? { w: 1920, h: 1009 }));
+    assert.equal(pictureScale(item.iconTilePx, buffTilePx(null, { w: 1920, h: 1009 })), 1);
+});
+
+test("the built-in pictures were cut at the 1920x1009 tile", () => {
+    assert.equal(BUILTIN_TILE_PX, buffTilePx(null, { w: 1920, h: 1009 }));
+    assert.equal(pictureScale(BUILTIN_TILE_PX, buffTilePx(null, { w: 1920, h: 1009 })), 1);
 });

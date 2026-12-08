@@ -126,7 +126,7 @@ function Body({ step, slots, onChange }: { step: Step; slots: boolean; onChange:
             return (
                 <>
                     <AreaField label="Look here" canSlot={slots} area={step.area} onChange={area => onChange({ area })} />
-                    <ImageRefField label="Picture" value={step.image} onChange={image => onChange({ image })} />
+                    <ImageRefField label="Picture" value={step.image} inGrid={!!step.grid} onChange={image => onChange({ image })} />
                     <Field label="Wait until it is">
                         <Select<"seen" | "gone"> value={step.until} options={[["seen", "Seen"], ["gone", "Gone"]]} onChange={until => onChange({ until })} />
                     </Field>

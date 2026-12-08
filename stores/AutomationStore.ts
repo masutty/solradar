@@ -8,8 +8,9 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
-import { cleanLayout, cleanSize, DEFAULT_SIZE } from "../services/automation/layout";
+import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
+import { withIconTiles } from "../services/automation/scale";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { cleanPlan, planUses } from "../services/automation/plan";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
@@ -25,8 +26,8 @@ export type Area = { x: number; y: number; w: number; h: number; slot?: true; };
 export type Spot = { x: number; y: number; slot?: true; };
 /** `amount` is the number to use this time, always 1. */
 export type TextRef = { literal: string; } | { item: "search" | "name" | "amount"; };
-/** A picture made of `png` (base64). Without one the step shows "Needs picture" and is skipped. */
-export type ImageRef = { templateId: string; png?: string; } | { item: "icon"; };
+/** A picture made of `png` (base64). Without one the step shows "Needs picture" and is skipped. `tilePx` is the buff tile height in pixels where it was cut, so it is resized to the tile at the run's window size. */
+export type ImageRef = { templateId: string; png?: string; tilePx?: number; } | { item: "icon"; };
 
 /**
  * `retry` goes back `backSteps` steps (default 0) up to `retries` times (default 1), then stops.
@@ -89,6 +90,8 @@ export interface Item {
     readName: string;
     /** Base64 PNG, the middle of the buff icon. */
     icon?: string;
+    /** The buff tile height in pixels where the icon was cut, so it is resized to the tile at the run's window size. */
+    iconTilePx?: number;
     /** Only needed when a routine waits for the item to end. */
     lasts: "roll" | "timer";
     /** Timer items: how long one lasts. */
@@ -188,6 +191,12 @@ export const automationStoreReady: Promise<void> = (async () => {
         };
     } catch (e) {
         logger.error("Failed to load automation data:", e);
+    }
+    // Icons saved before tiles existed were cut at the size the layout was picked at
+    const items = withIconTiles(data.items, buffTilePx(data.layout, data.layout?.pickedAt ?? DEFAULT_SIZE));
+    if (items.some((item, i) => item !== data.items[i])) {
+        data = { ...data, items };
+        await persist();
     }
     await moveTriggerAutomation();
     const stored = data.routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
