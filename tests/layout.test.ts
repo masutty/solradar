@@ -9,7 +9,8 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 }`));
 
 const { solsRngPopTemplate } = await import("../services/automation/template.ts");
-const { applyPick, cleanLayout, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS } = await import("../services/automation/layout.ts");
+const { applyPick, buffTilePx, cleanLayout, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
+const { PRESETS } = await import("../services/automation/presets.ts");
 
 const QHD = { w: 2560, h: 1369 };
 const full = size => ({ pickedAt: size, spots: Object.fromEntries(LAYOUT_KEYS.map(k => [k, LAYOUT_POINTS[k].kind === "spot" ? { x: 10, y: 20 } : { x: 10, y: 20, w: 5, h: 5 }])) });
@@ -118,4 +119,56 @@ test("the amount click and type run only when the amount box does not read the w
     }
     assert.equal(steps[steps.indexOf(type) + 1].kind, "checkText");
     assert.equal(steps[steps.indexOf(type) + 1].when, undefined);
+});
+
+const S1009 = { w: 1920, h: 1009 };
+const S1600 = { w: 1600, h: 829 };
+
+test("presetFor matches within the size tolerance", () => {
+    assert.equal(presetFor({ w: 1919, h: 1010 })?.name, "1920x1080");
+    assert.equal(presetFor(S1600), null);
+});
+
+test("no layout uses the preset at its size", () => {
+    const r = resolveLayout(null, S1009);
+    assert.equal(r.source, "preset");
+    assert.equal(r.preset, "1920x1080");
+    assert.equal(layoutProblem(null, S1009), null);
+});
+
+test("no layout at a size without a preset is blocked", () => {
+    assert.equal(resolveLayout(null, S1600).source, "none");
+    assert.equal(layoutProblem(null, S1600), NO_PRESET);
+});
+
+test("a layout at another size is ignored and left unchanged", () => {
+    const layout = full(QHD);
+    const before = structuredClone(layout);
+    assert.equal(resolveLayout(layout, S1009).source, "preset");
+    assert.deepEqual(layout, before);
+});
+
+test("user points win and the preset fills the rest", () => {
+    const r = resolveLayout({ pickedAt: S1009, spots: { SEARCH: { x: 1, y: 2 } } }, S1009);
+    assert.equal(r.source, "user");
+    assert.deepEqual(r.spots.SEARCH, { x: 1, y: 2 });
+    assert.deepEqual(r.spots.USE, PRESETS[0].spots.USE);
+    assert.deepEqual(r.missing, []);
+});
+
+test("user points at a size without a preset leave the others missing", () => {
+    const r = resolveLayout({ pickedAt: QHD, spots: { SEARCH: { x: 1, y: 2 } } }, QHD);
+    assert.equal(r.source, "user");
+    assert.equal(r.missing.length, 16);
+});
+
+test("buffTilePx is the tile height in pixels", () => {
+    assert.ok(Math.abs(buffTilePx(null, S1009) - 5.3 * 1009 / 100) < 1e-9);
+});
+
+test("every preset is complete and passes its own check", () => {
+    for (const p of PRESETS) {
+        assert.equal(layoutProblem(null, p.client), null);
+        for (const k of LAYOUT_KEYS) assert.ok(p.spots[k], `${p.name} ${k}`);
+    }
 });

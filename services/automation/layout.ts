@@ -6,6 +6,7 @@
 
 import type { Area, GameLayout, LayoutKey, Spot } from "../../stores/AutomationStore";
 import { sizeMismatch } from "./match";
+import { type Preset, PRESETS } from "./presets";
 
 export const DEFAULT_SIZE = { w: 1920, h: 1009 };
 
@@ -30,30 +31,6 @@ export const LAYOUT_POINTS: Record<LayoutKey, { label: string; kind: "spot" | "a
 };
 
 export const LAYOUT_KEYS = Object.keys(LAYOUT_POINTS) as LayoutKey[];
-
-// Measured on a 1920x1009 maximized window, in percent of the client area
-const DEFAULT_SPOTS: Record<LayoutKey, Spot | Area> = {
-    INVENTORY_BUTTON: { x: 1.72, y: 47.37 },
-    INVENTORY_TITLE: { x: 45.31, y: 24.28, w: 9.38, h: 3.96 },
-    ITEMS_TAB: { x: 66.25, y: 29.83 },
-    SEARCH: { x: 50.42, y: 32.9 },
-    SLOT_CLICK: { x: 44.22, y: 46.58 },
-    SLOT_NAME: { x: 41.82, y: 41.82, w: 4.79, h: 3.96 },
-    SLOT_SECOND: { x: 49.53, y: 46.58 },
-    // Only the white count text of the slot is compared, not the see-through tile
-    SELECTED_INFO: { x: 25.5, y: 57.4, w: 14.1, h: 1.9 },
-    AMOUNT_CLICK: { x: 29.48, y: 53.72 },
-    AMOUNT_AREA: { x: 27.08, y: 51.93, w: 4.95, h: 3.77 },
-    USE: { x: 35.52, y: 53.81 },
-    ROLL_AREA: { x: 47.66, y: 89.49, w: 4.69, h: 3.77 },
-    AUTO_ROLL_AREA: { x: 35.83, y: 89.69, w: 7.19, h: 3.57 },
-    BUFF_BAR: { x: 60.4, y: 93.6, w: 39.6, h: 6.4 },
-    // The whole rightmost tile, and the center of the next tile to its left
-    BUFF_FIRST: { x: 97.07, y: 94.3, w: 2.79, h: 5.3 },
-    BUFF_SECOND: { x: 95.675, y: 96.95 },
-    // Only where the collapsed bar shows its +, because across the whole bar the + scores 0.86 on the - of the open bar
-    BUFF_PLUS_AREA: { x: 78.02, y: 95.34, w: 1.77, h: 2.97 },
-};
 
 const BUFF_CELLS = 20;
 // Where the buff grid starts, the stored icon strip (a clean part of the tile, away from the countdown and the count) and the tile itself,
@@ -83,26 +60,44 @@ export function cleanLayout(raw: any): GameLayout | null {
     return { pickedAt: { w, h }, spots };
 }
 
+export const NO_PRESET = "No preset for this window size. Maximize Roblox, or pick the points.";
+
+type Size = { w: number; h: number; };
+
 export interface ResolvedLayout {
-    pickedAt: { w: number; h: number; };
+    pickedAt: Size;
     spots: Record<LayoutKey, Spot | Area>;
-    /** Points with no value at this size. The built-in value stands in, but the routine is blocked. */
+    /** Points with no value at this size. A preset point stands in, but the routine is blocked. */
     missing: LayoutKey[];
+    source: "user" | "preset" | "none";
+    preset: string | null;
 }
 
-/** The built-in points, overridden by the user's. At another window size the built-in points do not count. */
-export function resolveLayout(layout: GameLayout | null): ResolvedLayout {
-    const builtIn = !layout || !sizeMismatch(layout.pickedAt, DEFAULT_SIZE);
-    return {
-        pickedAt: layout?.pickedAt ?? DEFAULT_SIZE,
-        spots: { ...DEFAULT_SPOTS, ...layout?.spots },
-        missing: builtIn ? [] : LAYOUT_KEYS.filter(k => !layout.spots[k]),
-    };
+/** The preset measured for this window size, or null. */
+export function presetFor(size: Size): Preset | null {
+    return PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
+}
+
+/** The user's points when they were picked at this size, else the preset for this size, else nothing. */
+export function resolveLayout(layout: GameLayout | null, size: Size = layout?.pickedAt ?? DEFAULT_SIZE): ResolvedLayout {
+    const preset = presetFor(size);
+    if (layout && !sizeMismatch(layout.pickedAt, size)) {
+        return {
+            pickedAt: size,
+            spots: { ...(preset ?? PRESETS[0]).spots, ...layout.spots },
+            missing: LAYOUT_KEYS.filter(k => !layout.spots[k] && !preset),
+            source: "user",
+            preset: preset?.name ?? null,
+        };
+    }
+    if (preset) return { pickedAt: size, spots: preset.spots, missing: [], source: "preset", preset: preset.name };
+    return { pickedAt: size, spots: PRESETS[0].spots, missing: [...LAYOUT_KEYS], source: "none", preset: null };
 }
 
 /** Why the layout blocks routines, or null. */
-export function layoutProblem(layout: GameLayout | null): string | null {
-    const { pickedAt, spots, missing } = resolveLayout(layout);
+export function layoutProblem(layout: GameLayout | null, size?: Size): string | null {
+    const { pickedAt, spots, missing, source } = resolveLayout(layout, size);
+    if (source === "none") return NO_PRESET;
     if (missing.length) return `Game layout: pick ${LAYOUT_POINTS[missing[0]].label} for ${pickedAt.w}x${pickedAt.h}`;
     if (spots.SLOT_SECOND.x <= spots.SLOT_CLICK.x) return "Game layout: the second slot must be right of the first slot";
     const tile = spots.BUFF_FIRST as Area;
@@ -110,9 +105,15 @@ export function layoutProblem(layout: GameLayout | null): string | null {
     return null;
 }
 
+/** Height in pixels of one buff tile at this window size. */
+export function buffTilePx(layout: GameLayout | null, size?: Size): number {
+    const { pickedAt, spots } = resolveLayout(layout, size);
+    return (spots.BUFF_FIRST as Area).h * pickedAt.h / 100;
+}
+
 /** What every part of the plugin reads: spots by name, plus the values derived from two points. */
-export function effectiveLayout(layout: GameLayout | null) {
-    const { pickedAt, spots, missing } = resolveLayout(layout);
+export function effectiveLayout(layout: GameLayout | null, size?: Size) {
+    const { pickedAt, spots, missing } = resolveLayout(layout, size);
     const spot = (k: LayoutKey) => spots[k] as Spot;
     const area = (k: LayoutKey) => spots[k] as Area;
     const tile = area("BUFF_FIRST");
