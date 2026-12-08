@@ -36,7 +36,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 32.17, y: 87.89, w: 9.12, h: 4.7 },
             BUFF_BAR: { x: 60.53, y: 93.21, w: 39.32, h: 6.59 },
             BUFF_FIRST: { x: 96.94, y: 93.93, w: 2.77, h: 5.45 },
-            BUFF_SECOND: { x: 95.56, y: 96.66 },
             BUFF_PLUS_AREA: { x: 78.07, y: 95.01, w: 1.76, h: 3.06 },
         },
         enterGame: {
@@ -64,7 +63,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 32.16, y: 88.8, w: 9.07, h: 4.16 },
             BUFF_BAR: { x: 56.15, y: 93.31, w: 43.78, h: 6.53 },
             BUFF_FIRST: { x: 96.69, y: 94.03, w: 3.08, h: 5.41 },
-            BUFF_SECOND: { x: 95.15, y: 96.73 },
             BUFF_PLUS_AREA: { x: 75.62, y: 95.08, w: 1.96, h: 3.03 },
         },
         enterGame: {
@@ -92,7 +90,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 32.86, y: 88.32, w: 8.67, h: 4.43 },
             BUFF_BAR: { x: 60.53, y: 93.28, w: 39.41, h: 6.56 },
             BUFF_FIRST: { x: 97.02, y: 93.99, w: 2.78, h: 5.43 },
-            BUFF_SECOND: { x: 95.63, y: 96.71 },
             BUFF_PLUS_AREA: { x: 78.09, y: 95.11, w: 1.76, h: 3.04 },
         },
         enterGame: {
@@ -120,7 +117,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 33.41, y: 89.25, w: 8.5, h: 3.85 },
             BUFF_BAR: { x: 56.02, y: 93.45, w: 43.98, h: 6.49 },
             BUFF_FIRST: { x: 96.75, y: 94.16, w: 3.1, h: 5.37 },
-            BUFF_SECOND: { x: 95.2, y: 96.84 },
             BUFF_PLUS_AREA: { x: 75.6, y: 95.27, w: 1.97, h: 3.01 },
         },
         enterGame: {
@@ -148,7 +144,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 34.33, y: 88.93, w: 7.98, h: 4.02 },
             BUFF_BAR: { x: 60.42, y: 93.45, w: 39.58, h: 6.49 },
             BUFF_FIRST: { x: 97.08, y: 94.16, w: 2.79, h: 5.37 },
-            BUFF_SECOND: { x: 95.68, y: 96.84 },
             BUFF_PLUS_AREA: { x: 78.04, y: 95.27, w: 1.77, h: 3.01 },
         },
         enterGame: {
@@ -176,7 +171,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 34.73, y: 89.83, w: 7.81, h: 3.5 },
             BUFF_BAR: { x: 55.99, y: 93.6, w: 43.94, h: 6.4 },
             BUFF_FIRST: { x: 96.69, y: 94.3, w: 3.1, h: 5.3 },
-            BUFF_SECOND: { x: 95.14, y: 96.95 },
             BUFF_PLUS_AREA: { x: 75.52, y: 95.28, w: 1.97, h: 2.98 },
         },
         enterGame: {
@@ -204,7 +198,6 @@ export const PRESETS: Preset[] = [
             AUTO_ROLL_AREA: { x: 35.83, y: 89.69, w: 7.19, h: 3.57 },
             BUFF_BAR: { x: 60.4, y: 93.6, w: 39.6, h: 6.4 },
             BUFF_FIRST: { x: 97.07, y: 94.3, w: 2.79, h: 5.3 },
-            BUFF_SECOND: { x: 95.675, y: 96.95 },
             BUFF_PLUS_AREA: { x: 78.02, y: 95.34, w: 1.77, h: 2.97 },
         },
         enterGame: {

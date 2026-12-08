@@ -22,7 +22,7 @@ const GROUPS: { title: string; hint: string; keys: LayoutKey[]; }[] = [
     { title: "Item slots", hint: "Open your inventory on the Items tab. Put any two items next to each other in the first two slots.", keys: ["SLOT_CLICK", "SLOT_NAME", "SLOT_SECOND", "SELECTED_INFO"] },
     { title: "Using", hint: "Open your inventory on the Items tab and click an item, so its amount box and Use button show.", keys: ["AMOUNT_CLICK", "AMOUNT_AREA", "USE"] },
     { title: "Bottom bar", hint: "Be in the game. The Roll and Auto roll buttons are at the bottom of the screen.", keys: ["ROLL_AREA", "AUTO_ROLL_AREA"] },
-    { title: "Buffs", hint: "Have at least two potions active, so two buffs show in the bar. Drag over the whole rightmost buff tile, then click the center of the next buff tile to its left. If the bar shows a + with more buffs hidden, open it first.", keys: ["BUFF_BAR", "BUFF_FIRST", "BUFF_SECOND", "BUFF_PLUS_AREA"] },
+    { title: "Buffs", hint: "Have a potion active, so a buff shows in the bar. Drag over the whole rightmost buff tile, edge to edge: its width also sets the spacing of the other buffs. If the bar shows a + with more buffs hidden, open it first.", keys: ["BUFF_BAR", "BUFF_FIRST", "BUFF_PLUS_AREA"] },
 ];
 
 const MAXIMIZE_HINT = "Maximize Roblox first, routines always run maximized.";

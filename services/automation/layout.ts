@@ -28,7 +28,6 @@ export const LAYOUT_POINTS: Record<LayoutKey, { label: string; kind: "spot" | "a
     AUTO_ROLL_AREA: { label: "Auto roll button", kind: "area" },
     BUFF_BAR: { label: "Buff bar", kind: "area" },
     BUFF_FIRST: { label: "Rightmost buff", kind: "area" },
-    BUFF_SECOND: { label: "Next buff to the left", kind: "spot" },
     BUFF_PLUS_AREA: { label: "Buff bar +", kind: "area" },
 };
 
@@ -109,8 +108,6 @@ export function layoutProblem(layout: GameLayout | null, size?: Size): string | 
     if (source === "none") return NO_PRESET;
     if (missing.length) return `Game layout: pick ${LAYOUT_POINTS[missing[0]].label} for ${pickedAt.w}x${pickedAt.h}`;
     if (spots.SLOT_SECOND.x <= spots.SLOT_CLICK.x) return "Game layout: the second slot must be right of the first slot";
-    const tile = spots.BUFF_FIRST as Area;
-    if (spots.BUFF_SECOND.x >= tile.x + tile.w / 2) return "Game layout: the next buff must be left of the rightmost buff";
     return null;
 }
 
@@ -139,7 +136,8 @@ export function effectiveLayout(layout: GameLayout | null, size?: Size) {
         spot,
         area,
         slotPitch: round2(spot("SLOT_SECOND").x - spot("SLOT_CLICK").x),
-        buffGrid: { first, pitchX: round2(spot("BUFF_SECOND").x - (tile.x + tile.w / 2)), cells: BUFF_CELLS },
+        // Buff tiles touch each other, so the next one to the left starts one tile width away
+        buffGrid: { first, pitchX: -round2(tile.w), cells: BUFF_CELLS },
         buffStrip: { dx: round2(tile.w * FRACTION.stripDx), w: round2(tile.w * FRACTION.stripW), y: round2(tile.y + tile.h * FRACTION.stripY), h: round2(tile.h * FRACTION.stripH) },
         buffCellView: { dx: round2(first.x - tile.x) * -1, y: tile.y, h: tile.h },
     };

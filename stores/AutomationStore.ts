@@ -143,7 +143,7 @@ export type LayoutKey =
     | "INVENTORY_BUTTON" | "INVENTORY_TITLE" | "ITEMS_TAB" | "SEARCH"
     | "SLOT_CLICK" | "SLOT_NAME" | "SLOT_SECOND" | "SELECTED_INFO"
     | "AMOUNT_CLICK" | "AMOUNT_AREA" | "USE" | "ROLL_AREA" | "AUTO_ROLL_AREA"
-    | "BUFF_BAR" | "BUFF_FIRST" | "BUFF_SECOND" | "BUFF_PLUS_AREA";
+    | "BUFF_BAR" | "BUFF_FIRST" | "BUFF_PLUS_AREA";
 
 export interface GameLayout { pickedAt: { w: number; h: number; }; spots: Partial<Record<LayoutKey, Spot | Area>>; }
 

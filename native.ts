@@ -2135,9 +2135,11 @@ public static class W {
       Ncc(h, hs, t, ts, tpl.Width, tpl.Height, Math.Max(0, Px(ax, fw)), Math.Max(0, Px(ay, fh)), Math.Min(fw, Px(ax + aw, fw)), Math.Min(fh, Px(ay + ah, fh)), 2, res);
     } else {
       int wy = Math.Max(0, Px(ay, fh)), wy1 = Math.Min(fh, Px(ay + ah, fh));
+      // Each cell is searched half a cell further on both sides, so a spacing a few pixels off does not add up to a miss on far cells
+      int width = Math.Abs(Px(pitch, fw)), margin = width / 2;
       for (int i = 0; i < cells; i++) {
-        int left = Px(fx + i * pitch, fw), width = Math.Abs(Px(pitch, fw));
-        Ncc(h, hs, t, ts, tpl.Width, tpl.Height, Math.Max(0, left), wy, Math.Min(fw, left + width), wy1, 1, res);
+        int left = Px(fx + i * pitch, fw);
+        Ncc(h, hs, t, ts, tpl.Width, tpl.Height, Math.Max(0, left - margin), wy, Math.Min(fw, left + width + margin), wy1, 1, res);
       }
     }
     res[1] = Math.Round(res[1] * 100.0 / fw, 2); res[2] = Math.Round(res[2] * 100.0 / fh, 2);

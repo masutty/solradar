@@ -42,11 +42,11 @@ test("a picked point overrides the built-in one at 1920x1009", () => {
     assert.equal(layoutProblem(layout), null);
 });
 
-test("pitch comes from two picked spots", () => {
-    const layout = { pickedAt: { w: 1920, h: 1009 }, spots: { SLOT_CLICK: { x: 40, y: 46 }, SLOT_SECOND: { x: 46.5, y: 46 }, BUFF_FIRST: { x: 87, y: 90, w: 5, h: 8 }, BUFF_SECOND: { x: 86, y: 94 } } };
+test("slot pitch comes from two picked spots, buff pitch from the tile width", () => {
+    const layout = { pickedAt: { w: 1920, h: 1009 }, spots: { SLOT_CLICK: { x: 40, y: 46 }, SLOT_SECOND: { x: 46.5, y: 46 }, BUFF_FIRST: { x: 87, y: 90, w: 5, h: 8 } } };
     const r = solsRngPopTemplate(layout);
     assert.equal(perItem(r, "findSlot").pitchX, 6.5);
-    assert.deepEqual(perItem(r, "waitImage").grid, { first: { x: 87.36, y: 92.48 }, pitchX: -3.5, cells: 20 });
+    assert.deepEqual(perItem(r, "waitImage").grid, { first: { x: 87.36, y: 92.48 }, pitchX: -5, cells: 20 });
     const L = effectiveLayout(layout);
     assert.deepEqual(L.buffStrip, { dx: 0.29, w: 3.17, y: 93.06, h: 1.65 });
     assert.deepEqual(L.buffCellView, { dx: -0.36, y: 90, h: 8 });
@@ -55,8 +55,6 @@ test("pitch comes from two picked spots", () => {
 test("a wrong spacing direction blocks the layout", () => {
     const slot = { pickedAt: { w: 1920, h: 1009 }, spots: { SLOT_CLICK: { x: 50, y: 46 }, SLOT_SECOND: { x: 45, y: 46 } } };
     assert.match(layoutProblem(slot), /second slot/);
-    const buff = { pickedAt: { w: 1920, h: 1009 }, spots: { BUFF_FIRST: { x: 90, y: 95, w: 3, h: 5 }, BUFF_SECOND: { x: 92, y: 95 } } };
-    assert.match(layoutProblem(buff), /next buff/);
 });
 
 test("at another size the built-in points never fill in", () => {
@@ -72,7 +70,6 @@ test("a complete layout at another size is ready", () => {
     const layout = full(QHD);
     layout.spots.SLOT_SECOND = { x: 20, y: 20 };
     layout.spots.BUFF_FIRST = { x: 90, y: 20, w: 5, h: 5 };
-    layout.spots.BUFF_SECOND = { x: 85, y: 22 };
     assert.equal(layoutProblem(layout), null);
 });
 
@@ -175,7 +172,7 @@ test("user points win and the preset fills the rest", () => {
 test("user points at a size without a preset leave the others missing", () => {
     const r = resolveLayout({ pickedAt: QHD, spots: { SEARCH: { x: 1, y: 2 } } }, QHD);
     assert.equal(r.source, "user");
-    assert.equal(r.missing.length, 16);
+    assert.equal(r.missing.length, 15);
 });
 
 test("buffTilePx is the tile height in pixels", () => {
