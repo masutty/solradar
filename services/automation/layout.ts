@@ -8,6 +8,8 @@ import type { Area, GameLayout, LayoutKey, Spot } from "../../stores/AutomationS
 import { sizeMismatch } from "./match";
 import { type Preset, PRESETS } from "./presets";
 
+type Size = { w: number; h: number; };
+
 export const DEFAULT_SIZE = { w: 1920, h: 1009 };
 
 export const LAYOUT_POINTS: Record<LayoutKey, { label: string; kind: "spot" | "area"; }> = {
@@ -45,6 +47,12 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
 const isSize = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
+/** The size when both sides are positive finite numbers, else null. A minimized window reports no real size. */
+export function cleanSize(raw: any): Size | null {
+    const { w, h } = raw ?? {};
+    return isSize(w) && isSize(h) ? { w, h } : null;
+}
+
 /** Drops anything that is not a valid layout, so a damaged save never reaches the routine. */
 export function cleanLayout(raw: any): GameLayout | null {
     if (!raw || typeof raw !== "object") return null;
@@ -62,7 +70,6 @@ export function cleanLayout(raw: any): GameLayout | null {
 
 export const NO_PRESET = "No preset for this window size. Maximize Roblox, or pick the points.";
 
-type Size = { w: number; h: number; };
 
 export interface ResolvedLayout {
     pickedAt: Size;

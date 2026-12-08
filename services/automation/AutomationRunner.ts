@@ -685,14 +685,15 @@ function problem(routine: Routine, plan: Plan, items: Item[], once: boolean): st
         if (waited?.kind === "item") return `${items.find(i => i.id === waited.itemId)!.name} lasts for rolls, but the click path has no step that waits for the buff icon`;
     }
     if (!once && !iconStepOf(routine) && plan.steps.some(s => s.kind === "waitEnd")) return "A step waits for a buff to end, but the click path has no step that waits for the buff icon";
-    return routineProblem(routine);
+    // The run reads the window size itself and checks the layout at it, so a stale size never blocks it
+    return routineProblem(routine, { liveSizeLater: true });
 }
 
-/** The part of the validity check that needs no trigger, so the editor can show the same message. */
-export function routineProblem(routine: Routine): string | null {
+/** The part of the validity check that needs no trigger, so the editor can show the same message. With `liveSizeLater`, the template's layout check is left to the run. */
+export function routineProblem(routine: Routine, opts: { liveSizeLater?: boolean; } = {}): string | null {
     if (!routine.loop) return "the routine has no loop";
     // The template follows the game layout, so a hand-edited copy is not blocked by it
-    if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) {
+    if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited && !opts.liveSizeLater) {
         const layout = layoutProblem(AutomationStore.layout(), AutomationStore.currentSize());
         if (layout) return layout;
     }
@@ -716,7 +717,7 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     const active = routineForSize(routine, AutomationStore.layout(), size);
     if ("stop" in active) throw active satisfies Stop;
     // The check before the run read an older size
-    if (active !== routine) {
+    if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) {
         const blocked = layoutProblem(AutomationStore.layout(), size);
         if (blocked) throw { stop: blocked } satisfies Stop;
     }

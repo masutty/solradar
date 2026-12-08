@@ -32,7 +32,8 @@ export async function readSelectedInfo(): Promise<{ text: string; } | { error: s
         const pid = await findRobloxWindow("", quiet);
         if (pid === null) return { error: "Roblox is not running." };
 
-        const size = await call<{ w: number; h: number; }>({ op: "info", pid });
+        const size = await call<{ w: number; h: number; minimized?: boolean; }>({ op: "info", pid });
+        if (size.minimized) return { error: "Roblox is minimized. Restore it first." };
         AutomationStore.noteSize(size);
         const blocked = layoutProblem(AutomationStore.layout(), size);
         if (blocked) return { error: blocked };

@@ -52,7 +52,7 @@ const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
 function confirmReset(): void {
     Alerts.show({
         title: "Reset game layout",
-        body: <Paragraph>Remove your picked points and go back to the built-in layout for 1920x1009?</Paragraph>,
+        body: <Paragraph>Remove your picked points? The preset for your window size is used instead.</Paragraph>,
         confirmText: "Reset",
         cancelText: "Cancel",
         onConfirm: () => AutomationStore.resetLayout(),

@@ -8,7 +8,7 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
-import { cleanLayout, DEFAULT_SIZE } from "../services/automation/layout";
+import { cleanLayout, cleanSize, DEFAULT_SIZE } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { cleanPlan, planUses } from "../services/automation/plan";
@@ -170,12 +170,6 @@ function cleanEnterGame(raw: any): EnterGame | undefined {
     return { play: cleanPixels(raw.play), inGame: cleanPixels(raw.inGame), pickedAt: { w: w > 0 ? w : 0, h: h > 0 ? h : 0 } };
 }
 
-function cleanSize(raw: any): { w: number; h: number; } | null {
-    const w = raw?.w, h = raw?.h;
-    const ok = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
-    return ok(w) && ok(h) ? { w, h } : null;
-}
-
 const sizeOf = (d: AutomationData) => d.lastSize ?? d.layout?.pickedAt ?? DEFAULT_SIZE;
 
 let data: AutomationData = { routines: [], items: [], plans: [], layout: null, lastSize: null };
@@ -269,10 +263,11 @@ export const AutomationStore = {
     resetLayout: () => change(withTemplate({ ...data, layout: null })),
     /** The Roblox window size last read, else the size the layout was picked at. */
     currentSize: () => sizeOf(data),
-    /** Records the Roblox window size just read. Saves only when it changed. */
+    /** Records the Roblox window size just read. Saves only when it changed, and never a size that is not real. */
     noteSize(size: { w: number; h: number; }) {
-        if (data.lastSize && !sizeMismatch(size, data.lastSize)) return;
-        change(withTemplate({ ...data, lastSize: { w: size.w, h: size.h } }));
+        const clean = cleanSize(size);
+        if (!clean || data.lastSize && !sizeMismatch(clean, data.lastSize)) return;
+        change(withTemplate({ ...data, lastSize: clean }));
     },
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),

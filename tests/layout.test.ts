@@ -9,7 +9,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 }`));
 
 const { routineForSize, solsRngPopTemplate } = await import("../services/automation/template.ts");
-const { applyPick, buffTilePx, cleanLayout, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
+const { applyPick, buffTilePx, cleanLayout, cleanSize, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
 const { PRESETS } = await import("../services/automation/presets.ts");
 
 const QHD = { w: 2560, h: 1369 };
@@ -197,4 +197,13 @@ test("an edited template or a user routine refuses another size", () => {
     assert.deepEqual(routineForSize(edited, null, { w: 1600, h: 829 }), stop);
     assert.deepEqual(routineForSize(mine, null, { w: 1600, h: 829 }), stop);
     assert.equal(routineForSize(mine, null, { w: 1921, h: 1010 }), mine);
+});
+
+test("cleanSize keeps only a real window size", () => {
+    assert.deepEqual(cleanSize({ w: 1600, h: 829, minimized: false }), { w: 1600, h: 829 });
+    assert.equal(cleanSize({ w: 0, h: 0 }), null);
+    assert.equal(cleanSize({ w: -32000, h: 829 }), null);
+    assert.equal(cleanSize({ w: NaN, h: 829 }), null);
+    assert.equal(cleanSize({ w: Infinity, h: 829 }), null);
+    assert.equal(cleanSize(null), null);
 });
