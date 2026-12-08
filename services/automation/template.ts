@@ -6,6 +6,7 @@
 
 import type { CheckText, GameLayout, OnFail, Routine } from "../../stores/AutomationStore";
 import { effectiveLayout } from "./layout";
+import { sizeMismatch } from "./match";
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
 // Bump when the template's steps change: a stored copy with an older rev is replaced
@@ -18,9 +19,9 @@ export const BUILTIN_PICTURES: Record<string, string> = {
     "buff-bar-plus-2": "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAIAAADZrBkAAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsIAAA7CARUoSoAAAAHtSURBVDhPfZPdbtowHMV7i+vE+XCcOCEJwcTZECla1ZeoilSxTWTSkotWKly0D9KLXvahxqi4pBQQ18C2d5iS8NU2VDrKheWfz/k7x0eirwm1VGL2LRDDAtNeCx+JG+AglpGwqkJXga4KPZxhfgps4WIx7biigLIEKCoZInSUNfbeTfRJLqGmwSoGtgQsBKtYqGrAlLKQG8MtIwUGbXrl0xptelJgQE8pmQjYkugTxNOzUiy32sdw3WolX/vDQStu488mcOSShaCnIk5QFqF4NhI6US8ZTcZRLyENGzhSZqXlVim2tTqE6aEDq+pxRU6tttg2pBJQXLdI6JDQcc94cnc9nc+Su2v3jBsnLg1dvW7pdXszWxYS+cRsehdxu9ONo14S317dPz4sVsv7x4f49irqxlE3vky+WWFF5YbM9XVIievlL6w/HIwm49FkPJ3PFqvln39/F6vldD7LF/vDgXNaw5yKnrr+Acgn9AO3XtLpxhdxmzY95BPZ13c3+cFs+SKuW3JAX3XywE0+R92EhM5+e/awTb92WMPu3PwcvTx3bmLSsNOtBdg7N/WTef7j8tfT7/PvLYUZaRXfYkVVFplGuGU2KvTEQ56Wtt5VIMvgNyF3GMPAkUFZEhiWAl3kRGAaoAhQlD82gWn/AT5frA2bGdO3AAAAAElFTkSuQmCC",
 };
 
-/** The "Pop potion (Sol's RNG)" routine, from the built-in spots overridden by the user's game layout. */
-export function solsRngPopTemplate(layout: GameLayout | null = null): Routine {
-    const L = effectiveLayout(layout);
+/** The "Pop potion (Sol's RNG)" routine at this window size, from the preset overridden by the user's game layout. */
+export function solsRngPopTemplate(layout: GameLayout | null = null, size?: { w: number; h: number; }): Routine {
+    const L = effectiveLayout(layout, size);
     const { spot, area } = L;
     const AUTO_ROLL_AREA = area("AUTO_ROLL_AREA");
     const AUTO_ROLL_CLICK = { x: AUTO_ROLL_AREA.x + AUTO_ROLL_AREA.w / 2, y: AUTO_ROLL_AREA.y + AUTO_ROLL_AREA.h / 2 };
@@ -63,4 +64,11 @@ export function solsRngPopTemplate(layout: GameLayout | null = null): Routine {
             ],
         },
     };
+}
+
+/** The routine to run at this window size: a template the user did not edit is rebuilt for it, any other routine must have been set up at it. */
+export function routineForSize(routine: Routine, layout: GameLayout | null, size: { w: number; h: number; }): Routine | { stop: string; } {
+    if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) return solsRngPopTemplate(layout, size);
+    if (!sizeMismatch(size, routine.pickedAt)) return routine;
+    return { stop: `Roblox is ${size.w}x${size.h}, the routine was set up at ${routine.pickedAt.w}x${routine.pickedAt.h}` };
 }

@@ -12,10 +12,11 @@ import { React } from "@webpack/common";
 
 import { cropPng, Frame } from "../../services/automation/crop";
 import { call, isStop } from "../../services/automation/helper";
-import { sizeMismatch } from "../../services/automation/match";
 import { routineRun } from "../../services/automation/RoutineRunState";
-import { buffGrid, COVERED, effectiveLayout, pickedAtSize } from "../../services/automation/teach";
+import { layoutProblem } from "../../services/automation/layout";
+import { buffGrid, COVERED, effectiveLayout } from "../../services/automation/teach";
 import { findRobloxWindow } from "../../services/WindowsAutoPlay";
+import { AutomationStore } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText } from "../ui/styles";
 
@@ -58,8 +59,9 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
             if (pid === null) throw { stop: "Roblox is not running" };
             const size = await call<{ w: number; h: number; minimized?: boolean; }>({ op: "info", pid });
             if (size.minimized) return setError("Roblox is minimized. Restore it first.");
-            const pickedAt = pickedAtSize();
-            if (sizeMismatch(size, pickedAt)) return setError(`Roblox is ${size.w}x${size.h}, but the spots were set up for ${pickedAt.w}x${pickedAt.h}. Maximize the window.`);
+            AutomationStore.noteSize(size);
+            const blocked = layoutProblem(AutomationStore.layout(), size);
+            if (blocked) return setError(blocked);
             const res = await call<Frame & { visible?: boolean; }>({ op: "snapshot", pid, look: true, save: true });
             if (!res.visible) return setError(COVERED);
             setCells(await cutCells(res));

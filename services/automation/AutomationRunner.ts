@@ -18,11 +18,11 @@ import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./ent
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { layoutProblem } from "./layout";
-import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, sizeMismatch, TEST_ITEMS_NOTE } from "./match";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { runningPlanForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
-import { BUILTIN_PICTURES, TEMPLATE_ROUTINE_ID } from "./template";
+import { BUILTIN_PICTURES, routineForSize, TEMPLATE_ROUTINE_ID } from "./template";
 import { reportPurchase } from "./purchase";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
@@ -693,7 +693,7 @@ export function routineProblem(routine: Routine): string | null {
     if (!routine.loop) return "the routine has no loop";
     // The template follows the game layout, so a hand-edited copy is not blocked by it
     if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) {
-        const layout = layoutProblem(AutomationStore.layout());
+        const layout = layoutProblem(AutomationStore.layout(), AutomationStore.currentSize());
         if (layout) return layout;
     }
     if (!routine.selectedInfo) return "Pick where the selected item's description shows first";
@@ -703,7 +703,8 @@ export function routineProblem(routine: Routine): string | null {
     return null;
 }
 
-async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
+// Returns the routine to run: the template is rebuilt for the window size
+async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine> {
     const pid = await findRobloxWindow(uri, ctx.say);
     alive(ctx);
     if (pid === null) throw { stop: "no Roblox window" } satisfies Stop;
@@ -711,8 +712,13 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
 
     if (settings.store.winMaximize) await send(ctx, { op: "maximize", pid });
     const size = await send<{ w: number; h: number; }>(ctx, { op: "info", pid });
-    if (sizeMismatch(size, routine.pickedAt)) {
-        throw { stop: `Roblox is ${size.w}x${size.h}, the routine was set up at ${routine.pickedAt.w}x${routine.pickedAt.h}` } satisfies Stop;
+    AutomationStore.noteSize(size);
+    const active = routineForSize(routine, AutomationStore.layout(), size);
+    if ("stop" in active) throw active satisfies Stop;
+    // The check before the run read an older size
+    if (active !== routine) {
+        const blocked = layoutProblem(AutomationStore.layout(), size);
+        if (blocked) throw { stop: blocked } satisfies Stop;
     }
 
     // A routine clicks inside the game, so it never starts anywhere else
@@ -721,6 +727,7 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<void> {
     await snap(ctx);
     const reads = await readEnterGame(cmd => send(ctx, cmd as Cmd), enter);
     if (!seesPixels(reads.inGame, enter.inGame)) throw { stop: "Roblox is not in the game" } satisfies Stop;
+    return active;
 }
 
 // Runs the per-item steps for one item. `spam` skips the check for its icon after Use.
@@ -1014,12 +1021,14 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
         // A Play click that never got into the game leaves nothing for a real run to click
         if (hook && windowsAutoPlay.get().entered === false) throw { stop: "Click Play did not get into the game" } satisfies Stop;
 
-        await prepare(ctx, routine, uri);
+        const active = await prepare(ctx, routine, uri);
+        ctx.selectedInfo = active.selectedInfo ?? null;
+        ctx.iconStep = iconStepOf(active);
         if (hook) hook.pid = ctx.pid;
         if (recording?.id === rec) recording.pid = ctx.pid;
         await snap(ctx);
         await recordShot(ctx, "Started");
-        await playSteps(ctx, routine, plan, items);
+        await playSteps(ctx, active, plan, items);
     } catch (err) {
         if (!routineRun.isCurrent(token)) return;
         if (!isStop(err)) return end(`error: ${(err as Error)?.message ?? String(err)}`, true);

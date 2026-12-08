@@ -8,7 +8,8 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
-import { cleanLayout } from "../services/automation/layout";
+import { cleanLayout, DEFAULT_SIZE } from "../services/automation/layout";
+import { sizeMismatch } from "../services/automation/match";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { cleanPlan, planUses } from "../services/automation/plan";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
@@ -149,6 +150,8 @@ export interface AutomationData {
     plans: Plan[];
     enterGame?: EnterGame;
     layout: GameLayout | null;
+    /** The Roblox window size last read, so the template and the checks follow it. */
+    lastSize: { w: number; h: number; } | null;
 }
 
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -167,7 +170,15 @@ function cleanEnterGame(raw: any): EnterGame | undefined {
     return { play: cleanPixels(raw.play), inGame: cleanPixels(raw.inGame), pickedAt: { w: w > 0 ? w : 0, h: h > 0 ? h : 0 } };
 }
 
-let data: AutomationData = { routines: [], items: [], plans: [], layout: null };
+function cleanSize(raw: any): { w: number; h: number; } | null {
+    const w = raw?.w, h = raw?.h;
+    const ok = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+    return ok(w) && ok(h) ? { w, h } : null;
+}
+
+const sizeOf = (d: AutomationData) => d.lastSize ?? d.layout?.pickedAt ?? DEFAULT_SIZE;
+
+let data: AutomationData = { routines: [], items: [], plans: [], layout: null, lastSize: null };
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
@@ -179,6 +190,7 @@ export const automationStoreReady: Promise<void> = (async () => {
             plans: Array.isArray(stored?.plans) ? stored.plans.map(p => cleanPlan(p, name => logger.info(`Moved routine ${name} to the new steps format.`))).filter((p): p is Plan => p !== null) : [],
             enterGame: cleanEnterGame(stored?.enterGame),
             layout: cleanLayout(stored?.layout),
+            lastSize: cleanSize(stored?.lastSize),
         };
     } catch (e) {
         logger.error("Failed to load automation data:", e);
@@ -189,7 +201,7 @@ export const automationStoreReady: Promise<void> = (async () => {
         logger.info("The template routine changed, but your edited copy was kept.");
     } else if (!stored || stored.rev !== TEMPLATE_REV) {
         if (stored) logger.info("Replacing the stored template routine with the current one.");
-        data.routines = [...data.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(data.layout)];
+        data.routines = [...data.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(data.layout, sizeOf(data))];
         await persist();
     }
     emit();
@@ -230,10 +242,10 @@ function change(next: AutomationData): void {
     void persist();
 }
 
-// The template follows the layout, unless the user edited the click path by hand
+// The template follows the layout and the window size, unless the user edited the click path by hand
 function withTemplate(next: AutomationData): AutomationData {
     if (next.routines.find(r => r.id === TEMPLATE_ROUTINE_ID)?.edited) return next;
-    return { ...next, routines: [...next.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(next.layout)] };
+    return { ...next, routines: [...next.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(next.layout, sizeOf(next))] };
 }
 
 const upsert = <T extends { id: string; }>(list: T[], value: T) =>
@@ -255,6 +267,13 @@ export const AutomationStore = {
     layout: () => data.layout,
     saveLayout: (l: GameLayout) => change(withTemplate({ ...data, layout: clone(l) })),
     resetLayout: () => change(withTemplate({ ...data, layout: null })),
+    /** The Roblox window size last read, else the size the layout was picked at. */
+    currentSize: () => sizeOf(data),
+    /** Records the Roblox window size just read. Saves only when it changed. */
+    noteSize(size: { w: number; h: number; }) {
+        if (data.lastSize && !sizeMismatch(size, data.lastSize)) return;
+        change(withTemplate({ ...data, lastSize: { w: size.w, h: size.h } }));
+    },
     saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
     deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
     /** The routines that use this item, so a delete can ask first. */

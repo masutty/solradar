@@ -8,7 +8,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
     try { return await next(s, c); } catch (e) { if (s.startsWith(".")) return next(s + ".ts", c); throw e; }
 }`));
 
-const { solsRngPopTemplate } = await import("../services/automation/template.ts");
+const { routineForSize, solsRngPopTemplate } = await import("../services/automation/template.ts");
 const { applyPick, buffTilePx, cleanLayout, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
 const { PRESETS } = await import("../services/automation/presets.ts");
 
@@ -171,4 +171,30 @@ test("every preset is complete and passes its own check", () => {
         assert.equal(layoutProblem(null, p.client), null);
         for (const k of LAYOUT_KEYS) assert.ok(p.spots[k], `${p.name} ${k}`);
     }
+});
+
+test("the template is built at the given size", () => {
+    assert.deepEqual(solsRngPopTemplate(null, { w: 1920, h: 1009 }).pickedAt, { w: 1920, h: 1009 });
+    assert.deepEqual(solsRngPopTemplate(full(QHD), QHD).pickedAt, QHD);
+});
+
+test("the template uses the preset at a size where the user points do not apply", () => {
+    const r = solsRngPopTemplate(full(QHD), { w: 1920, h: 1009 });
+    assert.deepEqual(r.pickedAt, { w: 1920, h: 1009 });
+    assert.deepEqual(perItem(r, "click").spot, { x: 50.42, y: 32.9 });
+});
+
+test("a template the user did not edit is rebuilt at the live size", () => {
+    const r = routineForSize(solsRngPopTemplate(null), null, { w: 1600, h: 829 });
+    assert.deepEqual(r.pickedAt, { w: 1600, h: 829 });
+});
+
+test("an edited template or a user routine refuses another size", () => {
+    const stop = { stop: "Roblox is 1600x829, the routine was set up at 1920x1009" };
+    const edited = { ...solsRngPopTemplate(null), edited: true };
+    const mine = { ...solsRngPopTemplate(null), id: "mine" };
+    assert.equal(edited.pickedAt.w, 1920);
+    assert.deepEqual(routineForSize(edited, null, { w: 1600, h: 829 }), stop);
+    assert.deepEqual(routineForSize(mine, null, { w: 1600, h: 829 }), stop);
+    assert.equal(routineForSize(mine, null, { w: 1921, h: 1010 }), mine);
 });

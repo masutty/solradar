@@ -9,8 +9,7 @@ import { Paragraph } from "@components/Paragraph";
 import { Alerts, React } from "@webpack/common";
 
 import { call, isStop } from "../../../services/automation/helper";
-import { applyPick, LAYOUT_POINTS, resolveLayout } from "../../../services/automation/layout";
-import { sizeMismatch } from "../../../services/automation/match";
+import { applyPick, LAYOUT_POINTS, layoutProblem, NO_PRESET, ResolvedLayout, resolveLayout } from "../../../services/automation/layout";
 import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { Area, AutomationStore, LayoutKey, Spot, useAutomation } from "../../../stores/AutomationStore";
@@ -39,6 +38,13 @@ async function readWindowSize(): Promise<{ w: number; h: number; }> {
     const info = await call<{ w: number; h: number; minimized?: boolean; }>({ op: "info", pid });
     if (info.minimized) throw { stop: "Roblox is minimized. Restore it first." };
     return { w: info.w, h: info.h };
+}
+
+/** What the layout uses at the current window size, for headers. */
+export function layoutTitle({ source, preset, pickedAt }: ResolvedLayout): string {
+    if (source === "preset") return `Preset ${preset}`;
+    if (source === "user") return `Set up for ${pickedAt.w}x${pickedAt.h}`;
+    return NO_PRESET;
 }
 
 const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
@@ -71,8 +77,7 @@ export function GameLayoutSetup() {
     const [notice, setNotice] = React.useState<string | null>(null);
     const [seen, setSeen] = React.useState<{ title: string; detail: string; bad: boolean; } | null>(null);
 
-    const resolved = resolveLayout(layout);
-    const { w, h } = resolved.pickedAt;
+    const resolved = resolveLayout(layout, AutomationStore.currentSize());
     const edited = !!routines.find(r => r.id === TEMPLATE_ROUTINE_ID)?.edited;
 
     const check = async () => {
@@ -80,10 +85,9 @@ export function GameLayoutSetup() {
         setSeen(null);
         try {
             const size = await readWindowSize();
-            const same = !sizeMismatch(size, resolved.pickedAt);
-            setSeen(same
-                ? { title: `Your Roblox window is ${size.w}x${size.h}. It matches.`, detail: MAXIMIZE_HINT, bad: false }
-                : { title: `Your Roblox window is ${size.w}x${size.h}. Pick the points again at this size.`, detail: MAXIMIZE_HINT, bad: true });
+            AutomationStore.noteSize(size);
+            const problem = layoutProblem(AutomationStore.layout(), size);
+            setSeen({ title: `Your Roblox window is ${size.w}x${size.h}. ${problem ?? "It matches."}`, detail: MAXIMIZE_HINT, bad: !!problem });
         } catch (err) {
             setSeen({ title: "Could not check", detail: reason(err), bad: true });
         } finally {
@@ -100,6 +104,7 @@ export function GameLayoutSetup() {
             const value = kind === "spot" ? ("spot" in res ? res.spot : null) : ("area" in res ? res.area : null);
             if (!value) return;
             const size = await readWindowSize();
+            AutomationStore.noteSize(size);
             const out = applyPick(AutomationStore.layout(), key, value, size);
             AutomationStore.saveLayout(out.layout);
             setNotice(out.cleared ? `Your window is now ${size.w}x${size.h}. Points from another size were cleared; pick all of them again.` : null);
@@ -115,7 +120,7 @@ export function GameLayoutSetup() {
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ ...card, display: "flex", alignItems: "center", gap: 12, minHeight: 56 }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span style={{ ...labelText, color: seen?.bad ? COLORS.warning : COLORS.label }}>{seen?.title ?? `Set up for ${w}x${h}`}</span>
+                    <span style={{ ...labelText, color: (seen ? seen.bad : resolved.source === "none") ? COLORS.warning : COLORS.label }}>{seen?.title ?? layoutTitle(resolved)}</span>
                     <span style={descriptionText}>{seen?.detail ?? `${MAXIMIZE_HINT} Only looks at the window. It does not click or move the mouse.`}</span>
                 </div>
                 <Button size="small" variant="secondary" disabled={busy} onClick={check}>Check my window</Button>

@@ -29,6 +29,7 @@ import { Note } from "../../ui/Note";
 import { TriggerPill } from "../../ui/TriggerPill";
 import { TruncatedText } from "../../ui/TruncatedText";
 import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
+import { layoutTitle } from "./GameLayoutSetup";
 
 export type GroupKey = "windows" | "emulator";
 
@@ -267,9 +268,9 @@ function useSetupSteps(): Step[] {
     const { plans, items, layout } = useAutomation();
     const enter = useEnterStep();
 
-    const layoutBad = layoutProblem(layout);
-    const { pickedAt } = resolveLayout(layout);
-    const layoutStep = { done: !layoutBad, text: layoutBad ?? `Set up for ${pickedAt.w}x${pickedAt.h}` };
+    const size = AutomationStore.currentSize();
+    const layoutBad = layoutProblem(layout, size);
+    const layoutStep = { done: !layoutBad, text: layoutBad ?? layoutTitle(resolveLayout(layout, size)) };
 
     const badItem = items.map(item => ({ item, note: itemNote(item, isWaitedFor(plans, item.id)) })).find(x => x.note.warn);
     const itemsStep = items.length === 0 ? { done: false, text: "Add an item" }
