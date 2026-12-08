@@ -7,6 +7,7 @@
 import type { WinInputCommand } from "../../native";
 import { Native } from "../../utils";
 import { PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./disengage";
+import { overlayNote } from "./overlay";
 
 export type { Area, Grid, Spot, WinInputCommand } from "../../native";
 
@@ -25,5 +26,6 @@ export async function call<T>(cmd: WinInputCommand): Promise<T> {
     if (res.userMoved) throw { stop: USER_MOVED } satisfies Stop;
     if (res.stale) throw { stop: "superseded" } satisfies Stop;
     if (!res.ok) throw { stop: res.error ?? "The input helper failed." } satisfies Stop;
+    overlayNote(cmd, res);
     return res as T;
 }

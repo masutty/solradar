@@ -19,6 +19,7 @@ import { pruneKnownNames } from "./components/ui/idFilter/pruneKnownNames";
 import { openMessageDebugModal } from "./components/ui/MessageDebugModal";
 import { Logger } from "./logger";
 import { Snipe } from "./models/Snipe";
+import { startOverlay, stopOverlay } from "./services/automation/overlay";
 import { PendingActionStore } from "./services/ActionExecutor";
 import { startAutoBackup, stopAutoBackup } from "./services/BackupService";
 import { BiomeDetector } from "./services/BiomeDetector";
@@ -206,6 +207,7 @@ export default definePlugin({
 
     async start() {
         logger.info("Starting");
+        startOverlay();
 
         void ensureDailyVersionCheck();
         Promise.all([triggerStoreReady, SnipeStore.ready])
@@ -243,6 +245,7 @@ export default definePlugin({
         cancelBiomeDetection();
         stopLeaveWatch("plugin stopped");
         stopAutoBackup();
+        stopOverlay();
     },
 
     flux: {

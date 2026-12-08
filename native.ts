@@ -20,12 +20,13 @@ import { DATA_DIR } from "@main/utils/constants";
 import { Logger } from "@utils/Logger";
 import { createHash } from "crypto";
 import { ChildProcessWithoutNullStreams, exec as execCb, execFile as execFileCb, spawn } from "child_process";
-import { app, BrowserWindow, dialog, IpcMainInvokeEvent, shell } from "electron";
+import { app, BrowserWindow, dialog, IpcMainInvokeEvent, screen, shell } from "electron";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { promisify } from "util";
 
+import type { OverlayScene } from "./services/automation/overlayScene";
 import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
 import { buildRecoveryScript } from "./services/recoveryScript";
@@ -1045,6 +1046,75 @@ export async function inputHelperRunning(): Promise<boolean> {
 
 export async function stopWinInput(): Promise<void> {
     stopInputHost("Cancelled.");
+}
+
+// --- Overlay ---
+
+// Draws the scene in percent of the window, which covers the Roblox client area. Text goes in with textContent only.
+const OVERLAY_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font:600 11px Segoe UI,system-ui,sans-serif}
+.a{position:absolute;box-sizing:border-box}.t{position:absolute;white-space:nowrap;background:rgba(0,0,0,.72);padding:1px 5px;border-radius:3px}
+@keyframes ping{from{transform:scale(.4);opacity:1}to{transform:scale(1.6);opacity:0}}
+</style></head><body><div id="r"></div><script>
+const C={p:"#5eead4",e:"#a78bfa",t:"#fbbf24",c:"#f472b6"};
+function el(css,text,color){const d=document.createElement("div");d.className=text===undefined?"a":"t";d.style.cssText=css;if(text!==undefined){d.textContent=text;d.style.color=color;}return d;}
+function at(x,y){return "left:"+x+"%;top:"+y+"%;";}
+window.draw=function(s){const r=document.getElementById("r");r.replaceChildren();
+for(const p of s.points){if(p.w!==undefined){r.append(el(at(p.x,p.y)+"width:"+p.w+"%;height:"+p.h+"%;border:1.5px dashed "+C.p+";border-radius:3px"));r.append(el(at(p.x,p.y)+"transform:translateY(-100%)",p.label,C.p));}
+else{r.append(el(at(p.x,p.y)+"width:10px;height:10px;margin:-5px;border:2px solid "+C.p+";border-radius:50%"));r.append(el("left:calc("+p.x+"% + 8px);top:calc("+p.y+"% - 8px)",p.label,C.p));}}
+for(const p of s.pixels){r.append(el(at(p.x,p.y)+"width:14px;height:14px;margin:-7px;border:2px solid "+C.e+";background:"+p.rgb));r.append(el("left:calc("+p.x+"% + 10px);top:calc("+p.y+"% - 8px)",p.label,C.e));}
+const g=s.target;if(g){const pt=g.w===0;r.append(el(pt?at(g.x,g.y)+"width:16px;height:16px;margin:-8px;border:2.5px solid "+C.t+";border-radius:50%":at(g.x,g.y)+"width:"+g.w+"%;height:"+g.h+"%;border:2.5px solid "+C.t+";border-radius:4px"));
+const b=el("left:"+g.x+"%;top:calc("+(g.y+g.h)+"% + 10px);display:flex;flex-direction:column;gap:2px;border:1px solid "+C.t+";border-radius:6px;padding:4px 8px","",C.t);b.textContent="";
+const h=document.createElement("span");h.textContent=g.title;const v=document.createElement("span");v.textContent=g.read;v.style.cssText="color:#e5e7eb;font:500 11px Consolas,monospace";b.append(h,v);r.append(b);}
+const k=s.click;if(k){r.append(el(at(k.x,k.y)+"width:32px;height:32px;margin:-16px;border:3px solid "+C.c+";border-radius:50%;animation:ping 1.1s cubic-bezier(.2,0,0,1) 3"));r.append(el(at(k.x,k.y)+"width:8px;height:8px;margin:-4px;background:"+C.c+";border-radius:50%"));r.append(el("left:calc("+k.x+"% + 14px);top:calc("+k.y+"% + 8px)",k.label,C.c));}
+const st=s.status;if(st){const b=el("right:1.2%;top:2%;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:8px;min-width:200px","","#f2f3f5");b.textContent="";
+const t=document.createElement("span");t.textContent=(st.state==="running"?"● ":"○ ")+st.title;t.style.cssText="font-size:12px;color:"+(st.state==="running"?"#34d399":"#9ca3af");
+const a=document.createElement("span");a.textContent=st.step;a.style.cssText="color:#d1d5db;font-weight:500";const m=document.createElement("span");m.textContent=st.meta;m.style.cssText="color:#9ca3af;font:500 11px Consolas,monospace";b.append(t,a,m);r.append(b);}};
+</script></body></html>`;
+
+let overlay: BrowserWindow | null = null;
+let overlayLoaded: Promise<unknown> | null = null;
+
+function ensureOverlay(): BrowserWindow {
+    if (overlay && !overlay.isDestroyed()) return overlay;
+    const win = new BrowserWindow({
+        show: false, frame: false, transparent: true, backgroundColor: "#00000000", focusable: false, skipTaskbar: true,
+        resizable: false, movable: false, minimizable: false, maximizable: false, hasShadow: false, alwaysOnTop: true,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true },
+    });
+    win.setIgnoreMouseEvents(true);
+    // Keeps it out of every screen capture, so the routine never reads it
+    win.setContentProtection(true);
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", e => e.preventDefault());
+    overlayLoaded = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(OVERLAY_HTML)).catch(() => { });
+    win.on("closed", () => { if (overlay === win) { overlay = null; overlayLoaded = null; } });
+    overlay = win;
+    return win;
+}
+
+/** Shows the overlay over a client area in physical pixels, without focus, and draws the scene. */
+export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, scene: OverlayScene): Promise<void> {
+    if (process.platform !== "win32" || rect.w <= 0 || rect.h <= 0) return;
+    const win = ensureOverlay();
+    const dip = screen.screenToDipRect(null, { x: rect.x, y: rect.y, width: rect.w, height: rect.h });
+    const b = win.getBounds();
+    if (b.x !== dip.x || b.y !== dip.y || b.width !== dip.width || b.height !== dip.height) win.setBounds(dip);
+    await overlayLoaded;
+    if (win.isDestroyed()) return;
+    await win.webContents.executeJavaScript(`window.draw(${JSON.stringify(scene)})`, false).catch(() => { });
+    if (!win.isVisible()) win.showInactive();
+}
+
+export async function overlayHide(): Promise<void> {
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.hide();
+}
+
+export async function overlayClose(): Promise<void> {
+    if (overlay && !overlay.isDestroyed()) overlay.destroy();
+    overlay = null;
+    overlayLoaded = null;
 }
 
 export async function listAdbDevices(

@@ -564,6 +564,15 @@ function useInputAutomationGroups(): GroupEntry[] {
                 { id: "history", label: "Run history", group: "Activity", entries: [
                     { key: "automationHistoryList", search: "run history log pictures screenshots routine runs copy", node: <RunHistoryList /> },
                 ] },
+                { id: "overlay", label: "Overlay", group: "Activity", entries: [
+                    { id: "winOverlay", label: "Show the overlay", description: "Draws on top of Roblox what the routine looks at and clicks. It never takes clicks and stays out of the pictures the routine takes. It only shows while Roblox is in front, and after a snipe or a test started the input helper." },
+                    { id: "winOverlayAlways", label: "Also when no routine runs", description: "Keeps it on while Roblox is in front, so you can check the points before a run." },
+                    { id: "winOverlayPoints", label: "Layout points", description: "Every spot and area, with its name." },
+                    { id: "winOverlayTarget", label: "What it waits for", description: "The area the current step reads, and what it read." },
+                    { id: "winOverlayClicks", label: "Clicks", description: "A ring where each click lands." },
+                    { id: "winOverlayEnter", label: "Enter game pixels", description: "The pixels that tell the Play screen from the game." },
+                    { id: "winOverlayStatus", label: "Status", description: "Routine, step and time in a corner." },
+                ] },
                 { id: "advanced", label: "Advanced", tech: true, group: "Other", entries: [
                     { id: "winMaximize", label: "Maximize the window", description: "Maximizes the Roblox window before looking and clicking, so everything is always in the same place." },
                     { id: "winPlayDelayMs", label: "Blind click: delay before the first click (ms)", description: "Only used when no pixels are picked. Wait after Roblox connects for the title screen to load.", tech: true },

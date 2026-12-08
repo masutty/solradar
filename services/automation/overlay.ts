@@ -1,0 +1,111 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import type { WinInputCommand } from "../../native";
+import { settings } from "../../settings";
+import { AutomationStore } from "../../stores/AutomationStore";
+import { Native } from "../../utils";
+import { resolveEnterGame } from "./enterPixels";
+import { resolveLayout } from "./layout";
+import { buildScene, OverlayScene, seenOf } from "./overlayScene";
+import { routineRun } from "./RoutineRunState";
+
+const TICK_MS = 400;
+const CLICK_MS = 2500;
+const FIND_PID_MS = 5000;
+
+let timer: ReturnType<typeof setInterval> | null = null;
+let busy = false;
+let shown = false;
+let lastDrawn = "";
+let pid: number | null = null;
+let lastFind = 0;
+let target: OverlayScene["target"] = null;
+let click: (NonNullable<OverlayScene["click"]> & { at: number; }) | null = null;
+
+/** Notes a command the input helper ran, so the overlay can show what it looked at or clicked. */
+export function overlayNote(cmd: WinInputCommand, res: any): void {
+    if ("pid" in cmd) pid = cmd.pid;
+    if (!settings.store.winOverlay) return;
+    const seen = seenOf(cmd, res, routineRun.get().step);
+    if (!seen) return;
+    if ("target" in seen) target = seen.target;
+    else click = { ...seen.click, at: Date.now() };
+}
+
+async function hide() {
+    lastDrawn = "";
+    if (!shown) return;
+    shown = false;
+    await Native.overlayHide();
+}
+
+async function robloxPid(): Promise<number | null> {
+    if (pid !== null || Date.now() - lastFind < FIND_PID_MS) return pid;
+    lastFind = Date.now();
+    const found = await Native.findRobloxProcesses();
+    return found.ok && found.processes.length ? found.processes[0].pid : null;
+}
+
+const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+
+async function tick() {
+    const s = settings.store;
+    const run = routineRun.get();
+    const running = run.status === "running";
+    if (!running) target = null;
+    // Asking must never start the helper: a helper that starts while a run begins would drop that run's commands
+    if (!s.winOverlay || (!running && !s.winOverlayAlways) || !await Native.inputHelperRunning()) return hide();
+
+    const id = await robloxPid();
+    if (id === null) return hide();
+    const info = await Native.winInput({ op: "info", pid: id });
+    if (!info.ok || !info.found) {
+        pid = null;
+        return hide();
+    }
+    // Only over the game itself, so it never floats over another app
+    if (info.minimized || !info.foreground || info.w <= 0 || info.h <= 0) return hide();
+
+    const size = { w: info.w, h: info.h };
+    const layout = resolveLayout(AutomationStore.layout(), size);
+    if (click && Date.now() - click.at > CLICK_MS) click = null;
+    const status = running
+        ? { state: "running" as const, title: `${run.routineName}${run.round ? ` · round ${run.round}` : ""}`, step: run.step, meta: run.startedAt ? clock(Date.now() - run.startedAt) : "" }
+        : {
+            state: "idle" as const, title: "No run", step: `Roblox ${size.w}x${size.h}`,
+            meta: layout.source === "preset" ? `Points from preset ${layout.preset}` : layout.source === "user" ? "Your points" : "No points for this size",
+        };
+    const scene = buildScene({
+        layers: { points: s.winOverlayPoints, target: s.winOverlayTarget, clicks: s.winOverlayClicks, enter: s.winOverlayEnter, status: s.winOverlayStatus },
+        layout: layout.source === "none" ? null : layout,
+        enter: resolveEnterGame(AutomationStore.enterGame(), size),
+        target,
+        click: click && { x: click.x, y: click.y, label: click.label },
+        status,
+    });
+
+    const key = JSON.stringify([info.x, info.y, info.w, info.h, scene]);
+    if (key === lastDrawn && shown) return;
+    lastDrawn = key;
+    shown = true;
+    await Native.overlayShow({ x: info.x, y: info.y, w: info.w, h: info.h }, scene);
+}
+
+export function startOverlay(): void {
+    timer ??= setInterval(() => {
+        if (busy) return;
+        busy = true;
+        tick().catch(() => { }).finally(() => { busy = false; });
+    }, TICK_MS);
+}
+
+export function stopOverlay(): void {
+    if (timer) clearInterval(timer);
+    timer = null;
+    shown = false;
+    void Native.overlayClose();
+}

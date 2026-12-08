@@ -287,6 +287,23 @@ export const settings = definePluginSettings({
         default: false,
         hidden: true,
     },
+    winOverlay: {
+        type: OptionType.BOOLEAN,
+        description: "Draws what the routine looks at on top of Roblox, for finding problems.",
+        default: false,
+        hidden: true,
+    },
+    winOverlayAlways: {
+        type: OptionType.BOOLEAN,
+        description: "Also shows the overlay when no routine runs.",
+        default: false,
+        hidden: true,
+    },
+    winOverlayPoints: { type: OptionType.BOOLEAN, description: "Overlay layer: layout points.", default: true, hidden: true },
+    winOverlayTarget: { type: OptionType.BOOLEAN, description: "Overlay layer: what the step waits for.", default: true, hidden: true },
+    winOverlayClicks: { type: OptionType.BOOLEAN, description: "Overlay layer: clicks.", default: true, hidden: true },
+    winOverlayEnter: { type: OptionType.BOOLEAN, description: "Overlay layer: enter game pixels.", default: false, hidden: true },
+    winOverlayStatus: { type: OptionType.BOOLEAN, description: "Overlay layer: status.", default: true, hidden: true },
     winMaximize: {
         type: OptionType.BOOLEAN,
         description: "Maximize the Roblox window before clicking, so the Play button is always in the same place.",
