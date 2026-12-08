@@ -1023,7 +1023,7 @@ async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise
         // Nothing to turn off when no helper runs, and disarming must not start one
         if (cmd.op === "disarm" && !inputHost) return JSON.stringify({ ok: true });
         if (onlyIfRunning && !inputHost) return JSON.stringify({ ok: true, found: false, noHelper: true });
-        if (!LOOK_ONLY_OPS.has(cmd.op)) endOverlayEdit();
+        if (!LOOK_ONLY_OPS.has(cmd.op) || (overlayShots && cmd.op !== "overlayCatch")) endOverlayEdit();
         await ensureInputHost();
         const runId = "runId" in cmd ? cmd.runId : undefined;
         if (runId !== undefined && runId !== currentRunId) {
@@ -1089,39 +1089,90 @@ const t=document.createElement("span");t.textContent=(st.state==="running"?"● 
 const a=document.createElement("span");a.textContent=st.step;a.style.cssText="color:#d1d5db;font-weight:500";const m=document.createElement("span");m.textContent=st.meta;m.style.cssText="color:#9ca3af;font:500 11px Consolas,monospace";b.append(t,a,m);r.append(b);}};
 let finish=null;
 window.cancelEdit=function(){if(finish)finish({action:"cancel"});};
-window.edit=function(d){document.getElementById("r").replaceChildren();return new Promise(res=>{
-const E=document.createElement("div");E.style.cssText="position:absolute;inset:0;background:rgba(0,0,0,.18);outline:2px solid rgba(88,101,242,.85);outline-offset:-2px";document.body.append(E);
-const orig={};for(const p of d.points)orig[p.key]={...p};let pts=d.points.map(p=>({...p}));let drag=null;let toastT=0;
+window.edit=function(d){document.getElementById("r").replaceChildren();document.title="shots:0";return new Promise(res=>{
+const F="Segoe UI,system-ui,sans-serif";
+const mk=(tag,css,text)=>{const e=document.createElement(tag);if(css)e.style.cssText=css;if(text!==undefined)e.textContent=text;return e;};
+const E=mk("div","position:absolute;inset:0;background:rgba(0,0,0,.18);outline:2px solid rgba(88,101,242,.85);outline-offset:-2px");document.body.append(E);
+const W=d.px.w,H=d.px.h;
+const orig={};for(const p of d.points)orig[p.key]={...p};let pts=d.points.map(p=>({...p}));
+let drag=null,sel=null,hidden={},shots=false,toastT=0,nudgeT=0,nudged=false;
 const r2=n=>Math.round(n*100)/100;const same=(a,b)=>a.x===b.x&&a.y===b.y&&a.w===b.w&&a.h===b.h;
-const bar=document.createElement("div");bar.style.cssText="position:absolute;left:50%;top:2%;transform:translateX(-50%);background:#1e1f22;border-radius:10px;padding:8px;display:flex;align-items:center;gap:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.5);z-index:10;font:600 13px Segoe UI,system-ui,sans-serif";
-const info=document.createElement("div");info.style.cssText="display:flex;flex-direction:column;padding:0 6px";const t1=document.createElement("span");t1.textContent="Editing points · "+d.size;t1.style.color="#f2f3f5";const t2=document.createElement("span");t2.style.cssText="font:500 11.5px Segoe UI,system-ui;color:#949ba4";info.append(t1,t2);
-const btn=(label,primary,fn)=>{const b=document.createElement("button");b.textContent=label;b.style.cssText="border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px Segoe UI,system-ui;"+(primary?"background:#5865f2;color:#fff":"background:#2b2d31;color:#dbdee1");b.onclick=fn;return b;};
-const toast=document.createElement("div");toast.style.cssText="position:absolute;left:50%;bottom:4%;transform:translateX(-50%);background:#1e1f22;color:#f2f3f5;border-radius:8px;padding:8px 14px;font:500 13px Segoe UI,system-ui;box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none;z-index:10";
-const say=m=>{toast.textContent=m;toast.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>toast.style.display="none",2000);};
-const close=out=>{finish=null;removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();res(out);};
-finish=close;
-const key=e=>{if(e.key==="Escape")close({action:"cancel"});};addEventListener("keydown",key);
-bar.append(info,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
-document.body.append(bar,toast);
+const colOf=p=>p.key===sel?"#fbbf24":!same(p,orig[p.key])?"#7c8cff":p.guessed?"#f87171":"#5eead4";
+const pxOf=p=>Math.round(p.x/100*W)+", "+Math.round(p.y/100*H)+" px"+(p.w!==undefined?" · "+Math.round(p.w/100*W)+" x "+Math.round(p.h/100*H):"");
+const pctOf=p=>p.x+"%, "+p.y+"%"+(p.w!==undefined?" · "+p.w+" by "+p.h:"");
 const pct=e=>({x:e.clientX/innerWidth*100,y:e.clientY/innerHeight*100});
-const layer=document.createElement("div");layer.style.cssText="position:absolute;inset:0";E.append(layer);
-function draw(){layer.replaceChildren();let changed=0;
-pts.forEach((p,i)=>{const moved=!same(p,orig[p.key]);if(moved)changed++;const col=moved?"#7c8cff":p.guessed?"#f87171":"#5eead4";
-const lab=document.createElement("span");lab.textContent=p.guessed&&!moved?p.label+" (not picked, guessed)":p.label;lab.style.cssText="position:absolute;white-space:nowrap;background:rgba(0,0,0,.75);padding:1px 6px;border-radius:3px;font:600 10.5px Segoe UI,system-ui;pointer-events:none;color:"+col;
-if(p.w!==undefined){const b=document.createElement("div");b.style.cssText="position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:"+p.w+"%;height:"+p.h+"%;border:2px "+(moved?"solid":"dashed")+" "+col+";border-radius:3px;cursor:grab;background:"+(moved?"rgba(124,140,255,.12)":"transparent");
+const bar=mk("div","position:absolute;left:50%;top:2%;transform:translateX(-50%);background:#1e1f22;border-radius:10px;padding:8px;display:flex;align-items:center;gap:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.5);z-index:10;font:600 13px "+F);
+const info=mk("div","display:flex;flex-direction:column;padding:0 6px");const t2=mk("span","font:500 11.5px "+F+";color:#949ba4");info.append(mk("span","color:#f2f3f5","Editing points · "+d.size),t2);
+const btn=(label,primary,fn)=>{const b=mk("button","border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px "+F+";"+(primary?"background:#5865f2;color:#fff":"background:#2b2d31;color:#dbdee1"),label);b.onclick=fn;return b;};
+const toast=mk("div","position:absolute;left:50%;bottom:4%;transform:translateX(-50%);background:#1e1f22;color:#f2f3f5;border-radius:8px;padding:8px 14px;font:500 13px "+F+";box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none;z-index:12");
+const say=m=>{toast.textContent=m;toast.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>toast.style.display="none",2500);};
+const shotBtn=btn("",false,()=>{shots=!shots;document.title="shots:"+(shots?1:0);paintShot();say(shots?"Screenshots show the editor until it closes.":"The editor is out of screenshots again.");});
+const paintShot=()=>{shotBtn.textContent=shots?"In screenshots: on":"In screenshots: off";shotBtn.style.background=shots?"#23a55a":"#2b2d31";shotBtn.style.color=shots?"#fff":"#dbdee1";};paintShot();
+const panel=mk("div","position:absolute;left:1%;top:9%;width:250px;max-height:84%;overflow:auto;background:rgba(30,31,34,.96);border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 24px rgba(0,0,0,.5);padding:8px;display:flex;flex-direction:column;gap:2px;z-index:10;font:500 13px "+F);
+const head=mk("div","display:flex;align-items:center;gap:6px;padding:2px 6px 6px;cursor:move");
+const all=mk("button","border:0;border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer;background:#2b2d31;color:#dbdee1;font:600 12px "+F,"Show all");all.onclick=()=>{hidden={};draw();};
+head.append(mk("span","flex:1;font:700 12px "+F+";letter-spacing:.04em;text-transform:uppercase;color:#949ba4","Points"),all);
+head.onpointerdown=e=>{if(e.target===all)return;e.preventDefault();const r=panel.getBoundingClientRect();drag={kind:"panel",dx:e.clientX-r.left,dy:e.clientY-r.top};};
+const list=mk("div","display:flex;flex-direction:column;gap:2px");
+const fName=mk("span","font:700 12px "+F+";color:#f2f3f5"),fPx=mk("span","font:500 11.5px Consolas,monospace;color:#b5bac1"),fPct=mk("span","font:500 11px Consolas,monospace;color:#949ba4");
+const foot=mk("div","border-top:1px solid rgba(255,255,255,.08);margin-top:6px;padding:8px 6px 2px;display:flex;flex-direction:column;gap:4px");
+foot.append(fName,fPx,fPct,mk("span","font:500 11.5px "+F+";color:#949ba4","Arrows move 1 px, Shift 10 px. Click a name to show only that point."));
+panel.append(head,list,foot);
+const EYE='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const NOEYE='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.7 0 3.2-.5 4.5-1.1"/></svg>';
+const img=new Image();let imgOk=false;if(d.shot){img.onload=()=>{imgOk=true;};img.src="data:image/png;base64,"+d.shot;}
+const lp=mk("div","position:absolute;display:none;flex-direction:column;align-items:center;gap:4px;pointer-events:none;z-index:11");
+const cv=document.createElement("canvas");cv.width=168;cv.height=168;cv.style.cssText="width:168px;height:168px;border-radius:50%;box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(0,0,0,.6),0 8px 24px rgba(0,0,0,.5);background:#111";
+const lt=mk("div","background:rgba(0,0,0,.85);color:#f2f3f5;font:500 11px Consolas,monospace;padding:4px 8px;border-radius:5px;white-space:nowrap");lp.append(cv,lt);
+const hex=v=>v.toString(16).padStart(2,"0");
+function loupe(){const cur=pts.find(p=>p.key===sel);if(!cur||!(drag&&drag.kind!=="panel"||nudged)){lp.style.display="none";return;}
+const sz=drag&&drag.kind==="size";const ax=sz?cur.x+cur.w:cur.x,ay=sz?cur.y+cur.h:cur.y;const px=Math.round(ax/100*W),py=Math.round(ay/100*H);
+const g=cv.getContext("2d");g.imageSmoothingEnabled=false;g.fillStyle="#111";g.fillRect(0,0,168,168);let rgb="";
+if(imgOk){g.drawImage(img,px-10,py-10,21,21,0,0,168,168);try{const c=g.getImageData(84,84,1,1).data;rgb=" #"+hex(c[0])+hex(c[1])+hex(c[2]);}catch{}
+g.strokeStyle="rgba(0,0,0,.25)";g.lineWidth=1;for(let i=8;i<168;i+=8){g.beginPath();g.moveTo(i+.5,0);g.lineTo(i+.5,168);g.moveTo(0,i+.5);g.lineTo(168,i+.5);g.stroke();}}
+else{g.fillStyle="#9ca3af";g.font="500 11px "+F;g.textAlign="center";g.fillText("No picture of the game",84,88);}
+g.strokeStyle="rgba(255,80,80,.9)";g.beginPath();g.moveTo(84.5,0);g.lineTo(84.5,78);g.moveTo(84.5,90);g.lineTo(84.5,168);g.moveTo(0,84.5);g.lineTo(78,84.5);g.moveTo(90,84.5);g.lineTo(168,84.5);g.stroke();
+g.strokeStyle="#fff";g.lineWidth=1.5;g.strokeRect(79.5,79.5,9,9);
+lt.textContent=px+", "+py+" px  "+r2(ax)+"%, "+r2(ay)+"%"+rgb;
+const lx=ax/100*innerWidth,ly=ay/100*innerHeight;lp.style.left=(lx+(ax>70?-200:30))+"px";lp.style.top=(ly+(ay>60?-230:30))+"px";lp.style.display="flex";}
+const layer=mk("div","position:absolute;inset:0");E.append(layer);
+const grab=(p,i,kind)=>e=>{e.preventDefault();e.stopPropagation();sel=p.key;const c=pct(e);drag=kind==="move"?{i,kind,dx:c.x-p.x,dy:c.y-p.y}:{i,kind};draw();};
+function draw(){layer.replaceChildren();let changed=0;const spots=[];
+pts.forEach((p,i)=>{const moved=!same(p,orig[p.key]);if(moved)changed++;if(hidden[p.key])return;const col=colOf(p),isSel=p.key===sel;
+const lab=mk("span","position:absolute;white-space:nowrap;background:rgba(0,0,0,.75);padding:1px 6px;border-radius:3px;font:600 10.5px "+F+";pointer-events:none;color:"+col,p.guessed&&!moved?p.label+" (not picked, guessed)":p.label);
+if(p.w!==undefined){const b=mk("div","position:absolute;box-sizing:border-box;left:"+p.x+"%;top:"+p.y+"%;width:"+p.w+"%;height:"+p.h+"%;border:2px "+(moved||isSel?"solid":"dashed")+" "+col+";border-radius:3px;pointer-events:none;background:"+(moved?"rgba(124,140,255,.10)":"transparent"));
+for(const s of ["left:-6px;right:-6px;top:-6px;height:10px","left:-6px;right:-6px;bottom:-6px;height:10px","left:-6px;top:-6px;bottom:-6px;width:10px","right:-6px;top:-6px;bottom:-6px;width:10px"]){const s2=mk("div","position:absolute;cursor:grab;pointer-events:auto;"+s);s2.onpointerdown=grab(p,i,"move");b.append(s2);}
 lab.style.left="-2px";lab.style.bottom="100%";lab.style.marginBottom="3px";b.append(lab);
-const h=document.createElement("div");h.style.cssText="position:absolute;right:-7px;bottom:-7px;width:12px;height:12px;border-radius:3px;cursor:nwse-resize;box-shadow:0 0 0 2px rgba(0,0,0,.6);background:"+col;b.append(h);
-b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const c=pct(e);drag={i,kind:"move",dx:c.x-p.x,dy:c.y-p.y};};
-h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);drag={i,kind:"size"};};layer.append(b);}
-else{const b=document.createElement("div");b.style.cssText="position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:18px;height:18px;margin:-9px;border-radius:50%;cursor:grab;background:rgba(0,0,0,.35);border:2.5px solid "+col;
-b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const c=pct(e);drag={i,kind:"move",dx:c.x-p.x,dy:c.y-p.y};};
-lab.style.left="calc("+p.x+"% + 12px)";lab.style.top="calc("+p.y+"% - 9px)";layer.append(b,lab);}});
-t2.textContent=changed?changed+" changed, not saved":"Drag a point, or pull a corner to resize";}
-const mv=e=>{if(!drag)return;const c=pct(e);const p=pts[drag.i];
+const h=mk("div","position:absolute;right:-8px;bottom:-8px;width:12px;height:12px;border-radius:3px;cursor:nwse-resize;pointer-events:auto;box-shadow:0 0 0 2px rgba(0,0,0,.6);background:"+col);h.onpointerdown=grab(p,i,"size");b.append(h);layer.append(b);}
+else{const b=mk("div","position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:20px;height:20px;margin:-10px;box-sizing:border-box;border-radius:50%;cursor:grab;border:2.5px solid "+col+(isSel?";box-shadow:0 0 0 3px rgba(251,191,36,.35)":""));b.onpointerdown=grab(p,i,"move");
+const dot=mk("div","position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:2px;height:2px;margin:-1px;pointer-events:none;background:"+col);
+lab.style.left="calc("+p.x+"% + 13px)";lab.style.top="calc("+p.y+"% - 10px)";spots.push(b,dot,lab);}});
+layer.append(...spots);
+t2.textContent=changed?changed+" changed, not saved":"Drag a point, or pull a corner to resize";
+list.replaceChildren();for(const p of pts){const on=!hidden[p.key];
+const row=mk("div","display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;cursor:pointer;min-height:30px"+(p.key===sel?";background:rgba(88,101,242,.22)":""));
+const eye=mk("button","width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:#b5bac1;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0");eye.innerHTML=on?EYE:NOEYE;eye.title=(on?"Hide ":"Show ")+p.label;
+eye.onclick=e=>{e.stopPropagation();hidden={...hidden,[p.key]:on};draw();};
+row.append(eye,mk("span","width:8px;height:8px;flex-shrink:0;box-sizing:border-box;border-radius:"+(p.w===undefined?"50%":"2px")+";border:1.5px solid "+colOf(p)),mk("span","flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:"+(on?"#f2f3f5":"#6d6f78"),p.label));
+row.onclick=()=>{sel=p.key;hidden={};for(const q of pts)if(q.key!==p.key)hidden[q.key]=true;draw();};list.append(row);}
+const cur=pts.find(p=>p.key===sel);fName.textContent=cur?cur.label:"Nothing selected";fPx.textContent=cur?pxOf(cur):"Click a point or a name";fPct.textContent=cur?pctOf(cur):"";
+loupe();}
+const close=out=>{finish=null;document.title="shots:0";clearTimeout(nudgeT);removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();panel.remove();lp.remove();res(out);};
+finish=close;
+const key=e=>{if(e.key==="Escape"){close({action:"cancel"});return;}
+const n=e.shiftKey?10:1;const m={ArrowLeft:[-n,0],ArrowRight:[n,0],ArrowUp:[0,-n],ArrowDown:[0,n]}[e.key];const p=pts.find(q=>q.key===sel);if(!m||!p)return;e.preventDefault();
+p.x=r2(Math.max(0,Math.min(100-(p.w||0),p.x+m[0]*100/W)));p.y=r2(Math.max(0,Math.min(100-(p.h||0),p.y+m[1]*100/H)));
+nudged=true;clearTimeout(nudgeT);nudgeT=setTimeout(()=>{nudged=false;loupe();},1200);draw();};
+addEventListener("keydown",key);
+const mv=e=>{if(!drag)return;if(drag.kind==="panel"){panel.style.left=Math.max(0,e.clientX-drag.dx)+"px";panel.style.top=Math.max(0,e.clientY-drag.dy)+"px";return;}
+const c=pct(e);const p=pts[drag.i];
 if(drag.kind==="move"){p.x=r2(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.y=r2(Math.max(0,Math.min(100-(p.h||0),c.y-drag.dy)));}
 else{p.w=r2(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=r2(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();};
-const upf=()=>{drag=null;};addEventListener("pointermove",mv);addEventListener("pointerup",upf);
-draw();});};
+const upf=()=>{if(drag){drag=null;loupe();}};addEventListener("pointermove",mv);addEventListener("pointerup",upf);
+bar.append(info,shotBtn,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
+document.body.append(bar,panel,lp,toast);
+draw();
+if(d.covered)say("Something covered Roblox when this opened, so the zoom may show it.");});};
 </script></body></html>`;
 
 let overlay: BrowserWindow | null = null;
@@ -1163,11 +1214,21 @@ function ensureOverlay(): BrowserWindow {
 }
 
 let overlayEditing = false;
+// The user let the editor show in screenshots. Only while editing, and anything the helper does first ends it.
+let overlayShots = false;
+
+function protectOverlay(win: BrowserWindow): void {
+    if (!overlayShots) return;
+    overlayShots = false;
+    win.setContentProtection(true);
+    overlayBlocked = captureExclusion(win);
+}
 
 // Before anything reaches the game the overlay goes back to letting clicks through, so a click never lands on it
 function endOverlayEdit(): void {
     if (!overlayEditing || !overlay || overlay.isDestroyed()) return;
     overlayEditing = false;
+    protectOverlay(overlay);
     overlay.setIgnoreMouseEvents(true);
     overlay.setFocusable(false);
     overlay.hide();
@@ -1178,7 +1239,7 @@ export type OverlayEditPoint = { key: string; label: string; guessed: boolean; x
 export type OverlayEditResult = { action: "save"; points: Record<string, { x: number; y: number; w?: number; h?: number; }>; } | { action: "cancel"; } | { action: "blocked"; reason: string; };
 
 /** Lets the user drag and resize the points over the game. Ends with Save or Cancel, or by itself before the input helper does anything to the game. */
-export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, data: { points: OverlayEditPoint[]; preset: Record<string, { x: number; y: number; w?: number; h?: number; }> | null; size: string; }): Promise<OverlayEditResult> {
+export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, data: { pid: number; points: OverlayEditPoint[]; preset: Record<string, { x: number; y: number; w?: number; h?: number; }> | null; size: string; }): Promise<OverlayEditResult> {
     if (process.platform !== "win32") return { action: "blocked", reason: "Windows only." };
     if (overlayEditing) return { action: "blocked", reason: "The points are already being edited." };
     if (rect.w <= 0 || rect.h <= 0) return { action: "blocked", reason: "The Roblox window has no size." };
@@ -1188,6 +1249,9 @@ export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: n
     win.setBounds(screen.screenToDipRect(null, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }));
     await overlayLoaded;
     if (win.isDestroyed()) return { action: "cancel" };
+    // A look only, for the zoom. It copies the screen and never focuses Roblox or moves the cursor.
+    const shot = await queueInput({ op: "snapshot", pid: data.pid, look: true, save: true }, true).catch(() => null);
+    const page = { points: data.points, preset: data.preset, size: data.size, px: { w: rect.w, h: rect.h }, shot: shot?.ok && shot.png ? shot.png : null, covered: shot?.ok && shot.visible === false };
 
     overlayEditing = true;
     win.setIgnoreMouseEvents(false);
@@ -1210,11 +1274,23 @@ export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: n
         endOverlayEdit();
         return { action: "blocked", reason: "The overlay stopped taking the clicks, so edit mode was closed." };
     }
+    const onTitle = (_e: unknown, title: string) => {
+        if (!overlayEditing || win.isDestroyed()) return;
+        if (title === "shots:1" && !overlayShots) {
+            overlayShots = true;
+            win.setContentProtection(false);
+        } else if (title !== "shots:1") protectOverlay(win);
+    };
+    win.webContents.on("page-title-updated", onTitle);
     try {
-        return await win.webContents.executeJavaScript(`window.edit(${JSON.stringify(data)})`, true);
+        return await win.webContents.executeJavaScript(`window.edit(${JSON.stringify(page)})`, true);
     } catch {
         return { action: "cancel" };
     } finally {
+        if (!win.isDestroyed()) {
+            win.webContents.removeListener("page-title-updated", onTitle);
+            protectOverlay(win);
+        }
         if (overlayEditing) {
             overlayEditing = false;
             if (!win.isDestroyed()) {
@@ -1256,6 +1332,7 @@ export async function overlayHide(): Promise<void> {
 
 export async function overlayClose(): Promise<void> {
     overlayEditing = false;
+    overlayShots = false;
     if (overlay && !overlay.isDestroyed()) overlay.destroy();
     overlay = null;
     overlayLoaded = null;

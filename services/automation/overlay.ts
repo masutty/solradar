@@ -141,7 +141,7 @@ export async function editPointsOnScreen(): Promise<string> {
     editing = true;
     await hide();
     try {
-        const res = await Native.overlayEdit({ x: info.x, y: info.y, w: info.w, h: info.h }, { points, preset, size: `${size.w}x${size.h}` });
+        const res = await Native.overlayEdit({ x: info.x, y: info.y, w: info.w, h: info.h }, { pid: found.processes[0].pid, points, preset, size: `${size.w}x${size.h}` });
         if (res.action === "blocked") return res.reason;
         if (res.action === "cancel") return "Closed without saving.";
         const next = layoutFromEdit(res.points as any, preset, size, guessed);
