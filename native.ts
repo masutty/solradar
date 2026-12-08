@@ -938,6 +938,8 @@ export type WinInputCommand =
     // Encodes the frame of the last snapshot, scaled to width `w`, as a JPEG. Only reads memory.
     | { op: "frameJpeg"; w: number; q: number; runId?: number; }
     | { op: "ocrStatus"; }
+    // Makes the overlay window take every click, for edit mode. Only touches that window.
+    | { op: "overlayCatch"; hwnd: string; }
     // Looks for a Roblox purchase window without latching. For the check button.
     | { op: "purchaseCheck"; pid: number; runId?: number; };
 
@@ -1011,7 +1013,7 @@ export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Pro
 }
 
 // These never touch the game, so they may run while the points are edited on screen
-const LOOK_ONLY_OPS = new Set<WinInputCommand["op"]>(["info", "idleInfo", "ocrStatus", "purchaseCheck"]);
+const LOOK_ONLY_OPS = new Set<WinInputCommand["op"]>(["info", "idleInfo", "ocrStatus", "purchaseCheck", "overlayCatch"]);
 
 // With `onlyIfRunning`, answers not found instead of starting the helper. Checked in the queue, so a helper that stops meanwhile is not restarted.
 async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise<any> {
@@ -1190,8 +1192,24 @@ export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: n
     overlayEditing = true;
     win.setIgnoreMouseEvents(false);
     win.setFocusable(true);
+    // Electron keeps a transparent window layered, which lets clicks through to the game. Edit mode opens only once that is off.
+    const hwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString();
+    const catches = async () => {
+        const res = await queueInput({ op: "overlayCatch", hwnd }, true);
+        return res.ok && typeof res.exStyle === "number" && (res.exStyle & 0x80020) === 0;
+    };
+    if (!await catches()) {
+        overlayEditing = false;
+        win.setIgnoreMouseEvents(true);
+        win.setFocusable(false);
+        return { action: "blocked", reason: "Could not make the overlay take the clicks, so edit mode stays closed. Start a test once, then try again." };
+    }
     win.show();
     win.focus();
+    if (!await catches()) {
+        endOverlayEdit();
+        return { action: "blocked", reason: "The overlay stopped taking the clicks, so edit mode was closed." };
+    }
     try {
         return await win.webContents.executeJavaScript(`window.edit(${JSON.stringify(data)})`, true);
     } catch {
@@ -1746,6 +1764,8 @@ public static class W {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -2472,6 +2492,13 @@ function Handle($c) {
     return @{ ok = $true }
   }
   if ($c.op -eq 'disarm') { [W]::Armed = $false; [W]::StopHook(); return @{ ok = $true } }
+  # The overlay in edit mode: a layered window lets clicks through where it looks see-through, so they would reach the game
+  if ($c.op -eq 'overlayCatch') {
+    $h = [IntPtr]::new([long]$c.hwnd)
+    $ex = [W]::GetWindowLong($h, -20)
+    [W]::SetWindowLong($h, -20, ($ex -band (-bnot 0x80020))) | Out-Null
+    return @{ ok = $true; exStyle = [W]::GetWindowLong($h, -20) }
+  }
   if ($c.op -eq 'idleInfo') { return @{ ok = $true; lastRealInputAt = [W]::LastRealMs; userBack = [W]::UserBack; purchaseSeen = [W]::PurchaseSeen; armed = [W]::Armed; hookAlive = (HookAlive) } }
   $mem = Memory $c
   if ($null -ne $mem) { return $mem }
