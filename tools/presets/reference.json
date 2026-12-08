@@ -20,8 +20,30 @@
     "AUTO_ROLL_AREA": "inGame"
   },
   "enterGame": {
-    "note": "Task 6 fills these. Percent of the 1920x1009 client. play: 2 points inside the Play button, read from shots/menu/1920x1009.png. inGame: 2 points, one inside the inventory button and one inside the Roll button, read from shots/inGame/1920x1009.png.",
-    "play": [],
-    "inGame": []
+    "note": "Percent of the 1920x1009 client. Each point is mapped through its anchor in common.py ANCHORS. play: the middle of the P stem of the Play text (6 px wide, green), and the black inside of the Play button. inGame: white line of the inventory button icon, and the middle of the first l stem of the Roll text (white). Chosen on strokes where the pixel and its 8 neighbors keep the color at every size, and white or green so the see-through buttons do not take the background color.",
+    "play": [
+      {
+        "x": 11.72,
+        "y": 92.67,
+        "anchor": "playText"
+      },
+      {
+        "x": 5.21,
+        "y": 92.17,
+        "anchor": "playLeft"
+      }
+    ],
+    "inGame": [
+      {
+        "x": 2.24,
+        "y": 47.87,
+        "anchor": "leftMenu"
+      },
+      {
+        "x": 50.83,
+        "y": 91.28,
+        "anchor": "rollText"
+      }
+    ]
   }
 }

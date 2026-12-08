@@ -1,6 +1,7 @@
-"""Shared helpers for generate.py and verify.py: shots, reference points, multi-scale matching."""
+"""Shared helpers for generate.py and verify.py: shots, reference points, anchors and their layout rules, multi-scale matching."""
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -55,37 +56,75 @@ def to_px(spot, size):
     return out
 
 
-# Text that changes with the item or reflows at other sizes, and empty boxes or repeated slots that match anywhere, are found through
-# a steady part of the UI next to them (1920x1009 pixels): the description frame line, the first slot with the panel corner above it,
-# the search icon and frame corner, the "Items" label.
-ANCHORS = {
-    "SELECTED_INFO": (480, 560, 700, 577), "SLOT_NAME": (770, 350, 830, 430), "SLOT_CLICK": (770, 350, 830, 430),
-    "SLOT_SECOND": (770, 350, 830, 430), "ITEMS_TAB": (1232, 290, 1312, 312), "SEARCH": (770, 314, 812, 350),
-}
 STATES = ["inventory", "buffsOpen", "buffsClosed", "menu", "inGame"]
-# Percent of the client (x, y) a point may move from its 1920x1009 percent before the match is called wrong.
-# Taller windows move centered points down by a few percent but almost never sideways, and a neighbouring slot is 5 % sideways.
-# The inventory limits come from the spike shots (largest seen x 0.21, y 4.19) with margin. The other states use the default
-# until real shots show their range; a failure there names the key.
-DEFAULT_SHIFT = (2, 3)
-SHIFT = {
-    "INVENTORY_TITLE": (1, 6), "ITEMS_TAB": (1, 5), "SEARCH": (1, 4.5), "SLOT_CLICK": (1, 2.5), "SLOT_NAME": (1, 2.5), "SLOT_SECOND": (1, 2.5),
-    "SELECTED_INFO": (1, 2.5), "AMOUNT_CLICK": (1, 2.5), "AMOUNT_AREA": (1, 2.5), "USE": (1, 2.5),
-}
-# A second peak this close to the best (after suppressing the best match area) means the patch is not unique.
+# A second peak this close to the best (after suppressing the best match area) means the anchor is not unique.
 PEAK_MARGIN = 0.05
 PITCH_TOLERANCE = 0.10
+# Matching runs on a blurred channel, so a patch scaled down by cv2 and the same UI drawn smaller by the game look alike.
+BLUR = 1.5
+
+# How the game moves and scales each part of the UI with the client size (w, h). Fitted on the shots of the 7 sizes.
+# scale(w, h) is the expected UI scale. pin(w, h, s, x, y) is where the 1920x1009 pixel (x, y) of the group lands at matched scale s.
+GROUPS = {
+    # Centered panel: scale w/1920, the offset from the client center scales with it.
+    "inventory": (lambda w, h: w / 1920, lambda w, h, s, x, y: (w / 2 + (x - 960) * w / 1920, h / 2 + (y - 504.5) * w / 1920)),
+    # Bottom-right corner: the distances from the right and bottom edges scale with s. s follows the height.
+    "buffs": (lambda w, h: (h + 56) / 1065, lambda w, h, s, x, y: (w - (1920 - x) * s, h - (1009 - y) * s)),
+    # Bottom-centered row at 95 % of the height: offsets from the center and from that line scale with s.
+    "roll": (lambda w, h: 0.52 + 0.48 * w / 1920, lambda w, h, s, x, y: (w / 2 + (x - 960) * s, 0.95 * h - (0.95 * 1009 - y) * s)),
+    # Left button column: a fixed distance from the left edge, vertically centered, scale w/1920 but at least 0.72.
+    "leftMenu": (lambda w, h: max(0.72, w / 1920), lambda w, h, s, x, y: (x, h / 2 + (y - 504.5) * s)),
+    # Menu buttons are placed and stretched in percent of the client. Their corners and text scale with the height.
+    "menu": (lambda w, h: (h + 56) / 1065, lambda w, h, s, x, y: (x / 1920 * w, y / 1009 * h)),
+}
+# Percent of the client (x, y) the matched pin may be from the group's expected pin. Largest seen on the shots is 0.2 %.
+PIN_LIMIT = (0.5, 0.5)
+# Fraction the matched scale may be from the group's expected scale. Largest seen on the shots is 3 %.
+SCALE_LIMIT = 0.05
+
+# Steady, unique parts of the UI that points are mapped through: state, group, box (1920x1009 pixels), pin (fraction of the box
+# that the group rule places), channel. "white" is the darkest of B, G, R: it keeps the white strokes of the see-through roll and
+# menu buttons and drops the colored, animated background behind them.
+ANCHORS = {
+    # The inventory title bar with the Gears and Items tabs and the search box. One tab alone looks like the other.
+    "header": ("inventory", "inventory", (520, 240, 1440, 345), (0.5, 0.5), "gray"),
+    # The item grid corner with the first slots. One slot alone looks like the others.
+    "grid": ("inventory", "inventory", (590, 315, 1000, 500), (0.5, 0.5), "gray"),
+    # The selected item preview with the amount box and the Use button. The description text changes with the item.
+    "details": ("inventory", "inventory", (470, 280, 700, 600), (0.5, 0.5), "gray"),
+    # The open buff bar from its "-" button to the right edge.
+    "buffBar": ("buffsOpen", "buffs", (1160, 940, 1920, 1009), (1, 1), "gray"),
+    # The closed buff bar from its "+" button to the right edge.
+    "buffClosed": ("buffsClosed", "buffs", (1490, 955, 1920, 1009), (1, 1), "gray"),
+    # The Roll button frame and text, without the roll counter under it.
+    "roll": ("inGame", "roll", (852, 893, 1067, 933), (0.5, 1), "white"),
+    # The Roll text alone, for the pixel check on its strokes.
+    "rollText": ("inGame", "roll", (926, 906, 996, 936), (0.5, 0.5), "white"),
+    # The Auto roll button frame and text.
+    "autoRoll": ("inGame", "roll", (680, 895, 835, 950), (0.5, 1), "white"),
+    # The 6 buttons of the left column.
+    "leftMenu": ("inGame", "leftMenu", (4, 340, 64, 640), (0, 0.5), "white"),
+    # The Play text, centered in the button.
+    "playText": ("menu", "menu", (205, 905, 325, 985), (0.5, 0.5), "gray"),
+    # The left corners and edge of the Play button.
+    "playLeft": ("menu", "menu", (40, 885, 130, 980), (0, 0), "gray"),
+}
+KEY_ANCHOR = {
+    "INVENTORY_TITLE": "header", "ITEMS_TAB": "header", "SEARCH": "header", "SLOT_CLICK": "grid", "SLOT_NAME": "grid", "SLOT_SECOND": "grid",
+    "SELECTED_INFO": "details", "AMOUNT_CLICK": "details", "AMOUNT_AREA": "details", "USE": "details",
+    "BUFF_BAR": "buffBar", "BUFF_FIRST": "buffBar", "BUFF_SECOND": "buffBar", "BUFF_PLUS_AREA": "buffClosed",
+    "INVENTORY_BUTTON": "leftMenu", "ROLL_AREA": "roll", "AUTO_ROLL_AREA": "autoRoll",
+}
 
 
-def patch_box(key, px, size):
-    """The reference pixels cut out around a point or area: a 50x30 box on a spot, the area plus 4 px on an area."""
-    if key in ANCHORS:
-        return ANCHORS[key]
-    if "w" in px:
-        x0, y0, x1, y1 = px["x"] - 4, px["y"] - 4, px["x"] + px["w"] + 4, px["y"] + px["h"] + 4
-    else:
-        x0, y0, x1, y1 = px["x"] - 25, px["y"] - 15, px["x"] + 25, px["y"] + 15
-    return (max(0, int(round(x0))), max(0, int(round(y0))), min(size[0], int(round(x1))), min(size[1], int(round(y1))))
+@lru_cache(maxsize=None)
+def feature(state, size, channel):
+    """The blurred gray or white channel of a shot, or None without a shot."""
+    img = read_shot(state, size)
+    if img is None:
+        return None
+    one = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if channel == "gray" else img.min(axis=2)
+    return cv2.GaussianBlur(one, (0, 0), BLUR)
 
 
 def _at(img, patch, s):
@@ -119,8 +158,43 @@ def second_peak(img, patch, hit):
     return float(r.max())
 
 
+@lru_cache(maxsize=None)
+def locate_anchor(name, size):
+    """Match an anchor on the shot of its state at this size and check it against its group rule.
+    Returns (hit, problems, pin offset) with hit = (score, scale, x, y) and the pin offset from the rule in percent (x, y),
+    or an error string."""
+    state, group, box, (fx, fy), channel = ANCHORS[name]
+    ref, img = feature(state, REF_SIZE, channel), feature(state, size, channel)
+    if ref is None:
+        return f"no reference shot ({shot_path(state, REF_SIZE)})"
+    if img is None:
+        return "no shot"
+    patch = ref[box[1]:box[3], box[0]:box[2]]
+    hit = match(img, patch)
+    if hit is None:
+        return "anchor does not fit in the shot"
+    score, s, mx, my = hit
+    problems = []
+    if not score >= THRESHOLD:
+        problems.append(f"score {score:.3f} is below {THRESHOLD}")
+    second = second_peak(img, patch, hit)
+    if not score - second >= PEAK_MARGIN:
+        problems.append(f"not unique: best {score:.2f}, second peak {second:.2f}")
+    scale_of, pin_of = GROUPS[group]
+    want_s = scale_of(*size)
+    if not abs(s / want_s - 1) <= SCALE_LIMIT:
+        problems.append(f"scale {s:.3f}, the {group} rule expects {want_s:.3f}")
+    px, py = box[0] + fx * (box[2] - box[0]), box[1] + fy * (box[3] - box[1])
+    ex, ey = pin_of(*size, s, px, py)
+    gx, gy = mx + fx * patch.shape[1] * s, my + fy * patch.shape[0] * s
+    dx, dy = (gx - ex) / size[0] * 100, (gy - ey) / size[1] * 100
+    if not (abs(dx) <= PIN_LIMIT[0] and abs(dy) <= PIN_LIMIT[1]):
+        problems.append(f"{dx:+.2f}% x {dy:+.2f}% y from where the {group} rule puts it (limit {PIN_LIMIT[0]}% x {PIN_LIMIT[1]}%), the match is probably wrong")
+    return hit, problems, (dx, dy)
+
+
 def map_spot(px, box, hit):
-    """Map a reference pixel spot or area through a match: the box is the patch box, hit is match()'s result. Returns pixels."""
+    """Map a reference pixel spot or area through a match: the box is the anchor box, hit is match()'s result. Returns pixels."""
     _, s, mx, my = hit
     out = {"x": mx + (px["x"] - box[0]) * s, "y": my + (px["y"] - box[1]) * s}
     if "w" in px:
@@ -135,23 +209,15 @@ def pct(px, size):
     return {k: round(min(max(v, 0), 100), 2) for k, v in out.items()}
 
 
-def locate(key, state, size, px_ref):
-    """Find a reference point on the shot of this state and size. Returns (mapped pixels, score, color image, scale) or an error string."""
-    ref = read_shot(state, REF_SIZE, gray=True)
-    img = read_shot(state, size)
-    if ref is None:
-        return f"no reference shot ({shot_path(state, REF_SIZE)})"
-    if img is None:
-        return "no shot"
-    box = patch_box(key, px_ref, REF_SIZE)
-    gray, patch = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), ref[box[1]:box[3], box[0]:box[2]]
-    hit = match(gray, patch)
-    if hit is None:
-        return "patch does not fit in the shot"
-    second = second_peak(gray, patch, hit)
-    if not hit[0] - second >= PEAK_MARGIN:
-        return f"not unique: best {hit[0]:.2f}, second peak {second:.2f}"
-    return map_spot(px_ref, box, hit), hit[0], img, hit[1]
+def locate(anchor, size, px_ref):
+    """Map a reference point through its anchor on the shot of this size. Returns (mapped pixels, score, scale) or an error string."""
+    res = locate_anchor(anchor, size)
+    if isinstance(res, str):
+        return res
+    hit, problems, _ = res
+    if problems:
+        return f"anchor {anchor}: " + "; ".join(problems)
+    return map_spot(px_ref, ANCHORS[anchor][2], hit), hit[0], hit[1]
 
 
 def parse_presets(text=None):

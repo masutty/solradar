@@ -1,7 +1,7 @@
 """Checks presets.ts against the shots in tools/presets/shots. Exits non-zero on any failure.
 
 For each preset and each existing shot of its client size:
-  - every patch is found within 1 % of the client of the preset point
+  - every point, mapped again through its anchor, is within 1 % of the client of the preset point
   - the 1920 buff tile, rescaled by the preset tile height, scores at least 0.85 in buffsOpen
 """
 import argparse
@@ -15,7 +15,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--presets", type=Path, default=PRESETS_TS, help="file to check, default presets.ts")
     args = ap.parse_args()
-    ref = load_reference()
     ref_spots = parse_reference_spots()
     failures, checked = [], 0
     for preset in parse_presets(args.presets.read_text(encoding="utf-8")):
@@ -23,8 +22,7 @@ def main():
         if name == REF_NAME:
             continue
         for key, spot in preset["spots"].items():
-            state = ref["states"][key]
-            res = locate(key, state, size, to_px(ref_spots[key], REF_SIZE))
+            res = locate(KEY_ANCHOR[key], size, to_px(ref_spots[key], REF_SIZE))
             if res == "no shot":
                 continue
             if isinstance(res, str):
