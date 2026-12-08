@@ -5,7 +5,7 @@
  */
 
 import type { CheckText, GameLayout, OnFail, Routine } from "../../stores/AutomationStore";
-import { effectiveLayout } from "./layout";
+import { effectiveLayout, layoutProblem } from "./layout";
 import { sizeMismatch } from "./match";
 
 export const TEMPLATE_ROUTINE_ID = "sols-rng-pop";
@@ -74,4 +74,10 @@ export function routineForSize(routine: Routine, layout: GameLayout | null, size
     if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) return solsRngPopTemplate(layout, size);
     if (!sizeMismatch(size, routine.pickedAt)) return routine;
     return { stop: `Roblox is ${size.w}x${size.h}, the routine was set up at ${routine.pickedAt.w}x${routine.pickedAt.h}` };
+}
+
+/** Why a template the user did not edit cannot run at the size it was built for. Its own size, not the live one: an open editor holds a copy built at an older size. */
+export function templateLayoutProblem(routine: Routine, layout: GameLayout | null): string | null {
+    if (routine.id !== TEMPLATE_ROUTINE_ID || routine.edited) return null;
+    return layoutProblem(layout, routine.pickedAt);
 }

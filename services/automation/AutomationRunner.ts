@@ -24,7 +24,7 @@ import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./
 import { runningPlanForTrigger } from "./runsOn";
 import { routineRun } from "./RoutineRunState";
 import { pictureScale } from "./scale";
-import { BUILTIN_PICTURES, BUILTIN_TILE_PX, routineForSize, TEMPLATE_ROUTINE_ID } from "./template";
+import { BUILTIN_PICTURES, BUILTIN_TILE_PX, routineForSize, TEMPLATE_ROUTINE_ID, templateLayoutProblem } from "./template";
 import { reportPurchase } from "./purchase";
 import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
@@ -303,14 +303,21 @@ function place<T extends { x: number; slot?: true; }>(ctx: Ctx, p: T): T {
     return atSlot(p, ctx.slot.pitchX, ctx.slot.index);
 }
 
+const OUTDATED_HELPER = "the input helper is outdated, restart Discord";
+
+// A helper from before resizing ignores the scale and returns no size, so a run stops before it clicks
+async function probeScale(ctx: Ctx) {
+    const res = await send<{ w?: number; }>(ctx, { op: "loadTemplate", templateId: "probe-scale", png: BUILTIN_PICTURES["buff-bar-plus-2"], scale: 0.5 });
+    if (res.w === undefined) throw { stop: OUTDATED_HELPER } satisfies Stop;
+}
+
 // Returns the id the picture is loaded under, one per scale
 async function ensureTemplate(ctx: Ctx, pic: Picture): Promise<string> {
     const scale = pictureScale(pic.tilePx, pictureTilePx(AutomationStore.layout(), ctx.size ?? undefined, !!pic.builtin));
     const id = `${pic.id}@${scale.toFixed(3)}`;
     if (ctx.loaded.has(id)) return id;
     const res = await send<{ w?: number; }>(ctx, { op: "loadTemplate", templateId: id, png: pic.png, scale });
-    // A helper from before resizing ignores the scale and returns no size
-    if (scale !== 1 && res.w === undefined) throw { stop: "the input helper is outdated, restart Discord" } satisfies Stop;
+    if (scale !== 1 && res.w === undefined) throw { stop: OUTDATED_HELPER } satisfies Stop;
     ctx.loaded.add(id);
     return id;
 }
@@ -708,8 +715,8 @@ function problem(routine: Routine, plan: Plan, items: Item[], once: boolean): st
 export function routineProblem(routine: Routine, opts: { liveSizeLater?: boolean; } = {}): string | null {
     if (!routine.loop) return "the routine has no loop";
     // The template follows the game layout, so a hand-edited copy is not blocked by it
-    if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited && !opts.liveSizeLater) {
-        const layout = layoutProblem(AutomationStore.layout(), AutomationStore.currentSize());
+    if (!opts.liveSizeLater) {
+        const layout = templateLayoutProblem(routine, AutomationStore.layout());
         if (layout) return layout;
     }
     if (!routine.selectedInfo) return "Pick where the selected item's description shows first";
@@ -725,6 +732,7 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     alive(ctx);
     if (pid === null) throw { stop: "no Roblox window" } satisfies Stop;
     ctx.pid = pid;
+    await probeScale(ctx);
 
     if (settings.store.winMaximize) await send(ctx, { op: "maximize", pid });
     const size = await send<{ w: number; h: number; }>(ctx, { op: "info", pid });
@@ -1027,7 +1035,7 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
     try {
         // The first helper call comes before the run id is set: a helper that starts now forgets the id
         await watchUser(ctx);
-        if (!await setRun(token)) return end("the input helper is outdated, restart Discord", true);
+        if (!await setRun(token)) return end(OUTDATED_HELPER, true);
         alive(ctx);
 
         // A late Play click would land on the inventory, so it goes first

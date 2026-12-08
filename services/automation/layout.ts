@@ -145,10 +145,10 @@ export function effectiveLayout(layout: GameLayout | null, size?: Size) {
     };
 }
 
-/** Sets one point. At another window size than the layout, every other point is dropped and the layout starts again at the new size. */
+/** Sets one point. At another window size than the layout, every other point is dropped and the layout starts again at the new size. `cleared` is true only when picked points were dropped. */
 export function applyPick(layout: GameLayout | null, key: LayoutKey, value: Spot | Area, size: { w: number; h: number; }): { layout: GameLayout; cleared: boolean; } {
     const point = "w" in value ? { x: value.x, y: value.y, w: value.w, h: value.h } : { x: value.x, y: value.y };
     const sameSize = !sizeMismatch(size, layout?.pickedAt ?? DEFAULT_SIZE);
     if (sameSize) return { layout: { pickedAt: layout?.pickedAt ?? size, spots: { ...layout?.spots, [key]: point } }, cleared: false };
-    return { layout: { pickedAt: size, spots: { [key]: point } }, cleared: true };
+    return { layout: { pickedAt: size, spots: { [key]: point } }, cleared: !!layout && Object.keys(layout.spots).length > 0 };
 }

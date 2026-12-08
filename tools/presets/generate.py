@@ -3,7 +3,8 @@
 The 1920x1080 entry is the reference: its spots are read from the existing presets.ts and kept as they are.
 Every other size: each point is mapped through its anchor (common.py ANCHORS), a steady part of the UI matched on the shot
 of its state. The anchor must score at least 0.85, be unique, and sit where its group's layout rule (common.py GROUPS) expects
-it at the matched scale. enterGame colors must match the 1920 colors within the plugin's pixel tolerance.
+it at the matched scale. enterGame colors must match the 1920 colors within the plugin's pixel tolerance,
+and neither full set may match a shot of a state it must not see (play on an in-game shot, inGame on the menu).
 Any failure fails the run and nothing is written. Review images and review/sheet.png are written either way.
 
   python tools/presets/generate.py
@@ -49,6 +50,28 @@ def color_gap(img, px, want, reach=0):
     """The largest channel difference to want over the pixels up to reach away from a point."""
     near = range(-reach, reach + 1)
     return max(max(abs(a - b) for a, b in zip(rgb_at(img, px["x"] + dx, px["y"] + dy), want)) for dx in near for dy in near)
+
+
+# A set must not match the shots of these states, or the plugin would think Roblox is where it is not.
+NOT_ON = {"play": ["inventory", "buffsOpen", "buffsClosed", "inGame"], "inGame": ["menu"]}
+
+
+def false_matches(name, size, checks, eg_groups, eg):
+    """Problems for each full enterGame set that matches a shot of a state it must not see, by match.ts pixelsMatch."""
+    problems = []
+    for group in eg_groups:
+        if not checks[group] or len(checks[group]) != len(eg[group]):
+            continue
+        for state in NOT_ON[group]:
+            img = read_shot(state, size)
+            if img is None:
+                problems.append(f"{name} enterGame.{group}: no {state} shot to prove it does not match there")
+                continue
+            reads = [rgb_at(img, *read_px({k: float(v) for k, v in c["at"].items()}, size).values()) for c in checks[group]]
+            wants = [tuple(int(c["rgb"][i:i + 2], 16) for i in (1, 3, 5)) for c in checks[group]]
+            if all(max(abs(a - b) for a, b in zip(r, w)) <= PIXEL_TOLERANCE for r, w in zip(reads, wants)):
+                problems.append(f"{name} enterGame.{group}: every point also matches the {state} shot, so it cannot tell the states apart")
+    return problems
 
 
 def mark(img, label, px, scale=1.0):
@@ -211,6 +234,7 @@ def main():
                 rgb = rgb_at(img, read["x"], read["y"])
                 checks[group].append({"at": {k: fmt(v) for k, v in at.items()}, "rgb": hexcolor(rgb)})
                 marks.append((f"{group}[{i}] d{gap} edge d{edge}", state, read))
+        problems += false_matches(name, size, checks, eg_groups, eg)
         if is_ref:
             print(f"{name} (client {size[0]}x{size[1]}): reference, spots kept as is")
         else:

@@ -8,7 +8,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
     try { return await next(s, c); } catch (e) { if (s.startsWith(".")) return next(s + ".ts", c); throw e; }
 }`));
 
-const { routineForSize, solsRngPopTemplate } = await import("../services/automation/template.ts");
+const { routineForSize, solsRngPopTemplate, templateLayoutProblem } = await import("../services/automation/template.ts");
 const { applyPick, buffTilePx, pictureTilePx, cleanLayout, cleanSize, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
 const { PRESETS } = await import("../services/automation/presets.ts");
 const { pictureScale, withIconTiles } = await import("../services/automation/scale.ts");
@@ -103,9 +103,9 @@ test("with no layout, a pick at the built-in size keeps the built-in points", ()
     assert.equal(layoutProblem(out.layout), null);
 });
 
-test("with no layout, a pick at another size clears the built-in points", () => {
+test("with no layout, a pick at another size drops the built-in points but reports nothing cleared", () => {
     const out = applyPick(null, "SLOT_NAME", { x: 1, y: 2, w: 3, h: 4, slot: true }, QHD);
-    assert.equal(out.cleared, true);
+    assert.equal(out.cleared, false);
     assert.deepEqual(out.layout.spots, { SLOT_NAME: { x: 1, y: 2, w: 3, h: 4 } });
     assert.ok(layoutProblem(out.layout));
 });
@@ -137,6 +137,19 @@ test("no layout uses the preset at its size", () => {
     assert.equal(r.source, "preset");
     assert.equal(r.preset, "1920x1080");
     assert.equal(layoutProblem(null, S1009), null);
+});
+
+test("a template draft is checked at its own size, not the live one", () => {
+    // Built while the window had no preset; the live size may since have moved to a preset size
+    const draft = solsRngPopTemplate(null, NOPRESET);
+    assert.equal(templateLayoutProblem(draft, null), NO_PRESET);
+    assert.equal(templateLayoutProblem(solsRngPopTemplate(null, S1009), null), null);
+    assert.equal(templateLayoutProblem({ ...draft, edited: true }, null), null);
+});
+
+test("a layout with no points picked at another size reports nothing cleared", () => {
+    const out = applyPick({ pickedAt: QHD, spots: {} }, "SEARCH", { x: 1, y: 2 }, S1009);
+    assert.equal(out.cleared, false);
 });
 
 test("no layout at a size without a preset is blocked", () => {
