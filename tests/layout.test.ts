@@ -233,3 +233,45 @@ test("a built-in picture uses the user tile where no preset exists", () => {
     const layout = { pickedAt: QHD, spots: { BUFF_FIRST: { x: 97, y: 94, w: 2.8, h: 6 } } };
     assert.equal(pictureTilePx(layout, QHD, true), buffTilePx(layout, QHD));
 });
+
+const { enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } = await import("../services/automation/enterPixels.ts");
+
+const FHD = { w: 1920, h: 1009 };
+const SMALL = { w: 1600, h: 829 };
+const pixels = pickedAt => ({ play: [{ at: { x: 50, y: 60 }, rgb: "#ffffff" }], inGame: [{ at: { x: 48, y: 90 }, rgb: "#000000" }], pickedAt });
+const presetPixels = { play: [{ at: { x: 51, y: 61 }, rgb: "#eeeeee" }], inGame: [{ at: { x: 47, y: 91 }, rgb: "#111111" }] };
+// Built-in presets with no enter pixels, so later presets never change these tests
+const bare = PRESETS.filter(p => !(p.client.w === SMALL.w && p.client.h === SMALL.h)).map(({ enterGame, ...p }) => p);
+const withSmall = [...bare, { name: "1600x900", client: SMALL, spots: PRESETS[0].spots, enterGame: presetPixels, measured: "test" }];
+
+test("enter pixels picked at this size are the user's", () => {
+    assert.equal(resolveEnterGame(pixels(FHD), FHD, bare)?.source, "user");
+});
+
+test("enter pixels from an old save with no size count as 1920x1009", () => {
+    assert.equal(resolveEnterGame(pixels({ w: 0, h: 0 }), FHD, bare)?.source, "user");
+});
+
+test("enter pixels picked at another size with no preset there resolve to nothing", () => {
+    assert.equal(resolveEnterGame(pixels(FHD), SMALL, bare), null);
+});
+
+test("a preset with enter pixels wins over user pixels picked at another size", () => {
+    const user = pixels(FHD);
+    const resolved = resolveEnterGame(user, SMALL, withSmall);
+    assert.equal(resolved.source, "preset");
+    assert.deepEqual(resolved.play, presetPixels.play);
+    assert.deepEqual(resolved.pickedAt, SMALL);
+    assert.deepEqual(user, pixels(FHD));
+});
+
+test("enter pixels picked at another size block the run, never check anyway", () => {
+    assert.equal(enterGameBlock(pixels(FHD), SMALL, bare), NO_PRESET);
+    assert.equal(enterGameBlock(pixels(FHD), FHD, bare), null);
+    assert.equal(enterGameBlock(undefined, SMALL, withSmall), null);
+});
+
+test("with no enter pixels anywhere the run asks for them", () => {
+    assert.equal(enterGameBlock(undefined, FHD, bare), NEEDS_ENTER_GAME);
+    assert.equal(enterGameBlock(undefined, FHD, withSmall), NO_PRESET);
+});

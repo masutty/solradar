@@ -1,0 +1,40 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import type { EnterGame } from "../../stores/AutomationStore";
+import { DEFAULT_SIZE, NO_PRESET } from "./layout";
+import { sizeMismatch } from "./match";
+import { PRESETS } from "./presets";
+
+type Size = { w: number; h: number; };
+
+export const NEEDS_ENTER_GAME = "Pick the Play button and something in the game first (Windows, Enter the game)";
+
+/** True when both sets have at least one point, which Click Play and every routine need. */
+export function hasEnterGame(e: EnterGame | undefined): e is EnterGame {
+    return !!e && e.play.length > 0 && e.inGame.length > 0;
+}
+
+/** The pixels for this window size: the user's when picked at it (an old save with no size counts as 1920x1009), else the preset's, else null. */
+export function resolveEnterGame(user: EnterGame | undefined, size: Size, presets = PRESETS): (EnterGame & { source: "user" | "preset"; }) | null {
+    if (hasEnterGame(user)) {
+        const pickedAt = user.pickedAt.w && user.pickedAt.h ? user.pickedAt : DEFAULT_SIZE;
+        if (!sizeMismatch(pickedAt, size)) return { ...user, source: "user" };
+    }
+    const preset = presets.find(p => p.enterGame && !sizeMismatch(size, p.client));
+    return preset?.enterGame ? { ...preset.enterGame, pickedAt: preset.client, source: "preset" } : null;
+}
+
+/** Why a routine cannot enter the game at this window size, or null. */
+export function enterGameBlock(user: EnterGame | undefined, size: Size, presets = PRESETS): string | null {
+    if (resolveEnterGame(user, size, presets)) return null;
+    return enterGameAnywhere(user, presets) ? NO_PRESET : NEEDS_ENTER_GAME;
+}
+
+/** True when pixels exist at some size, so a run may start and check the live size itself. */
+export function enterGameAnywhere(user: EnterGame | undefined, presets = PRESETS): boolean {
+    return hasEnterGame(user) || presets.some(p => p.enterGame);
+}

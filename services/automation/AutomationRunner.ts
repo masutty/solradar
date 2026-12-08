@@ -14,7 +14,8 @@ import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/Trigge
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
-import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
+import { readEnterGame, seesPixels } from "./enterGame";
+import { enterGameAnywhere, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } from "./enterPixels";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { cleanSize, layoutProblem, pictureTilePx } from "./layout";
@@ -738,8 +739,9 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     }
 
     // A routine clicks inside the game, so it never starts anywhere else
-    const enter = AutomationStore.enterGame();
-    if (!hasEnterGame(enter)) throw { stop: NEEDS_ENTER_GAME } satisfies Stop;
+    const saved = AutomationStore.enterGame();
+    const enter = resolveEnterGame(saved, size);
+    if (!enter) throw { stop: enterGameBlock(saved, size) ?? NEEDS_ENTER_GAME } satisfies Stop;
     await snap(ctx);
     const reads = await readEnterGame(cmd => send(ctx, cmd as Cmd), enter);
     if (!seesPixels(reads.inGame, enter.inGame)) throw { stop: "Roblox is not in the game" } satisfies Stop;
@@ -1083,7 +1085,8 @@ export function startRoutineRun(snipe: Snipe): void {
         disarmWhenIdle();
     };
     if (!settings.store.winAutoPlay) return refuse("Click Play is off, and a routine needs it to get into the game");
-    if (!hasEnterGame(AutomationStore.enterGame())) return refuse(NEEDS_ENTER_GAME);
+    // Pixels of any size let it start: the run checks them at the live size
+    if (!enterGameAnywhere(AutomationStore.enterGame())) return refuse(NEEDS_ENTER_GAME);
 
     const found = lookup(planOfTrigger);
     if (typeof found === "string") return refuse(found);
@@ -1128,7 +1131,7 @@ async function testRun(routineId: string, stored: Plan | undefined, once: boolea
         if (!isTestItemName(item.readName)) return refuseTest(TEST_ITEMS_NOTE);
     }
     if (!settings.store.inputAutomationEnabled) return refuseTest("input automation is off");
-    if (!hasEnterGame(AutomationStore.enterGame())) return refuseTest(NEEDS_ENTER_GAME);
+    if (!enterGameAnywhere(AutomationStore.enterGame())) return refuseTest(NEEDS_ENTER_GAME);
     const reason = problem(found.routine, found.plan, [...found.items.values()], once);
     if (reason) return refuseTest(reason);
 

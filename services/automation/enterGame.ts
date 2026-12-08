@@ -9,17 +9,10 @@ import { AutomationStore, EnterGame, PixelCheck } from "../../stores/AutomationS
 import type { WinInputCommand } from "./helper";
 import { PIXEL_TOLERANCE, pixelsMatch } from "./match";
 
-export const NEEDS_ENTER_GAME = "Pick the Play button and something in the game first (Windows, Enter the game)";
-
 type Send = (cmd: WinInputCommand) => Promise<any>;
 
 /** The color read at every point of both sets, in order. */
 export type EnterReads = { play: string[]; inGame: string[]; };
-
-/** True when both sets have at least one point, which Click Play and every routine need. */
-export function hasEnterGame(e: EnterGame | undefined): e is EnterGame {
-    return !!e && e.play.length > 0 && e.inGame.length > 0;
-}
 
 /** Reads the color of every point on the last snapshot of the window. */
 export async function readEnterGame(send: Send, enter: EnterGame): Promise<EnterReads> {

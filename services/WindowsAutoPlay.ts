@@ -10,10 +10,11 @@ import { AutomationStore, EnterGame } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
 import { disarmDisengage, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
-import { hasEnterGame, readEnterGame, seesPixels } from "./automation/enterGame";
+import { readEnterGame, seesPixels } from "./automation/enterGame";
+import { hasEnterGame, resolveEnterGame } from "./automation/enterPixels";
 import { call, isStop } from "./automation/helper";
+import { NO_PRESET } from "./automation/layout";
 import { reportPurchase } from "./automation/purchase";
-import { sizeMismatch } from "./automation/match";
 import { redactUserPaths } from "./paths";
 
 const logger = new Logger("SolRadar.WinAutoPlay");
@@ -102,11 +103,6 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
     const s = settings.store;
     if (!s.inputAutomationEnabled || !s.winAutoPlay) return;
 
-    if (!s.winPlayX && !s.winPlayY) {
-        say.logWarn("Windows auto play is on, but the Play button position is not set.");
-        return;
-    }
-
     const mine = windowsAutoPlay.begin("Waiting for Roblox to connect");
     const current = () => windowsAutoPlay.isCurrent(mine);
     const finish = (reason: string) => {
@@ -151,8 +147,21 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
 
     await AutomationStore.load();
     if (!current()) return;
-    const enter = AutomationStore.enterGame();
-    if (hasEnterGame(enter)) return enterTheGame({ pid, enter, say, current, fail, finish });
+    let size: { w: number; h: number; };
+    try {
+        size = await call<{ w: number; h: number; }>({ op: "info", pid });
+    } catch (err) {
+        if (!current()) return;
+        return fail(isStop(err) ? err.stop : `could not read the window size: ${(err as Error).message}`);
+    }
+    if (!current()) return;
+    AutomationStore.noteSize(size);
+    const saved = AutomationStore.enterGame();
+    const enter = resolveEnterGame(saved, size);
+    if (enter) return enterTheGame({ pid, enter, say, current, fail, finish });
+    // Pixels picked at another size would not match, and blind clicks could land anywhere
+    if (hasEnterGame(saved)) return fail(NO_PRESET);
+    if (!s.winPlayX && !s.winPlayY) return fail("the Play button position is not set");
 
     windowsAutoPlay.update({ note: `Waiting ${s.winPlayDelayMs}ms for the title screen` });
     await sleep(s.winPlayDelayMs);
@@ -195,11 +204,11 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
 async function enterTheGame({ pid, enter, say, current, fail, finish }: {
     pid: number; enter: EnterGame; say: Say; current: () => boolean; fail: (reason: string) => void; finish: (reason: string) => void;
 }): Promise<void> {
-    const s = settings.store;
+    const { at } = enter.play[0];
     let unfocused = 0;
 
     const clickPlay = async (): Promise<boolean> => {
-        const res = await call<{ clicked?: boolean; x?: number; y?: number; }>({ op: "click", pid, fx: s.winPlayX, fy: s.winPlayY });
+        const res = await call<{ clicked?: boolean; x?: number; y?: number; }>({ op: "click", pid, fx: at.x, fy: at.y });
         if (!current()) return false;
         if (res.clicked) {
             unfocused = 0;
@@ -215,12 +224,6 @@ async function enterTheGame({ pid, enter, say, current, fail, finish }: {
     };
 
     try {
-        const size = await call<{ w: number; h: number; }>({ op: "info", pid });
-        if (!current()) return;
-        if (enter.pickedAt.w && sizeMismatch(size, enter.pickedAt, 40)) {
-            say.logWarn(`Roblox is ${size.w}x${size.h}, the pixels were picked at ${enter.pickedAt.w}x${enter.pickedAt.h}. Checking anyway.`);
-        }
-
         const startedAt = Date.now();
         const endsAt = startedAt + ENTER_TOTAL_MS;
         let playSeen = false;

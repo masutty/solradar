@@ -8,11 +8,13 @@ import { Button } from "@components/Button";
 import { React } from "@webpack/common";
 
 import { readEnterGame, saveEnterGame, seesPixels } from "../../../services/automation/enterGame";
+import { resolveEnterGame } from "../../../services/automation/enterPixels";
 import { call, isStop } from "../../../services/automation/helper";
+import { presetFor } from "../../../services/automation/layout";
 import { colorNear, PIXEL_TOLERANCE } from "../../../services/automation/match";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
-import { EnterGame, PixelCheck, Spot, useAutomation } from "../../../stores/AutomationStore";
+import { AutomationStore, EnterGame, PixelCheck, Spot, useAutomation } from "../../../stores/AutomationStore";
 import { openPicker } from "../../automation/PickerModal";
 import { CloseGlyph, SmallIconButton } from "../../ui/IconButton";
 import { card, COLORS, descriptionText, labelText } from "../../ui/styles";
@@ -59,6 +61,8 @@ function verdict(inGame: boolean, play: boolean): string {
 export function EnterGameSetup() {
     const { enterGame } = useAutomation();
     const enter = enterGame ?? NONE;
+    const size = AutomationStore.currentSize();
+    const preset = resolveEnterGame(enterGame, size)?.source === "preset" ? presetFor(size) : null;
     const [checking, setChecking] = React.useState(false);
     const [result, setResult] = React.useState<{ title: string; detail: string; } | null>(null);
 
@@ -86,17 +90,20 @@ export function EnterGameSetup() {
         try {
             const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } });
             if (pid === null) throw { stop: "Roblox is not running" };
-            const info = await call<{ minimized?: boolean; }>({ op: "info", pid });
+            const info = await call<{ minimized?: boolean; w: number; h: number; }>({ op: "info", pid });
             if (info.minimized) throw { stop: "Roblox is minimized. Restore it first." };
+            AutomationStore.noteSize(info);
             const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
             if (!look.visible) throw { stop: COVERED };
 
-            const reads = await readEnterGame(call, enter);
-            const list = (set: Which) => enter[set].length
-                ? enter[set].map((p, i) => `${i + 1} ${colorNear(reads[set][i], p.rgb, PIXEL_TOLERANCE) ? "yes" : "no"}`).join(", ")
+            // The set a run would use at this size, else the picked points as they are
+            const used = resolveEnterGame(enterGame, info) ?? enter;
+            const reads = await readEnterGame(call, used);
+            const list = (set: Which) => used[set].length
+                ? used[set].map((p, i) => `${i + 1} ${colorNear(reads[set][i], p.rgb, PIXEL_TOLERANCE) ? "yes" : "no"}`).join(", ")
                 : "none picked";
             setResult({
-                title: verdict(seesPixels(reads.inGame, enter.inGame), seesPixels(reads.play, enter.play)),
+                title: verdict(seesPixels(reads.inGame, used.inGame), seesPixels(reads.play, used.play)),
                 detail: `Play button points: ${list("play")}. Game points: ${list("inGame")}.`
             });
         } catch (err) {
@@ -108,6 +115,10 @@ export function EnterGameSetup() {
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {preset && <div style={{ ...card, display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={labelText}>{`Preset ${preset.name}`}</span>
+                <span style={descriptionText}>{`Used at ${size.w}x${size.h}. Points you pick at this size take its place.`}</span>
+            </div>}
             <PointSet
                 title="Pick the Play button"
                 help="Open Roblox on its title screen and maximize it. Pick a point on the Play button, which is also where it clicks."
@@ -127,7 +138,7 @@ export function EnterGameSetup() {
                     <span style={{ ...labelText, color: result?.title === "Could not check" ? COLORS.warning : COLORS.label }}>{result?.title ?? "Check what Roblox shows now"}</span>
                     <span style={descriptionText}>{result?.detail ?? "Only looks at the window. It does not click or move the mouse."}</span>
                 </div>
-                <Button size="small" variant="secondary" disabled={checking || !(enter.play.length || enter.inGame.length)} onClick={checkNow}>Check now</Button>
+                <Button size="small" variant="secondary" disabled={checking || !(preset || enter.play.length || enter.inGame.length)} onClick={checkNow}>Check now</Button>
             </div>
         </div>
     );
