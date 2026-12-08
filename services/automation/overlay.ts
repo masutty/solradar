@@ -7,11 +7,14 @@
 import type { WinInputCommand } from "../../native";
 import { settings } from "../../settings";
 import { AutomationStore } from "../../stores/AutomationStore";
+import { Logger } from "../../logger";
 import { Native } from "../../utils";
 import { resolveEnterGame } from "./enterPixels";
 import { resolveLayout } from "./layout";
 import { buildScene, OverlayScene, seenOf } from "./overlayScene";
 import { routineRun } from "./RoutineRunState";
+
+const logger = new Logger("SolRadar:Overlay");
 
 const TICK_MS = 400;
 const CLICK_MS = 2500;
@@ -25,6 +28,14 @@ let pid: number | null = null;
 let lastFind = 0;
 let target: OverlayScene["target"] = null;
 let click: (NonNullable<OverlayScene["click"]> & { at: number; }) | null = null;
+let lastProblem = "";
+
+// Each problem once, so a missing Discord restart or a refused window shows in the log without flooding it
+function report(problem: string) {
+    if (problem === lastProblem) return;
+    lastProblem = problem;
+    logger.warn(problem);
+}
 
 /** Notes a command the input helper ran, so the overlay can show what it looked at or clicked. */
 export function overlayNote(cmd: WinInputCommand, res: any): void {
@@ -47,7 +58,8 @@ async function robloxPid(): Promise<number | null> {
     if (pid !== null || Date.now() - lastFind < FIND_PID_MS) return pid;
     lastFind = Date.now();
     const found = await Native.findRobloxProcesses();
-    return found.ok && found.processes.length ? found.processes[0].pid : null;
+    pid = found.ok && found.processes.length ? found.processes[0].pid : null;
+    return pid;
 }
 
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
@@ -62,7 +74,8 @@ async function tick() {
 
     const id = await robloxPid();
     if (id === null) return hide();
-    const info = await Native.winInput({ op: "info", pid: id });
+    const info = await Native.overlayInfo(id);
+    if (info.noHelper) return hide();
     if (!info.ok || !info.found) {
         pid = null;
         return hide();
@@ -91,15 +104,21 @@ async function tick() {
     const key = JSON.stringify([info.x, info.y, info.w, info.h, scene]);
     if (key === lastDrawn && shown) return;
     lastDrawn = key;
+    const blocked = await Native.overlayShow({ x: info.x, y: info.y, w: info.w, h: info.h }, scene);
+    if (blocked) {
+        lastDrawn = "";
+        return report(blocked);
+    }
     shown = true;
-    await Native.overlayShow({ x: info.x, y: info.y, w: info.w, h: info.h }, scene);
 }
 
 export function startOverlay(): void {
+    // A reload keeps the window of the last session, still on top
+    void Native.overlayClose().catch(e => report(`The overlay needs Discord restarted: ${e}`));
     timer ??= setInterval(() => {
         if (busy) return;
         busy = true;
-        tick().catch(() => { }).finally(() => { busy = false; });
+        tick().catch(e => report(`The overlay failed: ${e}`)).finally(() => { busy = false; });
     }, TICK_MS);
 }
 

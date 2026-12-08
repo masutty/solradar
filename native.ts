@@ -1007,11 +1007,17 @@ function ensureInputHost(): Promise<void> {
 
 /** Looks at, focuses, maximizes or clicks the Roblox window of a process, or waits for the user to click it. Runs one at a time. */
 export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Promise<any> {
+    return queueInput(cmd, false);
+}
+
+// With `onlyIfRunning`, answers not found instead of starting the helper. Checked in the queue, so a helper that stops meanwhile is not restarted.
+async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise<any> {
     if (process.platform !== "win32") return { ok: false, error: "Windows only." };
 
     const run = async () => {
         // Nothing to turn off when no helper runs, and disarming must not start one
         if (cmd.op === "disarm" && !inputHost) return JSON.stringify({ ok: true });
+        if (onlyIfRunning && !inputHost) return JSON.stringify({ ok: true, found: false, noHelper: true });
         await ensureInputHost();
         const runId = "runId" in cmd ? cmd.runId : undefined;
         if (runId !== undefined && runId !== currentRunId) {
@@ -1048,6 +1054,11 @@ export async function stopWinInput(): Promise<void> {
     stopInputHost("Cancelled.");
 }
 
+/** Reads the Roblox window of a process for the overlay. Never starts the input helper. */
+export async function overlayInfo(_: IpcMainInvokeEvent, pid: number): Promise<any> {
+    return queueInput({ op: "info", pid }, true);
+}
+
 // --- Overlay ---
 
 // Draws the scene in percent of the window, which covers the Roblox client area. Text goes in with textContent only.
@@ -1062,11 +1073,11 @@ function at(x,y){return "left:"+x+"%;top:"+y+"%;";}
 window.draw=function(s){const r=document.getElementById("r");r.replaceChildren();
 for(const p of s.points){if(p.w!==undefined){r.append(el(at(p.x,p.y)+"width:"+p.w+"%;height:"+p.h+"%;border:1.5px dashed "+C.p+";border-radius:3px"));r.append(el(at(p.x,p.y)+"transform:translateY(-100%)",p.label,C.p));}
 else{r.append(el(at(p.x,p.y)+"width:10px;height:10px;margin:-5px;border:2px solid "+C.p+";border-radius:50%"));r.append(el("left:calc("+p.x+"% + 8px);top:calc("+p.y+"% - 8px)",p.label,C.p));}}
-for(const p of s.pixels){r.append(el(at(p.x,p.y)+"width:14px;height:14px;margin:-7px;border:2px solid "+C.e+";background:"+p.rgb));r.append(el("left:calc("+p.x+"% + 10px);top:calc("+p.y+"% - 8px)",p.label,C.e));}
+for(const p of s.pixels){r.append(el(at(p.x,p.y)+"width:16px;height:16px;margin:-8px;border:2px solid "+C.e+";border-radius:50%"));const l=el("left:calc("+p.x+"% + 12px);top:calc("+p.y+"% - 8px)",p.label,C.e);const w=document.createElement("span");w.style.cssText="display:inline-block;width:9px;height:9px;margin-left:5px;border-radius:2px;background:"+p.rgb;l.append(w);r.append(l);}
 const g=s.target;if(g){const pt=g.w===0;r.append(el(pt?at(g.x,g.y)+"width:16px;height:16px;margin:-8px;border:2.5px solid "+C.t+";border-radius:50%":at(g.x,g.y)+"width:"+g.w+"%;height:"+g.h+"%;border:2.5px solid "+C.t+";border-radius:4px"));
 const b=el("left:"+g.x+"%;top:calc("+(g.y+g.h)+"% + 10px);display:flex;flex-direction:column;gap:2px;border:1px solid "+C.t+";border-radius:6px;padding:4px 8px","",C.t);b.textContent="";
 const h=document.createElement("span");h.textContent=g.title;const v=document.createElement("span");v.textContent=g.read;v.style.cssText="color:#e5e7eb;font:500 11px Consolas,monospace";b.append(h,v);r.append(b);}
-const k=s.click;if(k){r.append(el(at(k.x,k.y)+"width:32px;height:32px;margin:-16px;border:3px solid "+C.c+";border-radius:50%;animation:ping 1.1s cubic-bezier(.2,0,0,1) 3"));r.append(el(at(k.x,k.y)+"width:8px;height:8px;margin:-4px;background:"+C.c+";border-radius:50%"));r.append(el("left:calc("+k.x+"% + 14px);top:calc("+k.y+"% + 8px)",k.label,C.c));}
+const k=s.click;if(k){r.append(el(at(k.x,k.y)+"width:32px;height:32px;margin:-16px;border:3px solid "+C.c+";border-radius:50%;animation:ping 1.1s cubic-bezier(.2,0,0,1) 3"));r.append(el(at(k.x,k.y)+"width:12px;height:12px;margin:-6px;border:2px solid "+C.c+";border-radius:50%"));r.append(el("left:calc("+k.x+"% + 14px);top:calc("+k.y+"% + 8px)",k.label,C.c));}
 const st=s.status;if(st){const b=el("right:1.2%;top:2%;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:8px;min-width:200px","","#f2f3f5");b.textContent="";
 const t=document.createElement("span");t.textContent=(st.state==="running"?"● ":"○ ")+st.title;t.style.cssText="font-size:12px;color:"+(st.state==="running"?"#34d399":"#9ca3af");
 const a=document.createElement("span");a.textContent=st.step;a.style.cssText="color:#d1d5db;font-weight:500";const m=document.createElement("span");m.textContent=st.meta;m.style.cssText="color:#9ca3af;font:500 11px Consolas,monospace";b.append(t,a,m);r.append(b);}};
@@ -1074,6 +1085,21 @@ const a=document.createElement("span");a.textContent=st.step;a.style.cssText="co
 
 let overlay: BrowserWindow | null = null;
 let overlayLoaded: Promise<unknown> | null = null;
+// Why the overlay may not show, or null once Windows confirmed it is left out of captures
+let overlayBlocked: Promise<string | null> | null = null;
+
+// WDA_EXCLUDEFROMCAPTURE. Anything else could let the routine read the overlay instead of the game.
+async function captureExclusion(win: BrowserWindow): Promise<string | null> {
+    const hwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString();
+    const script = `Add-Type -Namespace O -Name A -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(System.IntPtr h, out uint a);'; $a = 0; [void][O.A]::GetWindowDisplayAffinity([System.IntPtr]::new(${hwnd}), [ref]$a); $a`;
+    try {
+        const { stdout } = await execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 15000 });
+        const affinity = Number(stdout.trim());
+        return affinity === 0x11 ? null : `Windows does not keep the overlay out of captures (affinity ${stdout.trim() || "unknown"}), so it stays hidden.`;
+    } catch (e: any) {
+        return `Could not check that the overlay stays out of captures: ${e?.message ?? e}`;
+    }
+}
 
 function ensureOverlay(): BrowserWindow {
     if (overlay && !overlay.isDestroyed()) return overlay;
@@ -1089,22 +1115,27 @@ function ensureOverlay(): BrowserWindow {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", e => e.preventDefault());
     overlayLoaded = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(OVERLAY_HTML)).catch(() => { });
-    win.on("closed", () => { if (overlay === win) { overlay = null; overlayLoaded = null; } });
+    win.on("closed", () => { if (overlay === win) { overlay = null; overlayLoaded = null; overlayBlocked = null; } });
+    overlayBlocked = captureExclusion(win);
     overlay = win;
     return win;
 }
 
-/** Shows the overlay over a client area in physical pixels, without focus, and draws the scene. */
-export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, scene: OverlayScene): Promise<void> {
-    if (process.platform !== "win32" || rect.w <= 0 || rect.h <= 0) return;
+/** Shows the overlay over a client area in physical pixels, without focus, and draws the scene. Returns why it stays hidden, or null. */
+export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, scene: OverlayScene): Promise<string | null> {
+    if (process.platform !== "win32") return "Windows only.";
+    if (rect.w <= 0 || rect.h <= 0) return null;
     const win = ensureOverlay();
+    const blocked = await overlayBlocked;
+    if (blocked) return blocked;
     const dip = screen.screenToDipRect(null, { x: rect.x, y: rect.y, width: rect.w, height: rect.h });
     const b = win.getBounds();
     if (b.x !== dip.x || b.y !== dip.y || b.width !== dip.width || b.height !== dip.height) win.setBounds(dip);
     await overlayLoaded;
-    if (win.isDestroyed()) return;
+    if (win.isDestroyed()) return null;
     await win.webContents.executeJavaScript(`window.draw(${JSON.stringify(scene)})`, false).catch(() => { });
     if (!win.isVisible()) win.showInactive();
+    return null;
 }
 
 export async function overlayHide(): Promise<void> {
@@ -1115,6 +1146,7 @@ export async function overlayClose(): Promise<void> {
     if (overlay && !overlay.isDestroyed()) overlay.destroy();
     overlay = null;
     overlayLoaded = null;
+    overlayBlocked = null;
 }
 
 export async function listAdbDevices(
