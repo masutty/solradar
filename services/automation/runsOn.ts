@@ -62,3 +62,13 @@ export function toggleTriggerIds(ids: string[], keys: string[], blocked: Readonl
     if (tickOf(ids, keys, blocked) === "on") return ids.filter(id => !free.includes(id));
     return [...ids, ...free.filter(k => !ids.includes(k))];
 }
+
+/** Moves a trigger to the routine `planId`, or off every routine when null. Returns only the routines that changed. */
+export function assignTrigger(plans: Plan[], triggerId: string, planId: string | null): Plan[] {
+    return plans.flatMap(p => {
+        const has = p.triggerIds.includes(triggerId);
+        const wants = p.id === planId;
+        if (has === wants) return [];
+        return [{ ...p, triggerIds: wants ? [...p.triggerIds, triggerId] : p.triggerIds.filter(id => id !== triggerId) }];
+    });
+}

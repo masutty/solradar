@@ -23,6 +23,7 @@ import { BYPASSES } from "./bypasses";
 import { AudioField, NumberField, RoleChipInput, rowStacked, sectionHeading, SwitchRow, TextAreaField, TextField } from "./fields";
 import { AccentField, FloatingPreview, FormatFields, MatchTimingField, ShowFields } from "./forwardEditor";
 import { MatchPreview } from "./MatchPreview";
+import { pickedPlan, RoutinePick, RoutineSection } from "./RoutineSection";
 
 export type Draft = Omit<Trigger, "id">;
 export type Patch = (p: Partial<Draft>) => void;
@@ -458,8 +459,8 @@ export interface EditorSection {
     tech?: boolean;
     visible: (d: Draft) => boolean;
     /** What this section has set, in a few words. Null when it is left at its defaults. */
-    summary: (d: Draft) => string | null;
-    Component: React.ComponentType<{ draft: Draft; patch: Patch; }>;
+    summary: (d: Draft, routine: RoutinePick) => string | null;
+    Component: React.ComponentType<{ draft: Draft; patch: Patch; routine: RoutinePick; }>;
 }
 
 const count = (n: number, one: string, many: string) => n > 0 ? `${n} ${n === 1 ? one : many}` : null;
@@ -474,6 +475,11 @@ export const SECTIONS: EditorSection[] = [
     },
     { id: "sound", label: "Sound", group: "optional", visible: d => d.state.notify, summary: d => d.state.notificationSound ? "Plays a custom sound" : null, Component: SoundSection },
     { id: "biome", label: "Biome check", group: "optional", visible: d => hasBiomeCheck(d.type), summary: d => d.biome?.detectionEnabled ? "Checks the biome after joining" : null, Component: BiomeSection },
+    {
+        id: "routine", label: "Routine", group: "optional", visible: d => hasBiomeCheck(d.type),
+        summary: (_, r) => { const plan = pickedPlan(r); return plan ? `Runs ${plan.name}` : null; },
+        Component: RoutineSection,
+    },
     {
         id: "forwarding", label: "Forwarding", group: "optional", visible: () => true,
         summary: d => {

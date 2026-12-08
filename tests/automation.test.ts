@@ -257,7 +257,7 @@ test("a channel just past the tolerance fails", () => {
     assert.ok(!pixelsMatch(["#313030"], [{ rgb: "#121212" }], PIXEL_TOLERANCE));
 });
 
-import { moveAutomationToPlans, planForTrigger, runningPlanForTrigger, takenTriggers, tickOf, toggleTriggerIds } from "../services/automation/runsOn.ts";
+import { assignTrigger, moveAutomationToPlans, planForTrigger, runningPlanForTrigger, takenTriggers, tickOf, toggleTriggerIds } from "../services/automation/runsOn.ts";
 
 const planOf = (id, name, triggerIds) => ({ id, name, steps: [], triggerIds });
 
@@ -352,4 +352,13 @@ test("only items with an icon and no tile get the tile", () => {
     assert.equal(out[1], items[1]);
     assert.equal(out[2], items[2]);
     assert.equal(items[0].iconTilePx, undefined);
+});
+
+test("assignTrigger moves a trigger to one routine and returns only the changed ones", () => {
+    const mk = (id: string, triggerIds: string[]) => ({ id, name: id, triggerIds, steps: [] });
+    const plans = [mk("a", ["t1", "t2"]), mk("b", []), mk("c", ["t3"])];
+    assert.deepEqual(assignTrigger(plans, "t1", "b").map(p => [p.id, p.triggerIds]), [["a", ["t2"]], ["b", ["t1"]]]);
+    assert.deepEqual(assignTrigger(plans, "t1", null).map(p => [p.id, p.triggerIds]), [["a", ["t2"]]]);
+    assert.deepEqual(assignTrigger(plans, "t1", "a"), []);
+    assert.deepEqual(assignTrigger(plans, "new", "c").map(p => p.triggerIds), [["t3", "new"]]);
 });

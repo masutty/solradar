@@ -13,6 +13,8 @@ import { Button } from "@components/Button";
 import { CopyIcon, DeleteIcon } from "@components/Icons";
 import { React, ScrollerThin, Tooltip, useEffect, useState } from "@webpack/common";
 
+import { assignTrigger, planForTrigger } from "../../../../services/automation/runsOn";
+import { AutomationStore, useAutomation } from "../../../../stores/AutomationStore";
 import { emitTourSignal, useTourAction } from "../../../../stores/TourStore";
 import { addTrigger, deleteTrigger, exportTriggerJson, makeDefaultTrigger, safeExportDraft, Trigger, updateTrigger } from "../../../../stores/TriggerStore";
 import { showToast } from "../../../../utils";
@@ -25,11 +27,12 @@ import { TechBadge } from "../../settings/Setting";
 import { confirmWebhookThenRun } from "../exportActions";
 import { DownloadIcon, IconButton } from "./IconButton";
 import { setEditorClosing } from "./forwardEditor";
+import { RoutinePick } from "./RoutineSection";
 import { Draft, EditorSection, hasBiomeCheck, missingEssentials, SECTIONS, TriggerIcon, TriggerIdLine, TYPE_META } from "./sections";
 
-function NavButton({ section, draft, active, onSelect }: { section: EditorSection; draft: Draft; active: boolean; onSelect: () => void; }) {
+function NavButton({ section, draft, routine, active, onSelect }: { section: EditorSection; draft: Draft; routine: RoutinePick; active: boolean; onSelect: () => void; }) {
     const missing = section.id === "essentials" ? missingEssentials(draft) : [];
-    const summary = section.summary(draft);
+    const summary = section.summary(draft, routine);
     return (
         <button type="button" className={`vc-sora-editor-navbtn${active ? " active" : ""}`} onClick={onSelect} aria-current={active}>
             <span className="label">{section.label}</span>
@@ -68,6 +71,11 @@ function TriggerEditor({ modalProps, trigger }: { modalProps: ModalProps; trigge
     }, []);
     useAutoTour("editor");
 
+    const { plans } = useAutomation();
+    const [savedPlanId] = useState(() => trigger ? planForTrigger(AutomationStore.get().plans, trigger.id)?.id ?? null : null);
+    const [planId, setPlanId] = useState(savedPlanId);
+    const routine: RoutinePick = { plans, planId, set: setPlanId, triggerId: trigger?.id ?? null };
+
     const patch = (p: Partial<Draft>) => setDraft(prev => ({ ...prev, ...p }));
     const isValid = draft.name.trim().length > 0;
 
@@ -78,8 +86,12 @@ function TriggerEditor({ modalProps, trigger }: { modalProps: ModalProps; trigge
     const handleSave = async () => {
         if (!isValid) return;
         try {
-            if (isEditing) await updateTrigger(trigger.id, draft);
-            else await addTrigger(draft);
+            let id: string;
+            if (isEditing) {
+                await updateTrigger(trigger.id, draft);
+                id = trigger.id;
+            } else id = (await addTrigger(draft)).id;
+            if (planId !== savedPlanId) assignTrigger(AutomationStore.get().plans, id, planId).forEach(AutomationStore.savePlan);
             showToast({ text: isEditing ? `Trigger "${draft.name}" updated!` : "Trigger added!", variant: "success" });
             modalProps.onClose();
         } catch (error) {
@@ -154,7 +166,7 @@ function TriggerEditor({ modalProps, trigger }: { modalProps: ModalProps; trigge
                                 <>
                                     {group === "optional" && <div className="vc-sora-editor-navsep" role="separator" />}
                                     {visible.filter(s => s.group === group).map(s => (
-                                        <NavButton key={s.id} section={s} draft={draft} active={s.id === active.id} onSelect={() => setActiveId(s.id)} />
+                                        <NavButton key={s.id} section={s} draft={draft} routine={routine} active={s.id === active.id} onSelect={() => setActiveId(s.id)} />
                                     ))}
                                 </>
                             );
@@ -169,7 +181,7 @@ function TriggerEditor({ modalProps, trigger }: { modalProps: ModalProps; trigge
                                 {active.label}
                                 {active.tech && <TechBadge />}
                             </h2>
-                            <active.Component draft={draft} patch={patch} />
+                            <active.Component draft={draft} patch={patch} routine={routine} />
                         </div>
                     </ScrollerThin>
                 </div>

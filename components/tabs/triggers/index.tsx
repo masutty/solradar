@@ -14,6 +14,8 @@ import { Paragraph } from "@components/Paragraph";
 import { Alerts, ContextMenuApi, Menu, React, ReactDOM, ScrollerThin, showToast, Tooltip, useEffect, useRef, useState } from "@webpack/common";
 
 import { settings } from "../../../settings";
+import { planForTrigger } from "../../../services/automation/runsOn";
+import { usePlans } from "../../../stores/AutomationStore";
 import { countChanges, DEFAULT_TRIGGERS, markDefaultsSeen, pendingChanges } from "../../../stores/defaultTriggers";
 import { emitTourSignal, useTourAction, useTourState } from "../../../stores/TourStore";
 import {
@@ -434,6 +436,7 @@ function TriggerCard({
     const keywords = trigger.conditions.keywords.match.value;
     const subline = trigger.description || (keywords.length ? keywords.join(", ") : matchSummary(trigger));
     const paused = enabled && folderPaused;
+    const plan = planForTrigger(usePlans(), trigger.id);
 
     const stop = (e: React.SyntheticEvent) => e.stopPropagation();
     const setState = (p: Partial<Trigger["state"]>) => updateTrigger(trigger.id, { state: { ...trigger.state, ...p } });
@@ -498,6 +501,16 @@ function TriggerCard({
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                     <span className="vc-sora-trigger-name">{trigger.name}</span>
                     <span className="vc-sora-trigger-type" style={{ "--sora-c": meta.color } as React.CSSProperties}>{meta.label}</span>
+                    {plan && (
+                        <Tooltip text={plan.disabled ? `Routine ${plan.name} is turned off` : `Runs the routine ${plan.name} once the biome is confirmed`}>
+                            {props => (
+                                <span {...props} className="vc-sora-trigger-routine" data-off={plan.disabled || undefined}>
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L5 19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2l-5-10V3" /></svg>
+                                    <span>{plan.name}</span>
+                                </span>
+                            )}
+                        </Tooltip>
+                    )}
                     {trigger.hidden && (
                         <Tooltip text="Hidden from the list. Right-click and choose Unhide to bring it back.">
                             {props => <span {...props} className="vc-sora-trigger-offtag">Hidden</span>}

@@ -197,6 +197,36 @@
     white-space: nowrap;
 }
 
+.vc-sora-trigger-routine {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 160px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    color: var(--text-brand, var(--brand-360));
+    background: color-mix(in srgb, var(--brand-500) 16%, transparent);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.vc-sora-trigger-routine svg {
+    flex-shrink: 0;
+}
+
+.vc-sora-trigger-routine span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-sora-trigger-routine[data-off] {
+    opacity: 0.55;
+    text-decoration: line-through;
+}
+
 .vc-sora-trigger-type {
     flex-shrink: 0;
     padding: 1px 7px;
