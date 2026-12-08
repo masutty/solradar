@@ -1096,7 +1096,7 @@ const E=mk("div","position:absolute;inset:0;background:rgba(0,0,0,.18);outline:2
 const W=d.px.w,H=d.px.h;
 const orig={};for(const p of d.points)orig[p.key]={...p};let pts=d.points.map(p=>({...p}));
 let drag=null,sel=null,hidden={},shots=false,toastT=0,nudgeT=0,nudged=false;
-const r2=n=>Math.round(n*100)/100;const same=(a,b)=>a.x===b.x&&a.y===b.y&&a.w===b.w&&a.h===b.h;
+const r2=n=>Math.round(n*100)/100;const sx=v=>r2(Math.round(v/100*W)*100/W),sy=v=>r2(Math.round(v/100*H)*100/H);const same=(a,b)=>a.x===b.x&&a.y===b.y&&a.w===b.w&&a.h===b.h;
 const colOf=p=>p.key===sel?"#fbbf24":!same(p,orig[p.key])?"#7c8cff":p.guessed?"#f87171":"#5eead4";
 const pxOf=p=>Math.round(p.x/100*W)+", "+Math.round(p.y/100*H)+" px"+(p.w!==undefined?" · "+Math.round(p.w/100*W)+" x "+Math.round(p.h/100*H):"");
 const pctOf=p=>p.x+"%, "+p.y+"%"+(p.w!==undefined?" · "+p.w+" by "+p.h:"");
@@ -1161,17 +1161,21 @@ const close=out=>{finish=null;document.title="shots:0";clearTimeout(nudgeT);remo
 finish=close;
 const key=e=>{if(e.key==="Escape"){close({action:"cancel"});return;}
 const n=e.shiftKey?10:1;const m={ArrowLeft:[-n,0],ArrowRight:[n,0],ArrowUp:[0,-n],ArrowDown:[0,n]}[e.key];const p=pts.find(q=>q.key===sel);if(!m||!p)return;e.preventDefault();
-p.x=r2(Math.max(0,Math.min(100-(p.w||0),p.x+m[0]*100/W)));p.y=r2(Math.max(0,Math.min(100-(p.h||0),p.y+m[1]*100/H)));
+p.x=sx(Math.max(0,Math.min(100-(p.w||0),(Math.round(p.x/100*W)+m[0])*100/W)));p.y=sy(Math.max(0,Math.min(100-(p.h||0),(Math.round(p.y/100*H)+m[1])*100/H)));
 nudged=true;clearTimeout(nudgeT);nudgeT=setTimeout(()=>{nudged=false;loupe();},1200);draw();};
 addEventListener("keydown",key);
-const mv=e=>{if(!drag)return;if(drag.kind==="panel"){panel.style.left=Math.max(0,e.clientX-drag.dx)+"px";panel.style.top=Math.max(0,e.clientY-drag.dy)+"px";return;}
+const mv=e=>{if(!drag)return;if(drag.kind==="panel"){panel.style.right=panel.style.bottom="auto";panel.style.left=Math.max(0,e.clientX-drag.dx)+"px";panel.style.top=Math.max(0,e.clientY-drag.dy)+"px";return;}
 const c=pct(e);const p=pts[drag.i];
-if(drag.kind==="move"){p.x=r2(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.y=r2(Math.max(0,Math.min(100-(p.h||0),c.y-drag.dy)));}
-else{p.w=r2(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=r2(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();};
+if(drag.kind==="move"){p.x=sx(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.y=sy(Math.max(0,Math.min(100-(p.h||0),c.y-drag.dy)));}
+else{p.w=sx(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=sy(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();};
 const upf=()=>{if(drag){drag=null;loupe();}};addEventListener("pointermove",mv);addEventListener("pointerup",upf);
 bar.append(info,shotBtn,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
 document.body.append(bar,panel,lp,toast);
 draw();
+{const r=panel.getBoundingClientRect(),m=12;const spots=[["1%","9%"],["auto","9%"],["1%","auto"],["auto","auto"]];let best=0,least=1e9;
+spots.forEach(([l,t],i)=>{const x0=l==="1%"?innerWidth*.01:innerWidth*.99-r.width,y0=t==="9%"?innerHeight*.09:innerHeight*.97-r.height;
+const n=pts.filter(p=>{const px=p.x/100*innerWidth,py=p.y/100*innerHeight,pw=(p.w||0)/100*innerWidth,ph=(p.h||0)/100*innerHeight;return px+pw>=x0-m&&px<=x0+r.width+m&&py+ph>=y0-m&&py<=y0+r.height+m;}).length;if(n<least){least=n;best=i;}});
+const [l,t]=spots[best];if(l==="auto"){panel.style.left="auto";panel.style.right="1%";}if(t==="auto"){panel.style.top="auto";panel.style.bottom="3%";}}
 if(d.covered)say("Something covered Roblox when this opened, so the zoom may show it.");});};
 </script></body></html>`;
 
