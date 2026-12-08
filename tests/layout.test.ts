@@ -124,11 +124,12 @@ test("the amount click and type run only when the amount box does not read the w
 });
 
 const S1009 = { w: 1920, h: 1009 };
-const S1600 = { w: 1600, h: 829 };
+const NOPRESET = { w: 1700, h: 900 };
+const P1920 = PRESETS.find(p => p.name === "1920x1080");
 
 test("presetFor matches within the size tolerance", () => {
     assert.equal(presetFor({ w: 1919, h: 1010 })?.name, "1920x1080");
-    assert.equal(presetFor(S1600), null);
+    assert.equal(presetFor(NOPRESET), null);
 });
 
 test("no layout uses the preset at its size", () => {
@@ -139,8 +140,8 @@ test("no layout uses the preset at its size", () => {
 });
 
 test("no layout at a size without a preset is blocked", () => {
-    assert.equal(resolveLayout(null, S1600).source, "none");
-    assert.equal(layoutProblem(null, S1600), NO_PRESET);
+    assert.equal(resolveLayout(null, NOPRESET).source, "none");
+    assert.equal(layoutProblem(null, NOPRESET), NO_PRESET);
 });
 
 test("a layout at another size is ignored and left unchanged", () => {
@@ -154,7 +155,7 @@ test("user points win and the preset fills the rest", () => {
     const r = resolveLayout({ pickedAt: S1009, spots: { SEARCH: { x: 1, y: 2 } } }, S1009);
     assert.equal(r.source, "user");
     assert.deepEqual(r.spots.SEARCH, { x: 1, y: 2 });
-    assert.deepEqual(r.spots.USE, PRESETS[0].spots.USE);
+    assert.deepEqual(r.spots.USE, P1920.spots.USE);
     assert.deepEqual(r.missing, []);
 });
 
@@ -166,6 +167,14 @@ test("user points at a size without a preset leave the others missing", () => {
 
 test("buffTilePx is the tile height in pixels", () => {
     assert.ok(Math.abs(buffTilePx(null, S1009) - 5.3 * 1009 / 100) < 1e-9);
+});
+
+test("every preset has enter-game points and a client height of monitor height minus 71", () => {
+    for (const p of PRESETS) {
+        assert.ok(p.enterGame.play.length >= 1, `${p.name} play`);
+        assert.ok(p.enterGame.inGame.length >= 1, `${p.name} inGame`);
+        assert.equal(p.client.h, Number(p.name.split("x")[1]) - 71, p.name);
+    }
 });
 
 test("every preset is complete and passes its own check", () => {
@@ -242,7 +251,7 @@ const pixels = pickedAt => ({ play: [{ at: { x: 50, y: 60 }, rgb: "#ffffff" }], 
 const presetPixels = { play: [{ at: { x: 51, y: 61 }, rgb: "#eeeeee" }], inGame: [{ at: { x: 47, y: 91 }, rgb: "#111111" }] };
 // Built-in presets with no enter pixels, so later presets never change these tests
 const bare = PRESETS.filter(p => !(p.client.w === SMALL.w && p.client.h === SMALL.h)).map(({ enterGame, ...p }) => p);
-const withSmall = [...bare, { name: "1600x900", client: SMALL, spots: PRESETS[0].spots, enterGame: presetPixels, measured: "test" }];
+const withSmall = [...bare, { name: "1600x900", client: SMALL, spots: P1920.spots, enterGame: presetPixels, measured: "test" }];
 
 test("enter pixels picked at this size are the user's", () => {
     assert.equal(resolveEnterGame(pixels(FHD), FHD, bare)?.source, "user");

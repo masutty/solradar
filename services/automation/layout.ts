@@ -80,6 +80,8 @@ export interface ResolvedLayout {
     preset: string | null;
 }
 
+const FALLBACK_SPOTS = PRESETS.find(p => p.name === "1920x1080")!.spots;
+
 /** The preset measured for this window size, or null. */
 export function presetFor(size: Size): Preset | null {
     return PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
@@ -91,14 +93,14 @@ export function resolveLayout(layout: GameLayout | null, size: Size = layout?.pi
     if (layout && !sizeMismatch(layout.pickedAt, size)) {
         return {
             pickedAt: size,
-            spots: { ...(preset ?? PRESETS[0]).spots, ...layout.spots },
+            spots: { ...(preset?.spots ?? FALLBACK_SPOTS), ...layout.spots },
             missing: LAYOUT_KEYS.filter(k => !layout.spots[k] && !preset),
             source: "user",
             preset: preset?.name ?? null,
         };
     }
     if (preset) return { pickedAt: size, spots: preset.spots, missing: [], source: "preset", preset: preset.name };
-    return { pickedAt: size, spots: PRESETS[0].spots, missing: [...LAYOUT_KEYS], source: "none", preset: null };
+    return { pickedAt: size, spots: FALLBACK_SPOTS, missing: [...LAYOUT_KEYS], source: "none", preset: null };
 }
 
 /** Why the layout blocks routines, or null. */
