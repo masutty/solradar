@@ -33,7 +33,7 @@ def main():
             checked += 1
             got = pct(res[0], size)
             dx, dy = abs(got["x"] - spot["x"]), abs(got["y"] - spot["y"])
-            if res[1] < THRESHOLD or dx > 1 or dy > 1:
+            if not (res[1] >= THRESHOLD and dx <= 1 and dy <= 1):
                 failures.append(f"{name} {key}: score {res[1]:.2f}, off by {dx:.2f}% x {dy:.2f}% y")
         ref_tile, shot = read_shot("buffsOpen", REF_SIZE, gray=True), read_shot("buffsOpen", size, gray=True)
         if ref_tile is not None and shot is not None and "BUFF_FIRST" in preset["spots"]:
@@ -42,7 +42,7 @@ def main():
             x, y, w, h = (int(round(tile[k])) for k in "xywh")
             hit = match(shot, ref_tile[y:y + h, x:x + w], scales=[scale])
             checked += 1
-            if hit is None or hit[0] < THRESHOLD:
+            if hit is None or not hit[0] >= THRESHOLD:
                 failures.append(f"{name} buff tile at scale {scale:.3f}: score {hit[0] if hit else 0:.2f}")
     print(f"checked {checked}, failed {len(failures)}")
     for f in failures:

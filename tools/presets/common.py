@@ -41,6 +41,8 @@ def parse_reference_spots(text=None):
     spots = {}
     for key, x, y, w, h in SPOT_RE.findall(block):
         spots[key] = {"x": x, "y": y, **({"w": w, "h": h} if w else {})}
+    if len(spots) != 17 or set(spots) != set(load_reference()["states"]):
+        raise SystemExit(f"presets.ts has {len(spots)} reference spots, expected the 17 keys of reference.json states")
     return spots
 
 
@@ -54,13 +56,25 @@ def to_px(spot, size):
 
 
 # Text that changes with the item or reflows at other sizes, and empty boxes or repeated slots that match anywhere, are found through
-# a steady part of the UI next to them (1920x1009 pixels): the description frame line, the first slot with the panel edge,
+# a steady part of the UI next to them (1920x1009 pixels): the description frame line, the first slot with the panel corner above it,
 # the search icon and frame corner, the "Items" label.
 ANCHORS = {
-    "SELECTED_INFO": (480, 560, 700, 577), "SLOT_NAME": (770, 385, 900, 425), "SLOT_CLICK": (770, 385, 900, 425),
-    "SLOT_SECOND": (770, 385, 900, 425), "ITEMS_TAB": (1232, 290, 1312, 312), "SEARCH": (770, 314, 812, 350),
+    "SELECTED_INFO": (480, 560, 700, 577), "SLOT_NAME": (770, 350, 830, 430), "SLOT_CLICK": (770, 350, 830, 430),
+    "SLOT_SECOND": (770, 350, 830, 430), "ITEMS_TAB": (1232, 290, 1312, 312), "SEARCH": (770, 314, 812, 350),
 }
-MAX_SHIFT = 10  # percent of the client a point may move from its 1920x1009 percent before the match is called wrong
+STATES = ["inventory", "buffsOpen", "buffsClosed", "menu", "inGame"]
+# Percent of the client (x, y) a point may move from its 1920x1009 percent before the match is called wrong.
+# Taller windows move centered points down by a few percent but almost never sideways, and a neighbouring slot is 5 % sideways.
+# The inventory limits come from the spike shots (largest seen x 0.21, y 4.19) with margin. The other states use the default
+# until real shots show their range; a failure there names the key.
+DEFAULT_SHIFT = (2, 3)
+SHIFT = {
+    "INVENTORY_TITLE": (1, 6), "ITEMS_TAB": (1, 5), "SEARCH": (1, 4.5), "SLOT_CLICK": (1, 2.5), "SLOT_NAME": (1, 2.5), "SLOT_SECOND": (1, 2.5),
+    "SELECTED_INFO": (1, 2.5), "AMOUNT_CLICK": (1, 2.5), "AMOUNT_AREA": (1, 2.5), "USE": (1, 2.5),
+}
+# A second peak this close to the best (after suppressing the best match area) means the patch is not unique.
+PEAK_MARGIN = 0.05
+PITCH_TOLERANCE = 0.10
 
 
 def patch_box(key, px, size):
@@ -95,6 +109,16 @@ def match(img, patch, scales=None):
     return max([best] + fine)
 
 
+def second_peak(img, patch, hit):
+    """The best score left after the area of the best match is cleared."""
+    _, s, x, y = hit
+    t = cv2.resize(patch, (max(4, int(round(patch.shape[1] * s))), max(4, int(round(patch.shape[0] * s)))), interpolation=cv2.INTER_AREA)
+    r = cv2.matchTemplate(img, t, cv2.TM_CCOEFF_NORMED)
+    th, tw = t.shape[:2]
+    r[max(0, y - th // 2):y + th // 2 + 1, max(0, x - tw // 2):x + tw // 2 + 1] = -1
+    return float(r.max())
+
+
 def map_spot(px, box, hit):
     """Map a reference pixel spot or area through a match: the box is the patch box, hit is match()'s result. Returns pixels."""
     _, s, mx, my = hit
@@ -112,7 +136,7 @@ def pct(px, size):
 
 
 def locate(key, state, size, px_ref):
-    """Find a reference point on the shot of this state and size. Returns (mapped pixels, score, color image) or an error string."""
+    """Find a reference point on the shot of this state and size. Returns (mapped pixels, score, color image, scale) or an error string."""
     ref = read_shot(state, REF_SIZE, gray=True)
     img = read_shot(state, size)
     if ref is None:
@@ -120,10 +144,14 @@ def locate(key, state, size, px_ref):
     if img is None:
         return "no shot"
     box = patch_box(key, px_ref, REF_SIZE)
-    hit = match(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), ref[box[1]:box[3], box[0]:box[2]])
+    gray, patch = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), ref[box[1]:box[3], box[0]:box[2]]
+    hit = match(gray, patch)
     if hit is None:
         return "patch does not fit in the shot"
-    return map_spot(px_ref, box, hit), hit[0], img
+    second = second_peak(gray, patch, hit)
+    if not hit[0] - second >= PEAK_MARGIN:
+        return f"not unique: best {hit[0]:.2f}, second peak {second:.2f}"
+    return map_spot(px_ref, box, hit), hit[0], img, hit[1]
 
 
 def parse_presets(text=None):

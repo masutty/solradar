@@ -59,9 +59,17 @@ def main():
     offset = ref["offset"] if args.offset is None else args.offset
     states = args.states.split(",") if args.states else None
     sizes = args.sizes.split(",") if args.sizes else MONITORS
+    for s in states or []:
+        if s not in STATES:
+            sys.exit(f"unknown state {s}, expected one of {', '.join(STATES)}")
+    for s in sizes:
+        if s not in MONITORS:
+            sys.exit(f"unknown size {s}, expected one of {', '.join(MONITORS)}")
     if (states or args.sizes) and not args.out:
         sys.exit("--states and --sizes write a partial file: give --out")
     out_path = args.out or PRESETS_TS
+    if (states or args.sizes) and out_path.resolve() == PRESETS_TS.resolve():
+        sys.exit("--states and --sizes write a partial file: --out must not be presets.ts")
 
     spots_ref = parse_reference_spots()
     keys = [k for k in spots_ref if states is None or ref["states"][k] in states]
@@ -76,7 +84,7 @@ def main():
         mw, mh = (int(v) for v in name.split("x"))
         is_ref = name == REF_NAME
         size = REF_SIZE if is_ref else (mw, mh - offset)
-        spots, marks, scores = {}, [], []
+        spots, marks, scores, shifts, found = {}, [], [], [], {}
         for key in keys:
             px_ref = to_px(spots_ref[key], REF_SIZE)
             if is_ref:
@@ -86,15 +94,24 @@ def main():
             if isinstance(res, str):
                 problems.append(f"{name} {key} ({ref['states'][key]}): {res}")
                 continue
-            px, score, _ = res
+            px, score, _, scale = res
+            found[key] = (px, scale)
             spots[key] = {k: fmt(v) for k, v in pct(px, size).items()}
             marks.append((key, px))
             scores.append((key, score))
-            if score < THRESHOLD:
+            if not score >= THRESHOLD:
                 problems.append(f"{name} {key}: score {score:.3f} is below {THRESHOLD}")
-            shift = max(abs(pct(px, size)[k] - float(spots_ref[key][k])) for k in "xy")
-            if shift > MAX_SHIFT:
-                problems.append(f"{name} {key}: moved {shift:.1f}% from the reference, the match is probably wrong")
+            got = pct(px, size)
+            dx, dy = (abs(got[k] - float(spots_ref[key][k])) for k in "xy")
+            shifts.append(max(dx, dy))
+            lx, ly = SHIFT.get(key, DEFAULT_SHIFT)
+            if not (dx <= lx and dy <= ly):
+                problems.append(f"{name} {key}: moved {dx:.1f}% x {dy:.1f}% y from the reference (limit {lx}% x {ly}%), the match is probably wrong")
+        if "SLOT_CLICK" in found and "SLOT_SECOND" in found:
+            want = (float(spots_ref["SLOT_SECOND"]["x"]) - float(spots_ref["SLOT_CLICK"]["x"])) / 100 * REF_SIZE[0] * found["SLOT_CLICK"][1]
+            got = found["SLOT_SECOND"][0]["x"] - found["SLOT_CLICK"][0]["x"]
+            if not abs(got - want) <= PITCH_TOLERANCE * want:
+                problems.append(f"{name} slot pitch is {got:.1f} px, expected {want:.1f} px from the matched scale")
         checks = {}
         for group, state in eg_groups:
             checks[group] = []
@@ -104,13 +121,13 @@ def main():
                 if isinstance(res, str):
                     problems.append(f"{name} enterGame.{group} ({state}): {res}")
                     continue
-                px, score, img = res
-                if score < THRESHOLD:
+                px, score, img, _ = res
+                if not score >= THRESHOLD:
                     problems.append(f"{name} enterGame.{group}: score {score:.3f} is below {THRESHOLD}")
                 checks[group].append({"at": {k: fmt(v) for k, v in pct(px, size).items()}, "rgb": hexcolor(img, px)})
                 marks.append((f"{group}", px))
         summary = "reference, kept as is" if is_ref else ", ".join(f"{k} {s:.2f}" for k, s in scores) or "no points matched"
-        print(f"{name} (client {size[0]}x{size[1]}): {summary}")
+        print(f"{name} (client {size[0]}x{size[1]}): {summary}" + (f" | max shift {max(shifts):.2f}%" if shifts else ""))
         if not is_ref:
             draw_review(size, marks, args.review)
         entries.append((name, size, spots, checks))
