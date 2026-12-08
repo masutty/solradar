@@ -1,2 +1,5 @@
 test.ts
 docs/
+tools/presets/shots/
+tools/presets/review/
+__pycache__/

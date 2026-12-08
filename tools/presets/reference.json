@@ -1,0 +1,27 @@
+{
+  "offset": 71,
+  "states": {
+    "INVENTORY_TITLE": "inventory",
+    "ITEMS_TAB": "inventory",
+    "SEARCH": "inventory",
+    "SLOT_CLICK": "inventory",
+    "SLOT_NAME": "inventory",
+    "SLOT_SECOND": "inventory",
+    "SELECTED_INFO": "inventory",
+    "AMOUNT_CLICK": "inventory",
+    "AMOUNT_AREA": "inventory",
+    "USE": "inventory",
+    "BUFF_BAR": "buffsOpen",
+    "BUFF_FIRST": "buffsOpen",
+    "BUFF_SECOND": "buffsOpen",
+    "BUFF_PLUS_AREA": "buffsClosed",
+    "INVENTORY_BUTTON": "inGame",
+    "ROLL_AREA": "inGame",
+    "AUTO_ROLL_AREA": "inGame"
+  },
+  "enterGame": {
+    "note": "Task 6 fills these. Percent of the 1920x1009 client. play: 2 points inside the Play button, read from shots/menu/1920x1009.png. inGame: 2 points, one inside the inventory button and one inside the Roll button, read from shots/inGame/1920x1009.png.",
+    "play": [],
+    "inGame": []
+  }
+}
