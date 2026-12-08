@@ -234,7 +234,7 @@ test("a built-in picture uses the user tile where no preset exists", () => {
     assert.equal(pictureTilePx(layout, QHD, true), buffTilePx(layout, QHD));
 });
 
-const { enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } = await import("../services/automation/enterPixels.ts");
+const { enterDecision, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } = await import("../services/automation/enterPixels.ts");
 
 const FHD = { w: 1920, h: 1009 };
 const SMALL = { w: 1600, h: 829 };
@@ -274,4 +274,28 @@ test("enter pixels picked at another size block the run, never check anyway", ()
 test("with no enter pixels anywhere the run asks for them", () => {
     assert.equal(enterGameBlock(undefined, FHD, bare), NEEDS_ENTER_GAME);
     assert.equal(enterGameBlock(undefined, FHD, withSmall), NO_PRESET);
+});
+
+const playOnly = pickedAt => ({ ...pixels(pickedAt), inGame: [] });
+
+test("Click Play blocks when both sets were picked at another size and no preset fits", () => {
+    assert.deepEqual(enterDecision(pixels(FHD), SMALL, bare), { block: NO_PRESET });
+});
+
+test("Click Play blocks when only Play was picked at another size", () => {
+    assert.deepEqual(enterDecision(playOnly(FHD), SMALL, bare), { block: NO_PRESET });
+    assert.deepEqual(enterDecision(playOnly({ w: 0, h: 0 }), SMALL, bare), { block: NO_PRESET });
+});
+
+test("Click Play clicks blind with only Play picked at this size", () => {
+    assert.equal(enterDecision(playOnly(FHD), FHD, bare), "blind");
+});
+
+test("Click Play clicks blind with nothing picked and no preset", () => {
+    assert.equal(enterDecision(undefined, SMALL, bare), "blind");
+});
+
+test("Click Play uses the preset at this size", () => {
+    assert.equal(enterDecision(undefined, SMALL, withSmall).set.source, "preset");
+    assert.equal(enterDecision(playOnly(FHD), SMALL, withSmall).set.source, "preset");
 });

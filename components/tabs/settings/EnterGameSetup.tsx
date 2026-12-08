@@ -8,10 +8,10 @@ import { Button } from "@components/Button";
 import { React } from "@webpack/common";
 
 import { readEnterGame, saveEnterGame, seesPixels } from "../../../services/automation/enterGame";
-import { resolveEnterGame } from "../../../services/automation/enterPixels";
+import { pickedSize, resolveEnterGame } from "../../../services/automation/enterPixels";
 import { call, isStop } from "../../../services/automation/helper";
 import { presetFor } from "../../../services/automation/layout";
-import { colorNear, PIXEL_TOLERANCE } from "../../../services/automation/match";
+import { colorNear, PIXEL_TOLERANCE, sizeMismatch } from "../../../services/automation/match";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { AutomationStore, EnterGame, PixelCheck, Spot, useAutomation } from "../../../stores/AutomationStore";
@@ -65,6 +65,7 @@ export function EnterGameSetup() {
     const preset = resolveEnterGame(enterGame, size)?.source === "preset" ? presetFor(size) : null;
     const [checking, setChecking] = React.useState(false);
     const [result, setResult] = React.useState<{ title: string; detail: string; } | null>(null);
+    const [notice, setNotice] = React.useState<string | null>(null);
 
     const add = async (set: Which) => {
         const res = await openPicker({
@@ -72,9 +73,12 @@ export function EnterGameSetup() {
             title: set === "play" ? "Pick the Play button" : "Pick something that shows only in the game"
         });
         if (!res || !("rgb" in res)) return;
-        const current = enterGame ?? NONE;
+        // Points from another size would be taken as points for this size, so they start again
+        const stale = !!enterGame && sizeMismatch(pickedSize(enterGame), res.size);
+        const current = enterGame && !stale ? enterGame : NONE;
         if (current[set].length >= MAX_POINTS) return;
         saveEnterGame({ ...current, [set]: [...current[set], { at: res.spot as Spot, rgb: res.rgb }], pickedAt: res.size });
+        setNotice(stale && (enterGame.play.length || enterGame.inGame.length) ? `Your window is now ${res.size.w}x${res.size.h}. Points from another size were cleared; pick all of them again.` : null);
         setResult(null);
     };
 
@@ -119,6 +123,7 @@ export function EnterGameSetup() {
                 <span style={labelText}>{`Preset ${preset.name}`}</span>
                 <span style={descriptionText}>{`Used at ${size.w}x${size.h}. Points you pick at this size take its place.`}</span>
             </div>}
+            {notice && <div style={{ ...card, color: COLORS.warning, fontSize: 13 }}>{notice}</div>}
             <PointSet
                 title="Pick the Play button"
                 help="Open Roblox on its title screen and maximize it. Pick a point on the Play button, which is also where it clicks."

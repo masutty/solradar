@@ -11,9 +11,8 @@ import { Native } from "../utils";
 import { createAutoPlayStore } from "./AutoPlayState";
 import { disarmDisengage, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
 import { readEnterGame, seesPixels } from "./automation/enterGame";
-import { hasEnterGame, resolveEnterGame } from "./automation/enterPixels";
+import { enterDecision } from "./automation/enterPixels";
 import { call, isStop } from "./automation/helper";
-import { NO_PRESET } from "./automation/layout";
 import { reportPurchase } from "./automation/purchase";
 import { redactUserPaths } from "./paths";
 
@@ -156,11 +155,8 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollow
     }
     if (!current()) return;
     AutomationStore.noteSize(size);
-    const saved = AutomationStore.enterGame();
-    const enter = resolveEnterGame(saved, size);
-    if (enter) return enterTheGame({ pid, enter, say, current, fail, finish });
-    // Pixels picked at another size would not match, and blind clicks could land anywhere
-    if (hasEnterGame(saved)) return fail(NO_PRESET);
+    const decision = enterDecision(AutomationStore.enterGame(), size);
+    if (decision !== "blind") return "set" in decision ? enterTheGame({ pid, enter: decision.set, say, current, fail, finish }) : fail(decision.block);
     if (!s.winPlayX && !s.winPlayY) return fail("the Play button position is not set");
 
     windowsAutoPlay.update({ note: `Waiting ${s.winPlayDelayMs}ms for the title screen` });
