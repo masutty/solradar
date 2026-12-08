@@ -29,6 +29,10 @@ export interface RunRecord {
     endedAt: number | null;
     test: boolean;
     routineName: string;
+    /** The routine that ran. Missing on runs saved before it was kept. */
+    planId?: string;
+    /** The snipe that started it. Missing on tests and on older runs. */
+    snipeId?: number;
     triggerName: string | null;
     biome: string | null;
     totals: Record<string, number>;

@@ -15,9 +15,13 @@ import { NavigationRouter, React, showToast, Tooltip } from "@webpack/common";
 
 import { isExternalUri } from "../../../services/externalLinks";
 import { joinUri } from "../../../services/RobloxService";
+import { useAutomation } from "../../../stores/AutomationStore";
+import { useRunHistory } from "../../../stores/RunHistoryStore";
 import { SnipeEntry, SnipeLogEntry, SnipeStore, useSnipeEntry } from "../../../stores/SnipeStore";
 import { useTourAction } from "../../../stores/TourStore";
 import { SnipeTag } from "../../../types";
+import { openPlanEditor } from "../../automation/PlanEditorModal";
+import { openRunDetail, OutcomeChip, planOfRun } from "../../automation/RunDetailModal";
 import { TourAnchor, tourAnchor } from "../../tour/TourAnchor";
 import { closeAllModals, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, openModal } from "../../ui/LegacyModal";
 import { Bar, Redactable, Redaction, useRedaction } from "../../ui/Redactable";
@@ -157,6 +161,39 @@ function Details({ entry, redaction }: { entry: SnipeEntry; redaction: Redaction
     );
 }
 
+const NOT_STARTED = /^Routine: not started, (.+)$/;
+
+const linkButton: React.CSSProperties = { border: 0, padding: 0, background: "none", font: "inherit", fontSize: 13, fontWeight: 500, color: "var(--text-link)", cursor: "pointer" };
+
+// The routine this snipe started, or why it did not start one
+function RoutineCard({ entry }: { entry: SnipeEntry; }) {
+    const runs = useRunHistory();
+    const { plans } = useAutomation();
+    const run = runs.filter(r => r.snipeId === entry.id).at(-1);
+    const refused = run ? null : entry.log.map(l => NOT_STARTED.exec(l.message)?.[1]).filter(Boolean).at(-1);
+    if (!run && !refused) return null;
+
+    const plan = run && planOfRun(run, plans);
+    return (
+        <>
+            <p style={{ ...sectionTitle, marginTop: 12 }}>Routine</p>
+            <div style={{ ...card, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    {run && <span style={{ fontSize: 14, fontWeight: 600, color: COLORS.text }}>{run.routineName}</span>}
+                    {run ? <OutcomeChip run={run} /> : <span style={{ fontSize: 13, fontWeight: 600, color: COLORS.warning }}>Not started</span>}
+                </div>
+                {refused && <span style={{ fontSize: 13, color: COLORS.muted }}>{refused}</span>}
+                {run && (
+                    <div style={{ display: "flex", gap: 16 }}>
+                        {plan && <button type="button" style={linkButton} onClick={() => openPlanEditor(plan)}>Open routine</button>}
+                        <button type="button" style={linkButton} onClick={() => openRunDetail(run.id)}>Run details</button>
+                    </div>
+                )}
+            </div>
+        </>
+    );
+}
+
 type View = "timeline" | "raw";
 const VIEWS: [View, string][] = [["timeline", "Timeline"], ["raw", "Raw"]];
 
@@ -268,6 +305,8 @@ function JoinModal({ entry: initialEntry, modalProps }: {
 
                     <p style={sectionTitle}>Details</p>
                     <Details entry={entry} redaction={redaction} />
+
+                    <RoutineCard entry={entry} />
 
                     <TourAnchor id="details.timeline">
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 12 }}>

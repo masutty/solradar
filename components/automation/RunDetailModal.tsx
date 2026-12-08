@@ -12,12 +12,14 @@ import { copyToClipboard } from "@utils/clipboard";
 import { React, showToast } from "@webpack/common";
 
 import { clock, isDetailEvent, OUTCOME_LABEL, RunEvent, RunOutcome, RunRecord, usedSummary } from "../../services/automation/history";
+import { Plan, useAutomation } from "../../stores/AutomationStore";
 import { RunHistoryStore, useRunHistory } from "../../stores/RunHistoryStore";
 import { Trigger, useTriggers } from "../../stores/TriggerStore";
 import { TriggerIcon } from "../tabs/stats/parts";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText, labelText } from "../ui/styles";
 import { TruncatedText } from "../ui/TruncatedText";
+import { openPlanEditor } from "./PlanEditorModal";
 
 const OUTCOME_COLOR: Record<RunOutcome, string> = {
     finished: COLORS.positive,
@@ -85,6 +87,11 @@ export function StartedBy({ run, triggers }: { run: RunRecord; triggers: Trigger
             <TruncatedText text={run.triggerName} />
         </span>
     );
+}
+
+/** The routine a run used, if it still exists. Runs saved before the id was kept match by name. */
+export function planOfRun(run: RunRecord, plans: Plan[]): Plan | undefined {
+    return run.planId ? plans.find(p => p.id === run.planId) : plans.find(p => p.name === run.routineName);
 }
 
 export const runDuration = (run: RunRecord) => clock((run.endedAt ?? Date.now()) - run.startedAt);
@@ -162,6 +169,8 @@ function Details({ events }: { events: RunEvent[]; }) {
 function RunDetail({ modalProps, runId }: { modalProps: ModalProps; runId: string; }) {
     const run = useRunHistory().find(r => r.id === runId);
     const triggers = useTriggers();
+    const { plans } = useAutomation();
+    const plan = run && !run.test ? planOfRun(run, plans) : undefined;
     const [shots, setShots] = React.useState<Record<string, string>>({});
     const [viewing, setViewing] = React.useState<string | null>(null);
 
@@ -247,6 +256,7 @@ function RunDetail({ modalProps, runId }: { modalProps: ModalProps; runId: strin
                 <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
                     <Button size="small" variant="dangerSecondary" disabled={!run} onClick={remove}>Delete run</Button>
                     <span style={{ flex: 1 }} />
+                    {plan && <Button size="small" variant="secondary" onClick={() => openPlanEditor(plan)}>Open routine</Button>}
                     <Button size="small" variant="secondary" disabled={!run} onClick={copy}>Copy log</Button>
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Close</Button>
                 </div>

@@ -993,7 +993,7 @@ const totalsOf = (entries: Entry[]) => Object.fromEntries(entries.filter(e => e.
 
 // Takes the run slot before any await, so a stop that comes while the run is still starting finds it.
 // Returns the say the run must use, which also writes every line to the run's record.
-function open(name: string, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null, entries: Entry[], test: boolean): { token: number; rec: string; say: Say; } {
+function open(name: string, planId: string, snipeId: number | null, say: Say, report: { snipe: Snipe | null; entries: Entry[]; } | null, entries: Entry[], test: boolean): { token: number; rec: string; say: Say; } {
     if (routineRun.get().status === "running") stopRoutineRun("superseded");
     const token = routineRun.begin(snipeId, name, "Starting");
     currentSay = say;
@@ -1004,6 +1004,8 @@ function open(name: string, snipeId: number | null, say: Say, report: { snipe: S
     const rec = RunHistoryStore.begin({
         test,
         routineName: name,
+        planId,
+        snipeId: snipeId ?? undefined,
         triggerName: trigger?.name ?? null,
         biome: trigger && hasBiomeCheck(trigger.type) ? formatBiomes(expectedBiomes(trigger)) : null,
         totals: totalsOf(entries),
@@ -1101,7 +1103,7 @@ export function startRoutineRun(snipe: Snipe): void {
     const reason = problem(found.routine, found.plan, [...found.items.values()], false);
     if (reason) return refuse(reason);
 
-    const { token, rec, say } = open(found.plan.name, snipe.id, snipe, { snipe, entries: found.entries }, found.entries, false);
+    const { token, rec, say } = open(found.plan.name, found.plan.id, snipe.id, snipe, { snipe, entries: found.entries }, found.entries, false);
     void run(token, { ...found, uri: snipe.getJoinUri() ?? "", say, rec, test: false });
 }
 
@@ -1143,7 +1145,7 @@ async function testRun(routineId: string, stored: Plan | undefined, once: boolea
     const reason = problem(found.routine, found.plan, [...found.items.values()], once);
     if (reason) return refuseTest(reason);
 
-    const started = open(plan.name, null, say, null, found.entries, true);
+    const started = open(plan.name, plan.id, null, say, null, found.entries, true);
     // The click on the test button must not count as the user coming back
     await armDisengage();
     await run(started.token, { ...found, uri: "", say: started.say, rec: started.rec, test: once });

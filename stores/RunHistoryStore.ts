@@ -103,7 +103,7 @@ export const RunHistoryStore = {
     get: () => runs,
     run: (id: string) => find(id),
     /** Starts a record and returns its id. */
-    begin(meta: Pick<RunRecord, "test" | "routineName" | "triggerName" | "biome" | "totals">): string {
+    begin(meta: Pick<RunRecord, "test" | "routineName" | "planId" | "snipeId" | "triggerName" | "biome" | "totals">): string {
         const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         const startedAt = Date.now();
         const { kept, dropped } = pruneRuns([...runs, { ...meta, id, startedAt, endedAt: null, used: {}, endedBecause: null, outcome: null, events: [] }]);
