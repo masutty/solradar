@@ -17,7 +17,7 @@ import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, US
 import { hasEnterGame, NEEDS_ENTER_GAME, readEnterGame, seesPixels } from "./enterGame";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
-import { buffTilePx, cleanSize, layoutProblem } from "./layout";
+import { cleanSize, layoutProblem, pictureTilePx } from "./layout";
 import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { runningPlanForTrigger } from "./runsOn";
@@ -53,7 +53,7 @@ type Fail = { failed: OnFail; };
 type Entry = { item: Item; total: number | null; };
 type IconStep = Extract<Step, { kind: "waitImage"; }>;
 // `tilePx` is the buff tile height where the picture was cut, unset when unknown
-type Picture = { id: string; png: string; tilePx?: number; };
+type Picture = { id: string; png: string; tilePx?: number; builtin?: true; };
 type Cmd = WinInputCommand extends infer C ? C extends unknown ? Omit<C, "runId"> : never : never;
 
 interface Ctx {
@@ -304,7 +304,7 @@ function place<T extends { x: number; slot?: true; }>(ctx: Ctx, p: T): T {
 
 // Returns the id the picture is loaded under, one per scale
 async function ensureTemplate(ctx: Ctx, pic: Picture): Promise<string> {
-    const scale = pictureScale(pic.tilePx, buffTilePx(AutomationStore.layout(), ctx.size ?? undefined));
+    const scale = pictureScale(pic.tilePx, pictureTilePx(AutomationStore.layout(), ctx.size ?? undefined, !!pic.builtin));
     const id = `${pic.id}@${scale.toFixed(3)}`;
     if (ctx.loaded.has(id)) return id;
     const res = await send<{ w?: number; }>(ctx, { op: "loadTemplate", templateId: id, png: pic.png, scale });
@@ -325,7 +325,7 @@ async function pictures(ctx: Ctx, ref: ImageRef): Promise<Picture[]> {
     if ("templateId" in ref) {
         if (ref.png) return [{ id: `img-${ref.templateId}`, png: ref.png, tilePx: ref.tilePx }];
         const builtin = BUILTIN_PICTURES[ref.templateId];
-        return builtin ? [{ id: `img-${ref.templateId}`, png: builtin, tilePx: BUILTIN_TILE_PX }] : [];
+        return builtin ? [{ id: `img-${ref.templateId}`, png: builtin, tilePx: BUILTIN_TILE_PX, builtin: true }] : [];
     }
     return iconItems(ctx).map(iconPicture);
 }

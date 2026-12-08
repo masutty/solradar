@@ -9,7 +9,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 }`));
 
 const { routineForSize, solsRngPopTemplate } = await import("../services/automation/template.ts");
-const { applyPick, buffTilePx, cleanLayout, cleanSize, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
+const { applyPick, buffTilePx, pictureTilePx, cleanLayout, cleanSize, effectiveLayout, layoutProblem, LAYOUT_KEYS, LAYOUT_POINTS, NO_PRESET, presetFor, resolveLayout } = await import("../services/automation/layout.ts");
 const { PRESETS } = await import("../services/automation/presets.ts");
 const { pictureScale, withIconTiles } = await import("../services/automation/scale.ts");
 const { BUILTIN_TILE_PX } = await import("../services/automation/template.ts");
@@ -218,4 +218,18 @@ test("an icon saved before tiles existed still matches at 1920x1009 at scale 1",
 test("the built-in pictures were cut at the 1920x1009 tile", () => {
     assert.equal(BUILTIN_TILE_PX, buffTilePx(null, { w: 1920, h: 1009 }));
     assert.equal(pictureScale(BUILTIN_TILE_PX, buffTilePx(null, { w: 1920, h: 1009 })), 1);
+});
+
+test("a hand-picked tile scales item icons by it and built-in pictures by the preset", () => {
+    const layout = { pickedAt: { w: 1920, h: 1009 }, spots: { BUFF_FIRST: { x: 97.07, y: 94, w: 2.79, h: 6 } } };
+    const size = { w: 1920, h: 1009 };
+    const [item] = withIconTiles([{ id: "old", icon: "png" }], buffTilePx(layout, layout.pickedAt));
+    assert.equal(pictureScale(item.iconTilePx, pictureTilePx(layout, size, false)), 1);
+    assert.equal(pictureScale(BUILTIN_TILE_PX, pictureTilePx(layout, size, true)), 1);
+    assert.notEqual(pictureScale(BUILTIN_TILE_PX, pictureTilePx(layout, size, false)), 1);
+});
+
+test("a built-in picture uses the user tile where no preset exists", () => {
+    const layout = { pickedAt: QHD, spots: { BUFF_FIRST: { x: 97, y: 94, w: 2.8, h: 6 } } };
+    assert.equal(pictureTilePx(layout, QHD, true), buffTilePx(layout, QHD));
 });

@@ -11,7 +11,7 @@ import { Heading } from "@components/Heading";
 import { Paragraph } from "@components/Paragraph";
 import { Alerts, Checkbox, React, TextInput } from "@webpack/common";
 
-import { buffTilePx } from "../../services/automation/layout";
+import { buffTilePx, layoutProblem } from "../../services/automation/layout";
 import { isTestItemName, normalizeDescribe, TEST_ITEMS_NOTE } from "../../services/automation/match";
 import { readSelectedInfo } from "../../services/automation/teach";
 import { settings } from "../../settings";
@@ -84,6 +84,9 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     const pickIcon = async () => {
         const res = await openPicker({ mode: "picture", title: "Pick the buff icon" });
         if (!res || !("png" in res)) return;
+        const blocked = layoutProblem(AutomationStore.layout(), res.size);
+        if (blocked) return setError(blocked);
+        setError(null);
         setIcon(res.png);
         setIconTilePx(buffTilePx(AutomationStore.layout(), res.size));
     };

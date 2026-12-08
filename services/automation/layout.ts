@@ -118,6 +118,12 @@ export function buffTilePx(layout: GameLayout | null, size?: Size): number {
     return (spots.BUFF_FIRST as Area).h * pickedAt.h / 100;
 }
 
+/** The tile height a picture is resized to at this size. Built-in pictures follow the preset when one matches, so a hand-picked tile does not resize them. */
+export function pictureTilePx(layout: GameLayout | null, size: Size | undefined, builtin: boolean): number {
+    const at = size ?? layout?.pickedAt ?? DEFAULT_SIZE;
+    return buffTilePx(builtin && presetFor(at) ? null : layout, at);
+}
+
 /** What every part of the plugin reads: spots by name, plus the values derived from two points. */
 export function effectiveLayout(layout: GameLayout | null, size?: Size) {
     const { pickedAt, spots, missing } = resolveLayout(layout, size);
