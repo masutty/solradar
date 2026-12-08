@@ -8,7 +8,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
     try { return await next(s, c); } catch (e) { if (s.startsWith(".")) return next(s + ".ts", c); throw e; }
 }`));
 
-const { buildScene, seenOf } = await import("../services/automation/overlayScene.ts");
+const { buildScene, layoutFromEdit, pointName, seenOf } = await import("../services/automation/overlayScene.ts");
 const { resolveLayout } = await import("../services/automation/layout.ts");
 
 const allOn = { points: true, target: true, clicks: true, enter: true, status: true };
@@ -34,12 +34,37 @@ test("buildScene draws only the layers that are on", () => {
     const click = { x: 2, y: 2, label: "c" };
     const status = { state: "running", title: "R", step: "s", meta: "m" };
 
-    const full = buildScene({ layers: allOn, layout, enter, target, click, status });
+    const full = buildScene({ layers: allOn, running: false, layout, enter, target, click, status });
     assert.ok(full.points.some(p => p.label === "Use button" && p.w === undefined));
     assert.ok(full.points.some(p => p.label === "Buff bar" && typeof p.w === "number"));
     assert.deepEqual(full.pixels.map(p => p.label), ["Play 1", "In game 1"]);
-    assert.equal(full.target, target);
+    assert.deepEqual(full.target, { ...target, name: "" });
 
-    const none = buildScene({ layers: { points: false, target: false, clicks: false, enter: false, status: false }, layout, enter, target, click, status });
+    const none = buildScene({ layers: { points: false, target: false, clicks: false, enter: false, status: false }, running: false, layout, enter, target, click, status });
     assert.deepEqual(none, { points: [], pixels: [], target: null, click: null, status: null });
+});
+
+test("while a routine runs, only the place it uses shows, named after its layout point", () => {
+    const layout = resolveLayout(null, { w: 1920, h: 1009 });
+    const use = layout.spots.USE;
+    const name = layout.spots.SLOT_NAME;
+    const scene = buildScene({
+        layers: allOn, running: true, layout, enter: null,
+        target: { ...name, title: "Speed Potion: waitText", read: "read" },
+        click: { x: use.x, y: use.y, label: "Speed Potion: click" },
+        status: null,
+    });
+    assert.deepEqual(scene.points, []);
+    assert.equal(scene.target.name, "First slot name");
+    assert.equal(scene.click.name, "Use button");
+    assert.equal(pointName(layout, { x: use.x + 5, y: use.y }), "");
+});
+
+test("layoutFromEdit keeps only the points that differ from the preset", () => {
+    const size = { w: 1920, h: 1009 };
+    const preset = resolveLayout(null, size).spots;
+    assert.equal(layoutFromEdit({ ...preset }, preset, size), null);
+    const moved = { ...preset, USE: { x: 40, y: 50 } };
+    assert.deepEqual(layoutFromEdit(moved, preset, size), { pickedAt: size, spots: { USE: { x: 40, y: 50 } } });
+    assert.equal(Object.keys(layoutFromEdit({ ...preset }, null, size).spots).length, Object.keys(preset).length);
 });

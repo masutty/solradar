@@ -10,8 +10,8 @@ import { AutomationStore } from "../../stores/AutomationStore";
 import { Logger } from "../../logger";
 import { Native } from "../../utils";
 import { resolveEnterGame } from "./enterPixels";
-import { resolveLayout } from "./layout";
-import { buildScene, OverlayScene, seenOf } from "./overlayScene";
+import { LAYOUT_POINTS, presetFor, resolveLayout } from "./layout";
+import { buildScene, layoutFromEdit, SceneInput, seenOf } from "./overlayScene";
 import { routineRun } from "./RoutineRunState";
 
 const logger = new Logger("SolRadar:Overlay");
@@ -26,9 +26,10 @@ let shown = false;
 let lastDrawn = "";
 let pid: number | null = null;
 let lastFind = 0;
-let target: OverlayScene["target"] = null;
-let click: (NonNullable<OverlayScene["click"]> & { at: number; }) | null = null;
+let target: SceneInput["target"] = null;
+let click: (NonNullable<SceneInput["click"]> & { at: number; }) | null = null;
 let lastProblem = "";
+let editing = false;
 
 // Each problem once, so a missing Discord restart or a refused window shows in the log without flooding it
 function report(problem: string) {
@@ -65,6 +66,7 @@ async function robloxPid(): Promise<number | null> {
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 async function tick() {
+    if (editing) return;
     const s = settings.store;
     const run = routineRun.get();
     const running = run.status === "running";
@@ -94,6 +96,7 @@ async function tick() {
         };
     const scene = buildScene({
         layers: { points: s.winOverlayPoints, target: s.winOverlayTarget, clicks: s.winOverlayClicks, enter: s.winOverlayEnter, status: s.winOverlayStatus },
+        running,
         layout: layout.source === "none" ? null : layout,
         enter: resolveEnterGame(AutomationStore.enterGame(), size),
         target,
@@ -110,6 +113,41 @@ async function tick() {
         return report(blocked);
     }
     shown = true;
+}
+
+/**
+ * Shows every layout point over the Roblox window to drag and resize, until Save or Cancel. Looks only, it never clicks the game.
+ * Returns what happened, for the page to show.
+ */
+export async function editPointsOnScreen(): Promise<string> {
+    if (routineRun.get().status === "running") return "A routine is running. Edit the points when it is done.";
+    const found = await Native.findRobloxProcesses();
+    if (!found.ok || !found.processes.length) return "Roblox is not running.";
+    const info = await Native.winInput({ op: "info", pid: found.processes[0].pid });
+    if (!info.ok || !info.found) return "Could not find the Roblox window.";
+    if (info.minimized) return "Roblox is minimized. Restore it first.";
+
+    const size = { w: info.w, h: info.h };
+    AutomationStore.noteSize(size);
+    const { spots } = resolveLayout(AutomationStore.layout(), size);
+    const preset = presetFor(size)?.spots ?? null;
+    const points = Object.entries(spots).map(([key, p]) => ({ key, label: LAYOUT_POINTS[key as keyof typeof LAYOUT_POINTS].label, ...p }));
+
+    editing = true;
+    await hide();
+    try {
+        const res = await Native.overlayEdit({ x: info.x, y: info.y, w: info.w, h: info.h }, { points, preset, size: `${size.w}x${size.h}` });
+        if (res.action === "blocked") return res.reason;
+        if (res.action === "cancel") return "Closed without saving.";
+        const next = layoutFromEdit(res.points as any, preset, size);
+        const current = AutomationStore.layout();
+        if (next) AutomationStore.saveLayout(next);
+        else if (current && current.pickedAt.w === size.w && current.pickedAt.h === size.h) AutomationStore.resetLayout();
+        return next ? `Saved your points for ${size.w}x${size.h}.` : `Saved. Every point matches the preset for ${size.w}x${size.h}.`;
+    } finally {
+        editing = false;
+        lastDrawn = "";
+    }
 }
 
 export function startOverlay(): void {

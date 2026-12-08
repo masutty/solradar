@@ -9,6 +9,7 @@ import { Paragraph } from "@components/Paragraph";
 import { Alerts, React } from "@webpack/common";
 
 import { call, isStop } from "../../../services/automation/helper";
+import { editPointsOnScreen } from "../../../services/automation/overlay";
 import { applyPick, LAYOUT_POINTS, layoutProblem, NO_PRESET, ResolvedLayout, resolveLayout } from "../../../services/automation/layout";
 import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
@@ -95,6 +96,18 @@ export function GameLayoutSetup() {
         }
     };
 
+    const editOnScreen = async () => {
+        setBusy(true);
+        setSeen(null);
+        try {
+            setNotice(await editPointsOnScreen());
+        } catch (err) {
+            setNotice(`Could not edit on screen: ${reason(err)}`);
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const pick = async (key: LayoutKey) => {
         const { kind, label } = LAYOUT_POINTS[key];
         setBusy(true);
@@ -124,6 +137,13 @@ export function GameLayoutSetup() {
                     <span style={descriptionText}>{seen?.detail ?? `${MAXIMIZE_HINT} Only looks at the window. It does not click or move the mouse.`}</span>
                 </div>
                 <Button size="small" variant="secondary" disabled={busy} onClick={check}>Check my window</Button>
+            </div>
+            <div style={{ ...card, display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={labelText}>Edit on screen</span>
+                    <span style={descriptionText}>Shows every point over Roblox. Drag them and pull a corner to resize, then Save. Esc or Cancel closes without saving. If a snipe starts, it closes before anything is clicked.</span>
+                </div>
+                <Button size="small" variant="secondary" disabled={busy} onClick={editOnScreen}>Edit on screen</Button>
             </div>
             {notice && <div style={{ ...card, color: COLORS.warning, fontSize: 13 }}>{notice}</div>}
             {edited && <div style={{ ...card, ...descriptionText }}>You edited the click path by hand, so it keeps its own positions. Change them in Advanced, under How the game is clicked.</div>}

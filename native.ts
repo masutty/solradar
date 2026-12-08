@@ -1010,6 +1010,9 @@ export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Pro
     return queueInput(cmd, false);
 }
 
+// These never touch the game, so they may run while the points are edited on screen
+const LOOK_ONLY_OPS = new Set<WinInputCommand["op"]>(["info", "idleInfo", "ocrStatus", "purchaseCheck"]);
+
 // With `onlyIfRunning`, answers not found instead of starting the helper. Checked in the queue, so a helper that stops meanwhile is not restarted.
 async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise<any> {
     if (process.platform !== "win32") return { ok: false, error: "Windows only." };
@@ -1018,6 +1021,7 @@ async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise
         // Nothing to turn off when no helper runs, and disarming must not start one
         if (cmd.op === "disarm" && !inputHost) return JSON.stringify({ ok: true });
         if (onlyIfRunning && !inputHost) return JSON.stringify({ ok: true, found: false, noHelper: true });
+        if (!LOOK_ONLY_OPS.has(cmd.op)) endOverlayEdit();
         await ensureInputHost();
         const runId = "runId" in cmd ? cmd.runId : undefined;
         if (runId !== undefined && runId !== currentRunId) {
@@ -1076,11 +1080,46 @@ else{r.append(el(at(p.x,p.y)+"width:10px;height:10px;margin:-5px;border:2px soli
 for(const p of s.pixels){r.append(el(at(p.x,p.y)+"width:16px;height:16px;margin:-8px;border:2px solid "+C.e+";border-radius:50%"));const l=el("left:calc("+p.x+"% + 12px);top:calc("+p.y+"% - 8px)",p.label,C.e);const w=document.createElement("span");w.style.cssText="display:inline-block;width:9px;height:9px;margin-left:5px;border-radius:2px;background:"+p.rgb;l.append(w);r.append(l);}
 const g=s.target;if(g){const pt=g.w===0;r.append(el(pt?at(g.x,g.y)+"width:16px;height:16px;margin:-8px;border:2.5px solid "+C.t+";border-radius:50%":at(g.x,g.y)+"width:"+g.w+"%;height:"+g.h+"%;border:2.5px solid "+C.t+";border-radius:4px"));
 const b=el("left:"+g.x+"%;top:calc("+(g.y+g.h)+"% + 10px);display:flex;flex-direction:column;gap:2px;border:1px solid "+C.t+";border-radius:6px;padding:4px 8px","",C.t);b.textContent="";
-const h=document.createElement("span");h.textContent=g.title;const v=document.createElement("span");v.textContent=g.read;v.style.cssText="color:#e5e7eb;font:500 11px Consolas,monospace";b.append(h,v);r.append(b);}
-const k=s.click;if(k){r.append(el(at(k.x,k.y)+"width:32px;height:32px;margin:-16px;border:3px solid "+C.c+";border-radius:50%;animation:ping 1.1s cubic-bezier(.2,0,0,1) 3"));r.append(el(at(k.x,k.y)+"width:12px;height:12px;margin:-6px;border:2px solid "+C.c+";border-radius:50%"));r.append(el("left:calc("+k.x+"% + 14px);top:calc("+k.y+"% + 8px)",k.label,C.c));}
+const h=document.createElement("span");h.textContent=g.name||g.title;b.append(h);if(g.name){const d=document.createElement("span");d.textContent=g.title;d.style.cssText="color:#e5e7eb;font-weight:500";b.append(d);}const v=document.createElement("span");v.textContent=g.read;v.style.cssText="color:#9ca3af;font:500 11px Consolas,monospace";b.append(v);r.append(b);}
+const k=s.click;if(k){r.append(el(at(k.x,k.y)+"width:32px;height:32px;margin:-16px;border:3px solid "+C.c+";border-radius:50%;animation:ping 1.1s cubic-bezier(.2,0,0,1) 3"));r.append(el(at(k.x,k.y)+"width:12px;height:12px;margin:-6px;border:2px solid "+C.c+";border-radius:50%"));r.append(el("left:calc("+k.x+"% + 14px);top:calc("+k.y+"% + 8px)",k.name?k.name+" \u00b7 "+k.label:k.label,C.c));}
 const st=s.status;if(st){const b=el("right:1.2%;top:2%;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:8px;min-width:200px","","#f2f3f5");b.textContent="";
 const t=document.createElement("span");t.textContent=(st.state==="running"?"● ":"○ ")+st.title;t.style.cssText="font-size:12px;color:"+(st.state==="running"?"#34d399":"#9ca3af");
 const a=document.createElement("span");a.textContent=st.step;a.style.cssText="color:#d1d5db;font-weight:500";const m=document.createElement("span");m.textContent=st.meta;m.style.cssText="color:#9ca3af;font:500 11px Consolas,monospace";b.append(t,a,m);r.append(b);}};
+let finish=null;
+window.cancelEdit=function(){if(finish)finish({action:"cancel"});};
+window.edit=function(d){document.getElementById("r").replaceChildren();return new Promise(res=>{
+const E=document.createElement("div");E.style.cssText="position:absolute;inset:0;background:rgba(0,0,0,.18);outline:2px solid rgba(88,101,242,.85);outline-offset:-2px";document.body.append(E);
+const orig={};for(const p of d.points)orig[p.key]={...p};let pts=d.points.map(p=>({...p}));let drag=null;let toastT=0;
+const r2=n=>Math.round(n*100)/100;const same=(a,b)=>a.x===b.x&&a.y===b.y&&a.w===b.w&&a.h===b.h;
+const bar=document.createElement("div");bar.style.cssText="position:absolute;left:50%;top:2%;transform:translateX(-50%);background:#1e1f22;border-radius:10px;padding:8px;display:flex;align-items:center;gap:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.5);z-index:10;font:600 13px Segoe UI,system-ui,sans-serif";
+const info=document.createElement("div");info.style.cssText="display:flex;flex-direction:column;padding:0 6px";const t1=document.createElement("span");t1.textContent="Editing points · "+d.size;t1.style.color="#f2f3f5";const t2=document.createElement("span");t2.style.cssText="font:500 11.5px Segoe UI,system-ui;color:#949ba4";info.append(t1,t2);
+const btn=(label,primary,fn)=>{const b=document.createElement("button");b.textContent=label;b.style.cssText="border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px Segoe UI,system-ui;"+(primary?"background:#5865f2;color:#fff":"background:#2b2d31;color:#dbdee1");b.onclick=fn;return b;};
+const toast=document.createElement("div");toast.style.cssText="position:absolute;left:50%;bottom:4%;transform:translateX(-50%);background:#1e1f22;color:#f2f3f5;border-radius:8px;padding:8px 14px;font:500 13px Segoe UI,system-ui;box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none;z-index:10";
+const say=m=>{toast.textContent=m;toast.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>toast.style.display="none",2000);};
+const close=out=>{finish=null;removeEventListener("keydown",key);E.remove();bar.remove();toast.remove();res(out);};
+finish=close;
+const key=e=>{if(e.key==="Escape")close({action:"cancel"});};addEventListener("keydown",key);
+bar.append(info,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
+document.body.append(bar,toast);
+const pct=e=>({x:e.clientX/innerWidth*100,y:e.clientY/innerHeight*100});
+const layer=document.createElement("div");layer.style.cssText="position:absolute;inset:0";E.append(layer);
+function draw(){layer.replaceChildren();let changed=0;
+pts.forEach((p,i)=>{const moved=!same(p,orig[p.key]);if(moved)changed++;const col=moved?"#7c8cff":"#5eead4";
+const lab=document.createElement("span");lab.textContent=p.label;lab.style.cssText="position:absolute;white-space:nowrap;background:rgba(0,0,0,.75);padding:1px 6px;border-radius:3px;font:600 10.5px Segoe UI,system-ui;pointer-events:none;color:"+col;
+if(p.w!==undefined){const b=document.createElement("div");b.style.cssText="position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:"+p.w+"%;height:"+p.h+"%;border:2px "+(moved?"solid":"dashed")+" "+col+";border-radius:3px;cursor:grab;background:"+(moved?"rgba(124,140,255,.12)":"transparent");
+lab.style.left="-2px";lab.style.bottom="100%";lab.style.marginBottom="3px";b.append(lab);
+const h=document.createElement("div");h.style.cssText="position:absolute;right:-7px;bottom:-7px;width:12px;height:12px;border-radius:3px;cursor:nwse-resize;box-shadow:0 0 0 2px rgba(0,0,0,.6);background:"+col;b.append(h);
+b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const c=pct(e);drag={i,kind:"move",dx:c.x-p.x,dy:c.y-p.y};};
+h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);drag={i,kind:"size"};};layer.append(b);}
+else{const b=document.createElement("div");b.style.cssText="position:absolute;left:"+p.x+"%;top:"+p.y+"%;width:18px;height:18px;margin:-9px;border-radius:50%;cursor:grab;background:rgba(0,0,0,.35);border:2.5px solid "+col;
+b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const c=pct(e);drag={i,kind:"move",dx:c.x-p.x,dy:c.y-p.y};};
+lab.style.left="calc("+p.x+"% + 12px)";lab.style.top="calc("+p.y+"% - 9px)";layer.append(b,lab);}});
+t2.textContent=changed?changed+" changed, not saved":"Drag a point, or pull a corner to resize";}
+addEventListener("pointermove",e=>{if(!drag)return;const c=pct(e);const p=pts[drag.i];
+if(drag.kind==="move"){p.x=r2(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.y=r2(Math.max(0,Math.min(100-(p.h||0),c.y-drag.dy)));}
+else{p.w=r2(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=r2(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();});
+addEventListener("pointerup",()=>{drag=null;});
+draw();});};
 </script></body></html>`;
 
 let overlay: BrowserWindow | null = null;
@@ -1121,10 +1160,64 @@ function ensureOverlay(): BrowserWindow {
     return win;
 }
 
+let overlayEditing = false;
+
+// Before anything reaches the game the overlay goes back to letting clicks through, so a click never lands on it
+function endOverlayEdit(): void {
+    if (!overlayEditing || !overlay || overlay.isDestroyed()) return;
+    overlayEditing = false;
+    overlay.setIgnoreMouseEvents(true);
+    overlay.setFocusable(false);
+    overlay.hide();
+    overlay.webContents.executeJavaScript("window.cancelEdit()", false).catch(() => { });
+}
+
+export type OverlayEditPoint = { key: string; label: string; x: number; y: number; w?: number; h?: number; };
+export type OverlayEditResult = { action: "save"; points: Record<string, { x: number; y: number; w?: number; h?: number; }>; } | { action: "cancel"; } | { action: "blocked"; reason: string; };
+
+/** Lets the user drag and resize the points over the game. Ends with Save or Cancel, or by itself before the input helper does anything to the game. */
+export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, data: { points: OverlayEditPoint[]; preset: Record<string, { x: number; y: number; w?: number; h?: number; }> | null; size: string; }): Promise<OverlayEditResult> {
+    if (process.platform !== "win32") return { action: "blocked", reason: "Windows only." };
+    if (overlayEditing) return { action: "blocked", reason: "The points are already being edited." };
+    if (rect.w <= 0 || rect.h <= 0) return { action: "blocked", reason: "The Roblox window has no size." };
+    const win = ensureOverlay();
+    const blocked = await overlayBlocked;
+    if (blocked) return { action: "blocked", reason: blocked };
+    win.setBounds(screen.screenToDipRect(null, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }));
+    await overlayLoaded;
+    if (win.isDestroyed()) return { action: "cancel" };
+
+    overlayEditing = true;
+    win.setIgnoreMouseEvents(false);
+    win.setFocusable(true);
+    win.show();
+    win.focus();
+    try {
+        return await win.webContents.executeJavaScript(`window.edit(${JSON.stringify(data)})`, true);
+    } catch {
+        return { action: "cancel" };
+    } finally {
+        if (overlayEditing) {
+            overlayEditing = false;
+            if (!win.isDestroyed()) {
+                win.setIgnoreMouseEvents(true);
+                win.setFocusable(false);
+                win.hide();
+            }
+        }
+    }
+}
+
+/** Whether the points are being edited on screen. */
+export async function overlayIsEditing(): Promise<boolean> {
+    return overlayEditing;
+}
+
 /** Shows the overlay over a client area in physical pixels, without focus, and draws the scene. Returns why it stays hidden, or null. */
 export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, scene: OverlayScene): Promise<string | null> {
     if (process.platform !== "win32") return "Windows only.";
     if (rect.w <= 0 || rect.h <= 0) return null;
+    if (overlayEditing) return null;
     const win = ensureOverlay();
     const blocked = await overlayBlocked;
     if (blocked) return blocked;
@@ -1139,10 +1232,12 @@ export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: n
 }
 
 export async function overlayHide(): Promise<void> {
+    if (overlayEditing) return;
     if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.hide();
 }
 
 export async function overlayClose(): Promise<void> {
+    overlayEditing = false;
     if (overlay && !overlay.isDestroyed()) overlay.destroy();
     overlay = null;
     overlayLoaded = null;
