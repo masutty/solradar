@@ -96,6 +96,14 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         setIconTilePx(picked.tilePx);
     };
 
+    // Saves the user's version of a built-in item with the new icon, so nothing else needs to change
+    const retakeIcon = async () => {
+        const picked = await openBuffPicker();
+        if (!picked || !item) return;
+        AutomationStore.saveItem({ ...item, icon: picked.png, iconTilePx: picked.tilePx });
+        modalProps.onClose();
+    };
+
     const pickIcon = async () => {
         const res = await openPicker({ mode: "picture", title: "Pick the buff icon" });
         if (!res || !("png" in res)) return;
@@ -261,7 +269,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                     {locked
                         ? (
                             <>
-                                <Button size="small" variant="secondary" onClick={() => { setLocked(false); void pickIconFromBar(); }}>Retake icon</Button>
+                                <Button size="small" variant="secondary" onClick={retakeIcon}>Retake icon</Button>
                                 <Button size="small" variant="secondary" onClick={modalProps.onClose}>Close</Button>
                                 <Button size="small" variant="primary" onClick={() => setLocked(false)}>Change</Button>
                             </>

@@ -209,6 +209,8 @@ function itemOptions(items: Item[]): { value: string; label: string; disabled?: 
     return [...group("Built-in", items.filter(i => i.origin)), ...group("Yours", items.filter(i => !i.origin))];
 }
 
+const isGroup = (value: string) => value.startsWith("group:");
+
 function StepFields({ step, items, onChange, setMode }: { step: PlanStep; items: Item[]; onChange: (step: PlanStep) => void; setMode: (mode: StepMode) => void; }) {
     const itemOf = (id: string) => items.find(i => i.id === id);
     const title = (icon: React.ReactNode, text: string) => (
@@ -233,7 +235,7 @@ function StepFields({ step, items, onChange, setMode }: { step: PlanStep; items:
             return (
                 <>
                     {title(<ItemIcon item={itemOf(step.itemId)} />, "Wait until it ends")}
-                    <DropSelect value={step.itemId} options={itemOptions(items)} onChange={itemId => onChange({ ...step, itemId })} />
+                    <DropSelect value={step.itemId} options={itemOptions(items)} onChange={itemId => !isGroup(itemId) && onChange({ ...step, itemId })} />
                     <span style={{ gridColumn: "span 2" }} />
                 </>
             );
@@ -312,6 +314,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
     };
 
     const addStep = (choice: string) => {
+        if (isGroup(choice)) return;
         if (choice === NEW_ITEM) return openItemEditor();
         if (choice === ADD_WAIT) return pushStep({ kind: "wait", seconds: DEFAULT_WAIT_SECONDS });
         if (choice === ADD_SCREENSHOT) return pushStep({ kind: "screenshot", note: "" });
