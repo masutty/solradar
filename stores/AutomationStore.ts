@@ -10,6 +10,7 @@ import { React } from "@webpack/common";
 import { Logger } from "../logger";
 import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
+import { adoptBuiltins, mergeItems, sameAsBuiltin, storedItem } from "../services/automation/items";
 import { withIconTiles } from "../services/automation/scale";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { cleanPlan, planUses } from "../services/automation/plan";
@@ -99,6 +100,8 @@ export interface Item {
     /** The first line of the item's description in the details panel, such as "Gives you 1 minute of [Lucky]". Every Use first checks the panel shows it. */
     describe?: string;
     testItem: boolean;
+    /** Only on the list the store gives out, never stored. builtin: ships with the plugin. changed: the user's version of a built-in item. */
+    origin?: "builtin" | "changed";
 }
 
 /** once: 1 use, skipped when missing. spam: one after another with no waiting. wait: use the next one when the effect of the last ends. */
@@ -175,7 +178,9 @@ function cleanEnterGame(raw: any): EnterGame | undefined {
 
 const sizeOf = (d: AutomationData) => d.lastSize ?? d.layout?.pickedAt ?? DEFAULT_SIZE;
 
-let data: AutomationData = { routines: [], items: [], plans: [], layout: null, lastSize: null };
+// `data.items` is the merged list. `own` is what is stored: the user's items and their versions of built-in items.
+let own: Item[] = [];
+let data: AutomationData = { routines: [], items: mergeItems(own), plans: [], layout: null, lastSize: null };
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
@@ -193,11 +198,13 @@ export const automationStoreReady: Promise<void> = (async () => {
         logger.error("Failed to load automation data:", e);
     }
     // Icons saved before tiles existed were cut at the size the layout was picked at
-    const items = withIconTiles(data.items, buffTilePx(data.layout, data.layout?.pickedAt ?? DEFAULT_SIZE));
-    if (items.some((item, i) => item !== data.items[i])) {
-        data = { ...data, items };
-        await persist();
-    }
+    own = withIconTiles(data.items, buffTilePx(data.layout, data.layout?.pickedAt ?? DEFAULT_SIZE));
+    const tiled = own.some((item, i) => item !== data.items[i]);
+    const adopted = adoptBuiltins(own, data.plans);
+    own = adopted.items;
+    data = { ...data, items: mergeItems(own), plans: adopted.plans };
+    if (adopted.adopted.length) logger.info(`Moved ${adopted.adopted.join(", ")} to the built-in items.`);
+    if (tiled || adopted.adopted.length) await persist();
     await moveTriggerAutomation();
     const stored = data.routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
     if (stored?.edited && stored.rev !== TEMPLATE_REV) {
@@ -233,7 +240,7 @@ function emit(): void {
 
 async function persist(): Promise<void> {
     try {
-        await DataStore.set(AUTOMATION_KEY, clone(data));
+        await DataStore.set(AUTOMATION_KEY, clone({ ...data, items: own }));
     } catch (e) {
         logger.error("Failed to save automation data:", e);
     }
@@ -249,6 +256,11 @@ function change(next: AutomationData): void {
 function withTemplate(next: AutomationData): AutomationData {
     if (next.routines.find(r => r.id === TEMPLATE_ROUTINE_ID)?.edited) return next;
     return { ...next, routines: [...next.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(next.layout, sizeOf(next))] };
+}
+
+function setOwn(next: Item[]): void {
+    own = next;
+    change({ ...data, items: mergeItems(own) });
 }
 
 const upsert = <T extends { id: string; }>(list: T[], value: T) =>
@@ -278,8 +290,13 @@ export const AutomationStore = {
         if (!clean || data.lastSize && !sizeMismatch(clean, data.lastSize)) return;
         change(withTemplate({ ...data, lastSize: clean }));
     },
-    saveItem: (i: Item) => change({ ...data, items: upsert(data.items, clone(i)) }),
-    deleteItem: (id: string) => change({ ...data, items: data.items.filter(i => i.id !== id) }),
+    /** A built-in item saved with no change is not stored, so it keeps following the plugin. */
+    saveItem(i: Item) {
+        const item = storedItem(clone(i));
+        setOwn(sameAsBuiltin(item) ? own.filter(x => x.id !== item.id) : upsert(own, item));
+    },
+    /** On a built-in item, drops the user's version of it. */
+    deleteItem: (id: string) => setOwn(own.filter(i => i.id !== id)),
     /** The routines that use this item, so a delete can ask first. */
     plansUsing: (itemId: string): Plan[] => data.plans.filter(p => planUses(p, itemId)),
     /** The triggers that run this routine, or a routine that uses this item, so a delete can ask first. A deleted trigger is left out. */

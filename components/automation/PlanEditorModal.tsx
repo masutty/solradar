@@ -201,6 +201,14 @@ export function openRunsOnMenu(e: React.MouseEvent, planId: string, initial: str
 const stepLabel: React.CSSProperties = { ...labelText, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 
 // The cells of one row after the number badge. They fill grid columns 3 to 6.
+// The select has no groups, so each group starts with a title row that cannot be picked
+function itemOptions(items: Item[]): { value: string; label: string; disabled?: boolean; }[] {
+    const group = (label: string, list: Item[]) => list.length
+        ? [{ value: `group:${label}`, label, disabled: true }, ...list.map(i => ({ value: i.id, label: i.origin === "changed" ? `${i.name} (changed)` : i.name }))]
+        : [];
+    return [...group("Built-in", items.filter(i => i.origin)), ...group("Yours", items.filter(i => !i.origin))];
+}
+
 function StepFields({ step, items, onChange, setMode }: { step: PlanStep; items: Item[]; onChange: (step: PlanStep) => void; setMode: (mode: StepMode) => void; }) {
     const itemOf = (id: string) => items.find(i => i.id === id);
     const title = (icon: React.ReactNode, text: string) => (
@@ -225,7 +233,7 @@ function StepFields({ step, items, onChange, setMode }: { step: PlanStep; items:
             return (
                 <>
                     {title(<ItemIcon item={itemOf(step.itemId)} />, "Wait until it ends")}
-                    <DropSelect value={step.itemId} options={items.map(i => ({ value: i.id, label: i.name }))} onChange={itemId => onChange({ ...step, itemId })} />
+                    <DropSelect value={step.itemId} options={itemOptions(items)} onChange={itemId => onChange({ ...step, itemId })} />
                     <span style={{ gridColumn: "span 2" }} />
                 </>
             );
@@ -418,7 +426,7 @@ function PlanEditor({ modalProps, plan, onSaved }: { modalProps: ModalProps; pla
                                 <DropSelect
                                     placeholder="+ Add step"
                                     options={[
-                                        ...items.map(i => ({ value: i.id, label: i.name })),
+                                        ...itemOptions(items),
                                         { value: ADD_WAIT, label: "Wait…" },
                                         { value: ADD_WAIT_END, label: "Wait until a buff ends…" },
                                         { value: ADD_SCREENSHOT, label: "Take a screenshot" },

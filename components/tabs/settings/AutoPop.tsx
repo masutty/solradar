@@ -230,8 +230,9 @@ function ItemCard({ item }: { item: Item; }) {
                     style={{ ...card, display: "flex", alignItems: "center", gap: 10, padding: 12 }}
                 >
                     <ItemIcon item={item} />
-                    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
                         <span style={{ ...strong, lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflowWrap: "anywhere" }}>{item.name}</span>
+                        {item.origin === "changed" && <span style={chip(COLORS.label)}>Changed</span>}
                         {note.warn && <span style={{ ...descriptionText, color: COLORS.warning }}>{note.text}</span>}
                     </div>
                 </div>
@@ -240,29 +241,42 @@ function ItemCard({ item }: { item: Item; }) {
     );
 }
 
+const itemGrid: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 };
+
+function GroupTitle({ children }: { children: string; }) {
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+            <span style={{ ...labelText, fontSize: 12, fontWeight: 600 }}>{children}</span>
+            <span style={{ flex: 1, height: 1, background: "var(--background-mod-strong)" }} />
+        </div>
+    );
+}
+
 export function Items() {
     const { items } = useAutomation();
     const ready = useEnterReady();
+    const builtins = items.filter(i => i.origin);
+    const yours = items.filter(i => !i.origin);
 
     return (
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {!ready && <Note variant="warning">{NEEDS_STEP_1}</Note>}
-            <SectionHeader description="Potions the routines can use. Each one is taught once.">
+            <SectionHeader description="Potions the routines can use. Built-in items are ready to use. Change one to make your own version of it.">
                 <span title={ready ? undefined : NEEDS_STEP_1}>
                     <Button size="small" variant="primary" disabled={!ready} onClick={() => openItemEditor()}>Add item</Button>
                 </span>
             </SectionHeader>
-            {items.length > 0
-                ? (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 }}>
-                        {items.map(item => <ItemCard key={item.id} item={item} />)}
-                    </div>
-                )
-                : (
-                    <button type="button" className="vc-sora-addcard" disabled={!ready} title={ready ? undefined : NEEDS_STEP_1} onClick={() => openItemEditor()}>
-                        + Add item
-                    </button>
-                )}
+            <GroupTitle>Built-in</GroupTitle>
+            <div style={itemGrid}>
+                {builtins.map(item => <ItemCard key={item.id} item={item} />)}
+            </div>
+            <GroupTitle>Yours</GroupTitle>
+            <div style={itemGrid}>
+                {yours.map(item => <ItemCard key={item.id} item={item} />)}
+                <button type="button" className="vc-sora-addcard" disabled={!ready} title={ready ? undefined : NEEDS_STEP_1} onClick={() => openItemEditor()}>
+                    + Add item
+                </button>
+            </div>
         </section>
     );
 }

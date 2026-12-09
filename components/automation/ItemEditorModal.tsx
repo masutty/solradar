@@ -57,6 +57,19 @@ function confirmDeleteItem(item: Item, onDeleted: () => void): void {
     });
 }
 
+function confirmResetItem(item: Item, onDone: () => void): void {
+    Alerts.show({
+        title: "Reset to built-in",
+        body: <Paragraph>Delete your version of "{item.name}" and use the built-in one again? The routines keep using it.</Paragraph>,
+        confirmText: "Reset",
+        cancelText: "Cancel",
+        onConfirm: () => {
+            AutomationStore.deleteItem(item.id);
+            onDone();
+        },
+    });
+}
+
 // The search text and the name to read are the name, unless the item says otherwise
 const differing = (value: string | undefined, name: string | undefined) => value && value !== name ? value : "";
 
@@ -73,6 +86,8 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
     const [testItem, setTestItem] = React.useState(item?.testItem ?? false);
     const [error, setError] = React.useState<string | null>(null);
     const [justRead, setJustRead] = React.useState(false);
+    // A built-in item opens read-only. Change makes the user's version of it.
+    const [locked, setLocked] = React.useState(item?.origin === "builtin");
 
     const pickIconFromBar = async () => {
         const picked = await openBuffPicker();
@@ -137,13 +152,19 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
         <ModalRoot {...modalProps} size={ModalSize.MEDIUM}>
             <ModalHeader className="vc-sora-modal-header vc-sora-modal-header-tall">
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0 }}>{item ? "Edit item" : "Add item"}</Heading>
-                    <span style={descriptionText}>Teach the routine one potion. Have Roblox open on your inventory.</span>
+                    <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0 }}>{!item ? "Add item" : item.origin ? item.name : "Edit item"}</Heading>
+                    <span style={descriptionText}>
+                        {item?.origin === "builtin"
+                            ? "Built-in item. It comes with the plugin and updates with it. Change makes your own version."
+                            : item?.origin === "changed"
+                                ? "Your version of a built-in item. The routines use it instead of the built-in one."
+                                : "Teach the routine one potion. Have Roblox open on your inventory."}
+                    </span>
                 </div>
             </ModalHeader>
 
             <ModalContent>
-                <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "12px 0" }}>
+                <fieldset disabled={locked} style={{ border: 0, margin: 0, padding: "12px 0", minWidth: 0, display: "flex", flexDirection: "column", gap: 12, ...(locked && { pointerEvents: "none", opacity: 0.75 }) }}>
                     <Step n={1} done={!!shownName} title="Its name in the game">
                         <TextInput value={name} placeholder="Heavenly Potion" onChange={setName} />
                         <span style={descriptionText}>The routine searches this and checks the slot shows it.</span>
@@ -229,15 +250,28 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                     <div style={{ minHeight: 18 }}>
                         {error && <span style={{ color: COLORS.danger, fontSize: 13 }}>{error}</span>}
                     </div>
-                </div>
+                </fieldset>
             </ModalContent>
 
             <ModalFooter className="vc-sora-modal-footer">
                 <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
-                    {item && <Button size="small" variant="dangerSecondary" onClick={() => confirmDeleteItem(item, modalProps.onClose)}>Delete</Button>}
+                    {item && !item.origin && <Button size="small" variant="dangerSecondary" onClick={() => confirmDeleteItem(item, modalProps.onClose)}>Delete</Button>}
+                    {item?.origin === "changed" && <Button size="small" variant="dangerSecondary" onClick={() => confirmResetItem(item, modalProps.onClose)}>Reset to built-in</Button>}
                     <span style={{ flex: 1 }} />
-                    <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
-                    <Button size="small" variant="primary" onClick={save}>Save item</Button>
+                    {locked
+                        ? (
+                            <>
+                                <Button size="small" variant="secondary" onClick={() => { setLocked(false); void pickIconFromBar(); }}>Retake icon</Button>
+                                <Button size="small" variant="secondary" onClick={modalProps.onClose}>Close</Button>
+                                <Button size="small" variant="primary" onClick={() => setLocked(false)}>Change</Button>
+                            </>
+                        )
+                        : (
+                            <>
+                                <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
+                                <Button size="small" variant="primary" onClick={save}>Save item</Button>
+                            </>
+                        )}
                 </div>
             </ModalFooter>
         </ModalRoot>
