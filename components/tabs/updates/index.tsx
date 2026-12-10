@@ -45,8 +45,8 @@ interface CreditEntry {
 const CREDITS: CreditEntry[] = [
     { name: "masutty", role: "Author", note: "oh hey thats me", discordId: "188851299255713792", github: "masutty" },
     { name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!", url: "https://vencord.dev" },
-    { name: "auric", role: "Tester", note: "Testing at 1440p", discordId: "1454842493328953559" },
-    { name: "gloomy", role: "Tester", note: "Testing at 1440p", discordId: "320502924830834689" },
+    { name: "auric", role: "Tester", note: "Testing & feedback", discordId: "1454842493328953559" },
+    { name: "gloomy", role: "Tester", note: "Testing & feedback", discordId: "320502924830834689" },
     { name: "vexthecoder", role: "Credits", note: "Merchant icons", url: "https://github.com/vexsyx" },
     { name: "cresqnt-sys", role: "Credits", note: "Biome detection logic", url: "https://github.com/cresqnt-sys" },
     { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/maxstellar" },
