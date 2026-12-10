@@ -29,7 +29,7 @@ import { Block } from "../settings/Block";
 
 // --- Data ---
 
-type CreditRole = "Author" | "Credits" | "Thanks" | "Framework";
+type CreditRole = "Author" | "Credits" | "Tester" | "Thanks" | "Framework";
 
 interface CreditEntry {
     name: string;
@@ -43,17 +43,20 @@ interface CreditEntry {
 }
 
 const CREDITS: CreditEntry[] = [
-    { name: "masutty", role: "Author", note: "oh hey thats me", url: "https://github.com/masutty", discordId: "188851299255713792", github: "masutty" },
-    { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/maxstellar" },
+    { name: "masutty", role: "Author", note: "oh hey thats me", discordId: "188851299255713792", github: "masutty" },
+    { name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!", url: "https://vencord.dev" },
+    { name: "auric", role: "Tester", note: "Testing at 1440p", discordId: "1454842493328953559" },
+    { name: "gloomy", role: "Tester", note: "Testing at 1440p", discordId: "320502924830834689" },
     { name: "vexthecoder", role: "Credits", note: "Merchant icons", url: "https://github.com/vexsyx" },
     { name: "cresqnt-sys", role: "Credits", note: "Biome detection logic", url: "https://github.com/cresqnt-sys" },
+    { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/maxstellar" },
     { name: "MonaSync", role: "Thanks", note: "ADB method; testing & debugging" },
-    { name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!", url: "https://vencord.dev" },
 ];
 
 const ROLE_COLOR: Record<CreditRole, string> = {
     Author: "var(--brand-500)",
     Credits: "hsl(140deg 50% 44%)",
+    Tester: "hsl(185deg 60% 45%)",
     Thanks: "hsl(38deg 95% 50%)",
     Framework: "hsl(270deg 60% 58%)",
 };
@@ -463,6 +466,20 @@ function CreditCard({ entry }: { entry: CreditEntry; }) {
         </>
     );
 
+    // A Discord user with no page of their own opens their Discord profile
+    if (!entry.url && entry.discordId) {
+        const id = entry.discordId;
+        return (
+            <Tooltip text="Open profile">
+                {props => (
+                    <button {...props} type="button" className="vc-sora-credit vc-sora-credit-link" onClick={() => void openUserProfile(id)} style={{ font: "inherit", color: "inherit", textAlign: "left", width: "100%", border: 0, cursor: "pointer" }}>
+                        {body}
+                        <span className="vc-sora-credit-arrow" aria-hidden="true">↗</span>
+                    </button>
+                )}
+            </Tooltip>
+        );
+    }
     if (!entry.url) return <div className="vc-sora-credit">{body}</div>;
 
     return (

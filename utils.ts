@@ -86,6 +86,13 @@ export function isDeveloper(): boolean {
     return (SORA_DEVELOPERS.includes(id));
 }
 
+/** Discord ids of the testers: gloomy, auric. They see the testing pages. */
+export const TESTER_IDS = ["320502924830834689", "1454842493328953559"];
+
+export function isTester(): boolean {
+    return isDeveloper() || TESTER_IDS.includes(AuthenticationStore.getId());
+}
+
 
 // Placeholder: always returns an empty string for now
 export function whoAmI(): string {
