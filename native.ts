@@ -1394,7 +1394,7 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
         const card = await win.webContents.executeJavaScript("window.tourCardRect()", true).catch(() => null) as { x: number; y: number; w: number; h: number; } | null;
         const stale = gone();
         if (stale) return stale;
-        const zoom = win.webContents.getZoomFactor();
+        const zoom = win.webContents.zoomFactor || 1;
         win.setFocusable(false);
         if (card) {
             overlayShaped = true;
