@@ -164,7 +164,7 @@ export function tourPage(): void {
     function wait(step: any) {
         const lines: (string | HTMLElement)[] = [];
         if (step.ref) {
-            const img = mk("img", "width:100%;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
+            const img = mk("img", "width:100%;aspect-ratio:1920/1009;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
             img.src = "data:image/jpeg;base64," + step.ref;
             lines.push(img);
         }

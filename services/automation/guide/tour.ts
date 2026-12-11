@@ -38,6 +38,7 @@ type Step =
 export interface TourResult { message: string; preset: CustomPreset | null; shots: Partial<Record<State, string>>; size: Size | null; }
 
 let last: TourResult | null = null;
+let running = false;
 export const lastTour = () => last;
 
 class TourStop { constructor(readonly reason: string) { } }
@@ -86,9 +87,20 @@ async function startChecks(): Promise<{ pid: number; rect: Rect; } | string> {
 
 /** Runs the guided setup over the game. Resolves with a message for the page. */
 export async function runGuidedSetup(): Promise<TourResult> {
+    if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
+    running = true;
+    try {
+        return await runTour();
+    } finally {
+        running = false;
+    }
+}
+
+async function runTour(): Promise<TourResult> {
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
     const { pid, rect } = start;
+    await Native.overlayTourStart();
     const size: Size = { w: rect.w, h: rect.h };
     AutomationStore.noteSize(size);
 
@@ -107,13 +119,22 @@ export async function runGuidedSetup(): Promise<TourResult> {
         const info = await call<{ found?: boolean; w: number; h: number; x: number; y: number; minimized?: boolean; maximized?: boolean; }>({ op: "info", pid }).catch(() => null);
         if (!info?.found) throw new TourStop("Roblox closed, so the setup stopped. Nothing was saved.");
         if (info.minimized) throw new TourStop("Roblox was minimized, so the setup stopped. Nothing was saved.");
+        if (!info.maximized) throw new TourStop(`Roblox is no longer maximized, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`);
         if (sizeMismatch(info, size, 0) || info.x !== rect.x || info.y !== rect.y) throw new TourStop(`The Roblox window changed from ${size.w}x${size.h}, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`);
     };
 
+    // While a step is open, the window is still checked, so a closed or resized Roblox ends the setup without a button press
     const show = async (step: TourStep): Promise<TourAction> => {
-        const res = await Native.overlayTour(rect, step);
-        if (res.action === "blocked") throw new TourStop(res.reason);
-        return res;
+        let timer: ReturnType<typeof setInterval> | undefined;
+        const watch = new Promise<never>((_, reject) => { timer = setInterval(() => guard().catch(reject), 1000); });
+        watch.catch(() => { });
+        try {
+            const res = await Promise.race([Native.overlayTour(rect, step), watch]);
+            if (res.action === "blocked") throw new TourStop(res.reason);
+            return res;
+        } finally {
+            clearInterval(timer);
+        }
     };
 
     const capture = async (): Promise<Shot> => {
@@ -133,11 +154,12 @@ export async function runGuidedSetup(): Promise<TourResult> {
     // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
     const waitFor = async (s: TourScreen, canBack: boolean): Promise<"next" | "back"> => {
         let answer: TourAction | null = null;
-        const card = show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, ref: REFS[s.state] })
-            .then(a => { answer = a; }, e => { answer = { action: "stop" }; logger.warn("The waiting card failed", e); });
-        void card;
+        let failed: unknown = null;
+        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, ref: REFS[s.state] })
+            .then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
         let hits = 0;
         for (; ;) {
+            if (failed) throw failed;
             const a = answer as TourAction | null;
             if (a && a.action !== "superseded") {
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
@@ -160,22 +182,25 @@ export async function runGuidedSetup(): Promise<TourResult> {
     };
 
     // The pixel set of a screen: found by itself near the estimate, else the player clicks the spot
+    // A set that also matched another screen is picked by hand the next time
+    const byHand = { inGame: false, play: false };
     const findColors = async (s: TourScreen, set: "inGame" | "play", canBack: boolean): Promise<"next" | "back"> => {
         const shot = shots[s.state]!;
         const seeds = colorSeeds(parts)[set];
         const near = (p: Spot, d: number): Area => ({ x: p.x - d, y: p.y - d, w: 2 * d, h: 2 * d });
         const within = set === "inGame" ? [parts.INV_BTN, parts.ROLL_BTN] : [near(seeds[0], 2), near(seeds[1], 2)];
         const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_GREEN, BLACK];
-        const found: (PixelCheck | null)[] = seeds.map((seed, i) => findSteadyPixel(shot.frame, seed, within[i], wants[i]));
+        const found: (PixelCheck | null)[] = seeds.map((seed, i) => byHand[set] ? null : findSteadyPixel(shot.frame, seed, within[i], wants[i]));
         for (let i = 0; i < found.length; i++) {
-            let hint = `Click ${ROLL_SEEDS[set][i]}. Pick the middle of a thick stroke, where the color does not change.`;
+            const base = `Click ${ROLL_SEEDS[set][i]}. Pick the middle of a thick stroke, where the color does not change.`;
+            let hint = byHand[set] ? "The colors found also show on another screen. " + base : base;
             while (!found[i]) {
-                const a = await show({ kind: "pixel", screen: s.name, progress: progressOf(s), canBack, frame: shot.png, title: "No steady pixel found", hint, seed: seeds[i] });
+                const a = await show({ kind: "pixel", screen: s.name, progress: progressOf(s), canBack, frame: shot.png, title: byHand[set] ? "Pick this color by hand" : "No steady pixel found", hint, seed: seeds[i] });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") return "back";
                 if (a.action !== "pixel") continue;
                 found[i] = findSteadyPixel(shot.frame, a.at, near(a.at, 0.4), wants[i]);
-                hint = "That spot changes color around it. " + hint;
+                hint = "That spot is not the right color, or its color changes around it. " + base;
             }
         }
         colors[set] = found;
@@ -202,7 +227,8 @@ export async function runGuidedSetup(): Promise<TourResult> {
                 const a = await show({ kind: "part", screen: step.s.name, progress: progressOf(step.s), canBack, frame: shots[step.s.state]!.png, title: t.title, hint: t.hint, box: parts[step.part], preview: partPreview(step.part) });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
-                if (a.action === "yes" && a.box) {
+                if (a.action !== "yes") continue;
+                if (a.box) {
                     parts[step.part] = a.box;
                     for (const k of PART_POINTS[step.part]) delete moved[k];
                 }
@@ -219,7 +245,8 @@ export async function runGuidedSetup(): Promise<TourResult> {
                 });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
-                if (a.action === "yes") Object.assign(moved, a.moved ?? {});
+                if (a.action !== "yes") continue;
+                Object.assign(moved, a.moved ?? {});
                 i++;
             } else if (step.t === "colors") {
                 i = await findColors(step.s, step.set, true) === "back" ? backFrom(i) : i + 1;
@@ -228,10 +255,19 @@ export async function runGuidedSetup(): Promise<TourResult> {
                 const frames = Object.fromEntries(Object.entries(shots).map(([k, v]) => [k, v.frame])) as Partial<Record<State, Frame>>;
                 const enterGame = { play: colors.play as PixelCheck[], inGame: colors.inGame as PixelCheck[] };
                 const problems = falseMatches(enterGame, frames);
+                // Send a set that matched another screen back to be picked by hand, once per set
+                const bad = (["inGame", "play"] as const).find(set => !byHand[set] && falseMatches(set === "play" ? { play: enterGame.play, inGame: [] } : { play: [], inGame: enterGame.inGame }, frames).length);
+                if (bad) {
+                    byHand[bad] = true;
+                    // Right here, on the picture already taken, so no screen has to be opened again
+                    await findColors(SCREENS.find(x => x.state === (bad === "play" ? "menu" : "inGame"))!, bad, false);
+                    continue;
+                }
                 const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for ${size.w}x${size.h} is set. Name the preset to save it and use it now.`, name: `${size.w}x${size.h}`, warnings: saveWarnings(size), problems });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
                 if (a.action !== "save") continue;
+                await guard();
                 preset = { id: newPresetId(), created: Date.now(), inUse: true, name: a.name, client: size, spots, enterGame, measured: new Date().toISOString().slice(0, 10) };
                 AutomationStore.saveCustomPreset(preset, { use: true });
                 message = `Saved ${a.name} for ${size.w}x${size.h} and it is in use. Share it from Your presets.`;
