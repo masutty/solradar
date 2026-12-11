@@ -26,6 +26,7 @@ import * as os from "os";
 import * as path from "path";
 import { promisify } from "util";
 
+import { type TourAction, tourPage, type TourStep } from "./services/automation/guide/tourPage";
 import type { OverlayScene } from "./services/automation/overlayScene";
 import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
@@ -1024,6 +1025,7 @@ async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise
         if (cmd.op === "disarm" && !inputHost) return JSON.stringify({ ok: true });
         if (onlyIfRunning && !inputHost) return JSON.stringify({ ok: true, found: false, noHelper: true });
         if (!LOOK_ONLY_OPS.has(cmd.op) || (overlayShots && cmd.op !== "overlayCatch")) endOverlayEdit();
+        if (!tourMayRun(cmd)) endOverlayTour();
         await ensureInputHost();
         const runId = "runId" in cmd ? cmd.runId : undefined;
         if (runId !== undefined && runId !== currentRunId) {
@@ -1210,7 +1212,9 @@ function ensureOverlay(): BrowserWindow {
     win.setAlwaysOnTop(true, "screen-saver");
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", e => e.preventDefault());
-    overlayLoaded = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(OVERLAY_HTML)).catch(() => { });
+    // The guided setup page goes in as the text of its function, so it carries nothing from this file
+    const html = OVERLAY_HTML.replace("</body>", `<script>(${tourPage.toString()})()</script></body>`);
+    overlayLoaded = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch(() => { });
     win.on("closed", () => { if (overlay === win) { overlay = null; overlayLoaded = null; overlayBlocked = null; } });
     overlayBlocked = captureExclusion(win);
     overlay = win;
@@ -1246,6 +1250,7 @@ export type OverlayEditResult = { action: "save"; points: Record<string, { x: nu
 export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, data: { pid: number; points: OverlayEditPoint[]; preset: Record<string, { x: number; y: number; w?: number; h?: number; }> | null; size: string; }): Promise<OverlayEditResult> {
     if (process.platform !== "win32") return { action: "blocked", reason: "Windows only." };
     if (overlayEditing) return { action: "blocked", reason: "The points are already being edited." };
+    if (overlayTouring) return { action: "blocked", reason: "The guided setup is open." };
     if (rect.w <= 0 || rect.h <= 0) return { action: "blocked", reason: "The Roblox window has no size." };
     const win = ensureOverlay();
     const blocked = await overlayBlocked;
@@ -1306,6 +1311,99 @@ export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: n
     }
 }
 
+// --- Guided setup ---
+
+let overlayTouring = false;
+
+// Only looks at the game, so the guided setup may stay open while it runs
+function tourMayRun(cmd: WinInputCommand): boolean {
+    if (LOOK_ONLY_OPS.has(cmd.op) || cmd.op === "readText" || cmd.op === "frameJpeg") return true;
+    return cmd.op === "snapshot" && !!cmd.look && !cmd.park;
+}
+
+// Anything that touches the game closes the guided setup first, so a click never lands on it
+function endOverlayTour(): void {
+    if (!overlayTouring || !overlay || overlay.isDestroyed()) return;
+    overlayTouring = false;
+    overlay.setShape([]);
+    overlay.setIgnoreMouseEvents(true);
+    overlay.setFocusable(false);
+    overlay.hide();
+    overlay.webContents.executeJavaScript("window.cancelTour()", false).catch(() => { });
+}
+
+export type TourResult = TourAction | { action: "blocked"; reason: string; };
+
+/**
+ * Shows one step of the guided setup over the Roblox client area and resolves with what the player did.
+ * A waiting step takes clicks only on its card, so the player can use the game around it. Every other step takes every click.
+ * A new step replaces the one still open, which then resolves as superseded.
+ */
+export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, step: TourStep): Promise<TourResult> {
+    if (process.platform !== "win32") return { action: "blocked", reason: "Windows only." };
+    if (overlayEditing) return { action: "blocked", reason: "The points are being edited on screen." };
+    if (rect.w <= 0 || rect.h <= 0) return { action: "blocked", reason: "The Roblox window has no size." };
+    const win = ensureOverlay();
+    // Always out of captures here: the setup reads the game through them
+    protectOverlay(win);
+    const blocked = await overlayBlocked;
+    if (blocked) return { action: "blocked", reason: blocked };
+    const dip = screen.screenToDipRect(null, { x: rect.x, y: rect.y, width: rect.w, height: rect.h });
+    const b = win.getBounds();
+    if (b.x !== dip.x || b.y !== dip.y || b.width !== dip.width || b.height !== dip.height) win.setBounds(dip);
+    await overlayLoaded;
+    if (win.isDestroyed()) return { action: "stop" };
+
+    overlayTouring = true;
+    const hwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString();
+    const result = win.webContents.executeJavaScript(`window.tour(${JSON.stringify(step)})`, true) as Promise<TourAction>;
+    const catches = async () => {
+        const res = await queueInput({ op: "overlayCatch", hwnd }, true);
+        return res.ok && typeof res.exStyle === "number" && (res.exStyle & 0x80020) === 0;
+    };
+    if (step.kind === "wait") {
+        // The card takes clicks without taking the focus from Roblox. Outside the card the window does not exist for the mouse.
+        const card = await win.webContents.executeJavaScript("window.tourCardRect()", true).catch(() => null) as { x: number; y: number; w: number; h: number; } | null;
+        const zoom = win.webContents.getZoomFactor();
+        win.setFocusable(false);
+        if (card) {
+            win.setShape([{ x: Math.floor(card.x * zoom), y: Math.floor(card.y * zoom), width: Math.ceil(card.w * zoom), height: Math.ceil(card.h * zoom) }]);
+            win.setIgnoreMouseEvents(false);
+            if (!await catches()) win.setIgnoreMouseEvents(true);
+        } else {
+            win.setShape([]);
+            win.setIgnoreMouseEvents(true);
+        }
+        if (!win.isVisible()) win.showInactive();
+    } else {
+        win.setShape([]);
+        win.setIgnoreMouseEvents(false);
+        win.setFocusable(true);
+        if (!await catches()) {
+            endOverlayTour();
+            return { action: "blocked", reason: "Could not make the overlay take the clicks, so the guided setup stopped." };
+        }
+        win.show();
+        win.focus();
+    }
+    try {
+        return await result;
+    } catch {
+        return { action: "stop" };
+    }
+}
+
+/** Closes the guided setup. */
+export async function overlayTourEnd(): Promise<void> {
+    endOverlayTour();
+}
+
+/** The size of the monitor under a point in physical pixels, to tell full screen from maximized. */
+export async function monitorAt(_: IpcMainInvokeEvent, x: number, y: number): Promise<{ w: number; h: number; }> {
+    const d = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x, y }));
+    return { w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) };
+}
+
 /** Whether the points are being edited on screen. */
 export async function overlayIsEditing(): Promise<boolean> {
     return overlayEditing;
@@ -1315,7 +1413,7 @@ export async function overlayIsEditing(): Promise<boolean> {
 export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, scene: OverlayScene): Promise<string | null> {
     if (process.platform !== "win32") return "Windows only.";
     if (rect.w <= 0 || rect.h <= 0) return null;
-    if (overlayEditing) return null;
+    if (overlayEditing || overlayTouring) return null;
     const win = ensureOverlay();
     const blocked = await overlayBlocked;
     if (blocked) return blocked;
@@ -1330,12 +1428,13 @@ export async function overlayShow(_: IpcMainInvokeEvent, rect: { x: number; y: n
 }
 
 export async function overlayHide(): Promise<void> {
-    if (overlayEditing) return;
+    if (overlayEditing || overlayTouring) return;
     if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.hide();
 }
 
 export async function overlayClose(): Promise<void> {
     overlayEditing = false;
+    overlayTouring = false;
     overlayShots = false;
     if (overlay && !overlay.isDestroyed()) overlay.destroy();
     overlay = null;

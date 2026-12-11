@@ -1,0 +1,296 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// The guided setup page inside the overlay window. `tourPage` is turned into text and runs in that window,
+// so it must not use anything from outside its own body. Text goes in with textContent only.
+
+export type TourRect = { x: number; y: number; w: number; h: number; };
+export type TourPoint = { key: string; label: string; x: number; y: number; w?: number; h?: number; };
+type Common = { screen: string; progress: string; canBack: boolean; };
+
+export type TourStep = Common & (
+    | { kind: "wait"; title: string; how: string; warnings: string[]; ref: string | null; }
+    | { kind: "part"; frame: string; title: string; hint: string; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
+    | { kind: "check"; frame: string; question: string; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
+    | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
+    | { kind: "end"; title: string; body: string; name: string; warnings: string[]; problems: string[]; }
+);
+
+export type TourAction =
+    | { action: "yes"; box?: TourRect; moved?: Record<string, { x: number; y: number; w?: number; h?: number; }>; }
+    | { action: "pixel"; at: { x: number; y: number; }; }
+    | { action: "save"; name: string; }
+    | { action: "back"; }
+    | { action: "stop"; }
+    | { action: "screen-right"; }
+    | { action: "superseded"; };
+
+export function tourPage(): void {
+    const w = window as any;
+    const F = "Segoe UI,system-ui,sans-serif";
+    let done: ((a: any) => void) | null = null;
+    let cleanup: (() => void) | null = null;
+    let card: HTMLElement | null = null;
+
+    const mk = (tag: string, css?: string, text?: string) => {
+        const e = document.createElement(tag);
+        if (css) e.style.cssText = css;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    };
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const btn = (label: string, kind: "primary" | "plain" | "danger", fn: () => void) => {
+        const b = mk("button", "border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px " + F + ";"
+            + (kind === "primary" ? "background:#5865f2;color:#fff" : kind === "danger" ? "background:#2b2d31;color:#f87171" : "background:#2b2d31;color:#dbdee1"), label) as HTMLButtonElement;
+        b.onclick = e => { e.stopPropagation(); fn(); };
+        return b;
+    };
+    const root = () => {
+        let r = document.getElementById("t");
+        if (!r) {
+            r = mk("div", "position:absolute;inset:0");
+            r.id = "t";
+            document.body.append(r);
+        }
+        return r;
+    };
+
+    function finish(a: any) {
+        const f = done;
+        done = null;
+        cleanup?.();
+        cleanup = null;
+        card = null;
+        root().replaceChildren();
+        f?.(a);
+    }
+
+    // The balloon: a dark card with a header, text and buttons
+    function balloon(step: any, title: string, lines: (string | HTMLElement)[], buttons: HTMLElement[]) {
+        const b = mk("div", "position:absolute;width:340px;max-width:44vw;background:#1e1f22;color:#dbdee1;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.55);z-index:20;font:500 13px " + F);
+        b.append(mk("span", "font:700 11px " + F + ";letter-spacing:.05em;text-transform:uppercase;color:#949ba4", step.screen + " · " + step.progress));
+        b.append(mk("span", "font:700 15px " + F + ";color:#f2f3f5;text-wrap:balance", title));
+        for (const l of lines) b.append(typeof l === "string" ? mk("span", "line-height:1.4;text-wrap:pretty", l) : l);
+        const row = mk("div", "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px");
+        row.append(...buttons);
+        b.append(row);
+        return b;
+    }
+    const warn = (t: string) => mk("span", "line-height:1.4;color:#fbbf24;text-wrap:pretty", "⚠ " + t);
+    const backBtn = (step: any) => step.canBack ? [btn("Back", "plain", () => finish({ action: "back" }))] : [];
+    const stopBtn = () => btn("Stop", "danger", () => finish({ action: "stop" }));
+
+    // Places the balloon beside a box in percent, so it covers none of it, and keeps it inside the window
+    function place(b: HTMLElement, avoid: { x: number; y: number; w: number; h: number; } | null) {
+        root().append(b);
+        const W = innerWidth, H = innerHeight, r = b.getBoundingClientRect(), m = 16;
+        if (!avoid) { b.style.left = (W - r.width) / 2 + "px"; b.style.top = H * 0.12 + "px"; return; }
+        const ax = avoid.x / 100 * W, ay = avoid.y / 100 * H, aw = avoid.w / 100 * W, ah = avoid.h / 100 * H;
+        const spots = [
+            [ax + aw + m, ay + ah / 2 - r.height / 2], [ax - m - r.width, ay + ah / 2 - r.height / 2],
+            [ax + aw / 2 - r.width / 2, ay - m - r.height], [ax + aw / 2 - r.width / 2, ay + ah + m],
+        ];
+        const fits = (x: number, y: number) => x >= 8 && y >= 8 && x + r.width <= W - 8 && y + r.height <= H - 8;
+        const [x, y] = spots.find(([x, y]) => fits(x, y)) ?? [W - r.width - 8, 8];
+        b.style.left = clamp(x, 8, W - r.width - 8) + "px";
+        b.style.top = clamp(y, 8, H - r.height - 8) + "px";
+    }
+
+    function frameLayer(frame: string) {
+        const f = mk("div", "position:absolute;inset:0;background:#000");
+        const img = mk("img", "position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none") as HTMLImageElement;
+        img.src = "data:image/png;base64," + frame;
+        f.append(img, mk("div", "position:absolute;inset:0;background:rgba(0,0,0,.25)"));
+        root().append(f);
+        return f;
+    }
+
+    // Drag a box in percent, or pull one of its corners. Returns a stop function.
+    function dragger(onMove: (dx: number, dy: number, kind: string) => void) {
+        let start: { x: number; y: number; kind: string; } | null = null;
+        const mv = (e: PointerEvent) => {
+            if (!start) return;
+            onMove((e.clientX - start.x) / innerWidth * 100, (e.clientY - start.y) / innerHeight * 100, start.kind);
+            start = { ...start, x: e.clientX, y: e.clientY };
+        };
+        const up = () => { start = null; };
+        addEventListener("pointermove", mv);
+        addEventListener("pointerup", up);
+        return {
+            grab: (kind: string) => (e: PointerEvent) => { e.preventDefault(); e.stopPropagation(); start = { x: e.clientX, y: e.clientY, kind }; },
+            stop: () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); },
+        };
+    }
+
+    function moveBox(b: any, dx: number, dy: number, kind: string) {
+        const min = 0.3;
+        if (kind === "move") { b.x = clamp(b.x + dx, 0, 100 - b.w); b.y = clamp(b.y + dy, 0, 100 - b.h); return; }
+        if (kind.includes("l")) { const x = clamp(b.x + dx, 0, b.x + b.w - min); b.w += b.x - x; b.x = x; }
+        if (kind.includes("r")) b.w = clamp(b.w + dx, min, 100 - b.x);
+        if (kind.includes("t")) { const y = clamp(b.y + dy, 0, b.y + b.h - min); b.h += b.y - y; b.y = y; }
+        if (kind.includes("b")) b.h = clamp(b.h + dy, min, 100 - b.y);
+    }
+
+    function boxEl(b: any, color: string, grab: ((k: string) => (e: PointerEvent) => void) | null, label: string | null, thick: boolean) {
+        const e = mk("div", "position:absolute;box-sizing:border-box;left:" + b.x + "%;top:" + b.y + "%;width:" + b.w + "%;height:" + b.h + "%;border:" + (thick ? 2.5 : 1.5) + "px solid " + color + ";border-radius:3px;" + (grab ? "cursor:move;background:rgba(255,255,255,.04)" : "pointer-events:none"));
+        if (grab) {
+            e.onpointerdown = grab("move");
+            for (const c of ["tl", "tr", "bl", "br"]) {
+                // Small handles on small boxes, so they do not hide what is under them
+                const n = thick ? 14 : 9, o = -(n / 2 + 1) + "px;";
+                const h = mk("div", "position:absolute;width:" + n + "px;height:" + n + "px;border-radius:3px;background:" + color + ";box-shadow:0 0 0 2px rgba(0,0,0,.6);"
+                    + (c[0] === "t" ? "top:" : "bottom:") + o + (c[1] === "l" ? "left:" : "right:") + o + "cursor:" + (c === "tl" || c === "br" ? "nwse" : "nesw") + "-resize");
+                h.onpointerdown = grab(c);
+                e.append(h);
+            }
+        }
+        if (label) e.append(mk("span", "position:absolute;left:-2px;bottom:100%;margin-bottom:3px;white-space:nowrap;background:rgba(0,0,0,.78);padding:1px 6px;border-radius:3px;font:600 11px " + F + ";color:" + color + ";pointer-events:none", label));
+        return e;
+    }
+
+    function spotEl(p: any, color: string, grab: ((k: string) => (e: PointerEvent) => void) | null, label: string | null) {
+        const g = mk("div", "position:absolute;inset:0;pointer-events:none");
+        const c = mk("div", "position:absolute;left:" + p.x + "%;top:" + p.y + "%;width:20px;height:20px;margin:-10px;box-sizing:border-box;border-radius:50%;border:2.5px solid " + color + ";" + (grab ? "cursor:grab;pointer-events:auto" : ""));
+        if (grab) c.onpointerdown = grab("move");
+        g.append(c, mk("div", "position:absolute;left:" + p.x + "%;top:" + p.y + "%;width:2px;height:2px;margin:-1px;background:" + color));
+        if (label) g.append(mk("span", "position:absolute;left:calc(" + p.x + "% + 13px);top:calc(" + p.y + "% - 10px);white-space:nowrap;background:rgba(0,0,0,.78);padding:1px 6px;border-radius:3px;font:600 11px " + F + ";color:" + color, label));
+        return g;
+    }
+
+    function wait(step: any) {
+        const lines: (string | HTMLElement)[] = [];
+        if (step.ref) {
+            const img = mk("img", "width:100%;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
+            img.src = "data:image/jpeg;base64," + step.ref;
+            lines.push(img);
+        }
+        lines.push(step.how, ...step.warnings.map(warn));
+        const live = mk("span", "display:flex;align-items:center;gap:8px;color:#949ba4");
+        live.append(mk("span", "width:8px;height:8px;border-radius:50%;background:#5865f2;animation:pulse 1.2s ease-in-out infinite"), mk("span", "", "Waiting for this screen"));
+        lines.push(live);
+        const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), btn("The screen is right", "plain", () => finish({ action: "screen-right" }))]);
+        // Top center, clear of the spots where the setup checks that Roblox is not covered
+        b.style.left = "50%";
+        b.style.top = "1.2%";
+        b.style.transform = "translateX(-50%)";
+        b.style.width = "300px";
+        root().append(b);
+        card = b;
+    }
+
+    function part(step: any) {
+        frameLayer(step.frame);
+        const box = { ...step.box };
+        const layer = mk("div", "position:absolute;inset:0");
+        root().append(layer);
+        const d = dragger((dx, dy, kind) => { moveBox(box, dx, dy, kind); draw(); });
+        cleanup = d.stop;
+        const b = balloon(step, step.title, [step.hint, "Drag the box or pull a corner. The small marks follow it."], [...backBtn(step), stopBtn(), btn("Yes, it is boxed", "primary", () => finish({ action: "yes", box: { x: r2(box.x), y: r2(box.y), w: r2(box.w), h: r2(box.h) } }))]);
+        function draw() {
+            layer.replaceChildren(boxEl(box, "#ffffff", d.grab, null, true));
+            for (const p of step.preview) {
+                const at = { x: box.x + p.fx * box.w, y: box.y + p.fy * box.h, w: p.fw === undefined ? undefined : p.fw * box.w, h: p.fh === undefined ? undefined : p.fh * box.h };
+                layer.append(at.w === undefined ? spotEl(at, "#5eead4", null, null) : boxEl(at, "#5eead4", null, null, false));
+            }
+        }
+        draw();
+        place(b, box);
+    }
+
+    function check(step: any) {
+        frameLayer(step.frame);
+        const pts = step.points.map((p: any) => ({ ...p }));
+        const orig: Record<string, string> = {};
+        for (const p of pts) orig[p.key] = JSON.stringify(p);
+        const layer = mk("div", "position:absolute;inset:0");
+        root().append(layer);
+        let active = -1;
+        const d = dragger((dx, dy, kind) => {
+            const p = pts[active];
+            if (!p) return;
+            if (p.w === undefined) { p.x = clamp(p.x + dx, 0, 100); p.y = clamp(p.y + dy, 0, 100); } else moveBox(p, dx, dy, kind);
+            draw();
+        });
+        cleanup = d.stop;
+        const center = (p: any) => p.w === undefined ? [p.x, p.y] : [p.x + p.w / 2, p.y + p.h / 2];
+        const err = (p: any) => {
+            const t = step.truth?.[p.key];
+            if (!t) return "";
+            const [a, b] = center(p), [c, e] = center(t);
+            return " · " + Math.round(Math.hypot((a - c) / 100 * innerWidth * devicePixelRatio, (b - e) / 100 * innerHeight * devicePixelRatio)) + " px off";
+        };
+        function draw() {
+            layer.replaceChildren();
+            if (step.guide) {
+                layer.append(mk("div", "position:absolute;top:0;bottom:0;left:" + step.guide.x + "%;border-left:2px dashed #fbbf24;pointer-events:none"));
+                layer.append(mk("span", "position:absolute;left:calc(" + step.guide.x + "% + 6px);top:40%;max-width:260px;background:rgba(0,0,0,.8);color:#fbbf24;padding:3px 8px;border-radius:4px;font:600 12px " + F, step.guide.note));
+            }
+            pts.forEach((p: any, i: number) => {
+                const moved = JSON.stringify(p) !== orig[p.key];
+                const color = moved ? "#7c8cff" : "#5eead4";
+                const grab = (k: string) => (e: PointerEvent) => { active = i; d.grab(k)(e); };
+                layer.append(p.w === undefined ? spotEl(p, color, grab, p.label + err(p)) : boxEl(p, color, grab, p.label + err(p), false));
+            });
+        }
+        draw();
+        const yes = () => {
+            const moved: Record<string, any> = {};
+            for (const p of pts) if (JSON.stringify(p) !== orig[p.key]) moved[p.key] = p.w === undefined ? { x: r2(p.x), y: r2(p.y) } : { x: r2(p.x), y: r2(p.y), w: r2(p.w), h: r2(p.h) };
+            finish({ action: "yes", moved });
+        };
+        const b = balloon(step, step.question, ["Drag any mark that is off. Boxes also resize from a corner."], [...backBtn(step), stopBtn(), btn("Yes, all in place", "primary", yes)]);
+        place(b, step.avoid);
+    }
+
+    function pixel(step: any) {
+        const f = frameLayer(step.frame);
+        let at = { ...step.seed };
+        const mark = mk("div", "position:absolute;inset:0;pointer-events:none");
+        root().append(mark);
+        const draw = () => mark.replaceChildren(spotEl(at, "#fbbf24", null, "Here"));
+        f.style.cursor = "crosshair";
+        f.onpointerdown = e => { at = { x: r2(e.clientX / innerWidth * 100), y: r2(e.clientY / innerHeight * 100) }; draw(); };
+        draw();
+        const b = balloon(step, step.title, [step.hint, "Click the spot on the picture, then Use this spot."], [...backBtn(step), stopBtn(), btn("Use this spot", "primary", () => finish({ action: "pixel", at }))]);
+        place(b, { x: at.x - 3, y: at.y - 3, w: 6, h: 6 });
+    }
+
+    function end(step: any) {
+        root().append(mk("div", "position:absolute;inset:0;background:rgba(0,0,0,.55)"));
+        const input = mk("input", "border:0;border-radius:6px;padding:8px 10px;background:#111214;color:#f2f3f5;font:500 14px " + F) as HTMLInputElement;
+        input.value = step.name;
+        input.maxLength = 40;
+        const lines: (string | HTMLElement)[] = [step.body, mk("span", "font:700 11px " + F + ";color:#949ba4;text-transform:uppercase;letter-spacing:.05em", "Preset name"), input];
+        lines.push(...step.warnings.map(warn));
+        for (const p of step.problems) lines.push(mk("span", "line-height:1.4;color:#f87171", "✕ " + p));
+        const save = btn("Save and use it", "primary", () => { if (input.value.trim()) finish({ action: "save", name: input.value.trim() }); });
+        if (step.problems.length) { save.disabled = true; save.style.opacity = ".5"; save.style.cursor = "not-allowed"; }
+        input.oninput = () => { save.disabled = !input.value.trim() || step.problems.length > 0; };
+        const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), save]);
+        place(b, null);
+        setTimeout(() => input.focus(), 50);
+    }
+
+    w.tour = (step: any) => new Promise(res => {
+        if (done) finish({ action: "superseded" });
+        root().replaceChildren();
+        if (!document.getElementById("tour-css")) {
+            const s = mk("style");
+            s.id = "tour-css";
+            s.textContent = "@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}";
+            document.head.append(s);
+        }
+        done = res;
+        ({ wait, part, check, pixel, end } as any)[step.kind](step);
+    });
+    w.tourCardRect = () => {
+        if (!card) return null;
+        const r = card.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+    };
+    w.cancelTour = () => { if (done) finish({ action: "stop" }); };
+}

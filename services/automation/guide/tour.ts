@@ -1,0 +1,265 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { Logger } from "../../../logger";
+import { type Area, AutomationStore, type LayoutKey, type PixelCheck, type Spot } from "../../../stores/AutomationStore";
+import { isDeveloper, Native } from "../../../utils";
+import { type CustomPreset, newPresetId } from "../customPresets";
+import { pickedSize } from "../enterPixels";
+import { call, isStop } from "../helper";
+import { presetFor } from "../layout";
+import { NAME_VARIANTS, sizeMismatch } from "../match";
+import { routineRun } from "../RoutineRunState";
+import { colorSeeds, finalPoints, PART_POINTS, type Parts, partPreview } from "./derive";
+import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
+import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_GREEN, type State, WHITE } from "./pixels";
+import { REFS } from "./refs";
+import type { TourAction, TourPoint, TourStep } from "./tourPage";
+import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
+
+const logger = new Logger("SolRadar:Guide");
+
+const POLL_MS = 700;
+const ROLL_SEEDS = { inGame: ["the potion of the inventory button", "the first l of Roll"], play: ["the thick stroke of the P of Play", "the black inside of the Play button"] };
+
+type Rect = { x: number; y: number; w: number; h: number; };
+type Shot = { png: string; frame: Frame; };
+type Step =
+    | { t: "wait"; s: TourScreen; }
+    | { t: "part"; s: TourScreen; part: PartKey; }
+    | { t: "check"; s: TourScreen; }
+    | { t: "colors"; s: TourScreen; set: "inGame" | "play"; }
+    | { t: "end"; };
+
+/** What the last guided setup saved, with its frames, so a tester can save the pictures. */
+export interface TourResult { message: string; preset: CustomPreset | null; shots: Partial<Record<State, string>>; size: Size | null; }
+
+let last: TourResult | null = null;
+export const lastTour = () => last;
+
+class TourStop { constructor(readonly reason: string) { } }
+
+const fold = (t: string) => t.toLowerCase().replace(/[1|!]/g, "l").replace(/0/g, "o").replace(/\s+/g, "");
+
+async function decode(png: string): Promise<Frame> {
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+    const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = canvas.getContext("2d")!;
+    g.drawImage(bmp, 0, 0);
+    bmp.close();
+    return { w: canvas.width, h: canvas.height, rgba: g.getImageData(0, 0, canvas.width, canvas.height).data };
+}
+
+function buildSteps(): Step[] {
+    const steps: Step[] = [];
+    for (const s of SCREENS) {
+        steps.push({ t: "wait", s });
+        for (const part of s.parts) steps.push({ t: "part", s, part });
+        if (s.checks.length) steps.push({ t: "check", s });
+        if (s.state === "inGame") steps.push({ t: "colors", s, set: "inGame" });
+        if (s.state === "menu") steps.push({ t: "colors", s, set: "play" });
+    }
+    steps.push({ t: "end" });
+    return steps;
+}
+
+/** Why the guided setup cannot start, or the window to run it on. Only looks. */
+async function startChecks(): Promise<{ pid: number; rect: Rect; } | string> {
+    if (routineRun.get().status === "running") return "A routine is running. Start the setup when it is done.";
+    const found = await Native.findRobloxProcesses();
+    if (!found.ok) return `Could not list Roblox windows: ${found.error}`;
+    if (!found.processes.length) return "Roblox is not running. Open it and join the game first.";
+    if (found.processes.length > 1) return "More than one Roblox is open. Close the others first.";
+    const { pid } = found.processes[0];
+    const info = await Native.winInput({ op: "info", pid });
+    if (!info.ok || !info.found) return "Could not find the Roblox window.";
+    if (info.minimized) return "Roblox is minimized. Restore it and maximize it first.";
+    const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
+    if (info.w >= monitor.w && info.h >= monitor.h) return "Roblox is in full screen. Press F11 to leave it, then maximize the window.";
+    if (!info.maximized) return "Maximize Roblox first (not full screen). The setup reads the size of the maximized window.";
+    return { pid, rect: { x: info.x, y: info.y, w: info.w, h: info.h } };
+}
+
+/** Runs the guided setup over the game. Resolves with a message for the page. */
+export async function runGuidedSetup(): Promise<TourResult> {
+    const start = await startChecks();
+    if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
+    const { pid, rect } = start;
+    const size: Size = { w: rect.w, h: rect.h };
+    AutomationStore.noteSize(size);
+
+    const parts = Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, size)])) as Parts;
+    const moved: Partial<Record<LayoutKey, Spot | Area>> = {};
+    const shots: Partial<Record<State, Shot>> = {};
+    const colors: { inGame: (PixelCheck | null)[]; play: (PixelCheck | null)[]; } = { inGame: [], play: [] };
+    const truth = isDeveloper() ? presetFor(size)?.spots ?? null : null;
+    const steps = buildSteps();
+    const screens = SCREENS.length;
+    const progressOf = (s: TourScreen) => `${SCREENS.indexOf(s) + 1} of ${screens}`;
+
+    // The window must keep the size it started with: every point is in percent of it
+    const guard = async () => {
+        if (routineRun.get().status === "running") throw new TourStop("A routine started, so the setup stopped. Nothing was saved.");
+        const info = await call<{ found?: boolean; w: number; h: number; x: number; y: number; minimized?: boolean; maximized?: boolean; }>({ op: "info", pid }).catch(() => null);
+        if (!info?.found) throw new TourStop("Roblox closed, so the setup stopped. Nothing was saved.");
+        if (info.minimized) throw new TourStop("Roblox was minimized, so the setup stopped. Nothing was saved.");
+        if (sizeMismatch(info, size, 0) || info.x !== rect.x || info.y !== rect.y) throw new TourStop(`The Roblox window changed from ${size.w}x${size.h}, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`);
+    };
+
+    const show = async (step: TourStep): Promise<TourAction> => {
+        const res = await Native.overlayTour(rect, step);
+        if (res.action === "blocked") throw new TourStop(res.reason);
+        return res;
+    };
+
+    const capture = async (): Promise<Shot> => {
+        const shot = await call<{ png?: string; }>({ op: "snapshot", pid, look: true, save: true });
+        if (!shot.png) throw new TourStop("Could not take a picture of the game.");
+        return { png: shot.png, frame: await decode(shot.png) };
+    };
+
+    const sees = async (s: TourScreen): Promise<boolean> => {
+        const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+        if (look.visible === false) return false;
+        const { area, word } = s.detect(parts, finalPoints(parts, moved));
+        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [area], variants: NAME_VARIANTS });
+        return (texts[0] ?? []).some(t => fold(t).includes(word));
+    };
+
+    // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
+    const waitFor = async (s: TourScreen, canBack: boolean): Promise<"next" | "back"> => {
+        let answer: TourAction | null = null;
+        const card = show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, ref: REFS[s.state] })
+            .then(a => { answer = a; }, e => { answer = { action: "stop" }; logger.warn("The waiting card failed", e); });
+        void card;
+        let hits = 0;
+        for (; ;) {
+            const a = answer as TourAction | null;
+            if (a && a.action !== "superseded") {
+                if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
+                if (a.action === "back") return "back";
+                if (a.action === "screen-right") break;
+            }
+            await guard();
+            hits = await sees(s) ? hits + 1 : 0;
+            if (hits >= 2) break;
+            await new Promise(r => setTimeout(r, POLL_MS));
+        }
+        await guard();
+        shots[s.state] = await capture();
+        return "next";
+    };
+
+    const pointsOf = (keys: LayoutKey[]): TourPoint[] => {
+        const all = finalPoints(parts, moved);
+        return keys.map(key => ({ key, label: POINT_LABELS[key], ...all[key] }));
+    };
+
+    // The pixel set of a screen: found by itself near the estimate, else the player clicks the spot
+    const findColors = async (s: TourScreen, set: "inGame" | "play", canBack: boolean): Promise<"next" | "back"> => {
+        const shot = shots[s.state]!;
+        const seeds = colorSeeds(parts)[set];
+        const near = (p: Spot, d: number): Area => ({ x: p.x - d, y: p.y - d, w: 2 * d, h: 2 * d });
+        const within = set === "inGame" ? [parts.INV_BTN, parts.ROLL_BTN] : [near(seeds[0], 2), near(seeds[1], 2)];
+        const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_GREEN, BLACK];
+        const found: (PixelCheck | null)[] = seeds.map((seed, i) => findSteadyPixel(shot.frame, seed, within[i], wants[i]));
+        for (let i = 0; i < found.length; i++) {
+            let hint = `Click ${ROLL_SEEDS[set][i]}. Pick the middle of a thick stroke, where the color does not change.`;
+            while (!found[i]) {
+                const a = await show({ kind: "pixel", screen: s.name, progress: progressOf(s), canBack, frame: shot.png, title: "No steady pixel found", hint, seed: seeds[i] });
+                if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
+                if (a.action === "back") return "back";
+                if (a.action !== "pixel") continue;
+                found[i] = findSteadyPixel(shot.frame, a.at, near(a.at, 0.4), wants[i]);
+                hint = "That spot changes color around it. " + hint;
+            }
+        }
+        colors[set] = found;
+        return "next";
+    };
+
+    let i = 0;
+    let message = "";
+    let preset: CustomPreset | null = null;
+    // Back goes to the last step that shows a picture of a screen already seen
+    const backFrom = (from: number) => {
+        for (let j = from - 1; j >= 0; j--) if (steps[j].t === "part" || steps[j].t === "check") return j;
+        return from;
+    };
+    try {
+        while (i < steps.length) {
+            await guard();
+            const step = steps[i];
+            const canBack = backFrom(i) !== i;
+            if (step.t === "wait") {
+                i = await waitFor(step.s, canBack) === "back" ? backFrom(i) : i + 1;
+            } else if (step.t === "part") {
+                const t = PART_TEXT[step.part];
+                const a = await show({ kind: "part", screen: step.s.name, progress: progressOf(step.s), canBack, frame: shots[step.s.state]!.png, title: t.title, hint: t.hint, box: parts[step.part], preview: partPreview(step.part) });
+                if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
+                if (a.action === "back") { i = backFrom(i); continue; }
+                if (a.action === "yes" && a.box) {
+                    parts[step.part] = a.box;
+                    for (const k of PART_POINTS[step.part]) delete moved[k];
+                }
+                i++;
+            } else if (step.t === "check") {
+                const bar = step.s.checks.includes("BUFF_BAR");
+                const all = finalPoints(parts, moved);
+                const avoid = bar ? all.BUFF_BAR as Area : parts[step.s.parts[step.s.parts.length - 1]];
+                const a = await show({
+                    kind: "check", screen: step.s.name, progress: progressOf(step.s), canBack, frame: shots[step.s.state]!.png,
+                    question: bar ? "Does the box cover the whole open bar, and much more to the left?" : "Are these in place?",
+                    points: pointsOf(step.s.checks), truth: truth && Object.fromEntries(step.s.checks.map(k => [k, truth[k]])),
+                    guide: bar ? { x: (all.AUTO_ROLL_AREA as Area).x, note: BAR_NOTE } : null, avoid,
+                });
+                if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
+                if (a.action === "back") { i = backFrom(i); continue; }
+                if (a.action === "yes") Object.assign(moved, a.moved ?? {});
+                i++;
+            } else if (step.t === "colors") {
+                i = await findColors(step.s, step.set, true) === "back" ? backFrom(i) : i + 1;
+            } else {
+                const spots = finalPoints(parts, moved);
+                const frames = Object.fromEntries(Object.entries(shots).map(([k, v]) => [k, v.frame])) as Partial<Record<State, Frame>>;
+                const enterGame = { play: colors.play as PixelCheck[], inGame: colors.inGame as PixelCheck[] };
+                const problems = falseMatches(enterGame, frames);
+                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for ${size.w}x${size.h} is set. Name the preset to save it and use it now.`, name: `${size.w}x${size.h}`, warnings: saveWarnings(size), problems });
+                if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
+                if (a.action === "back") { i = backFrom(i); continue; }
+                if (a.action !== "save") continue;
+                preset = { id: newPresetId(), created: Date.now(), inUse: true, name: a.name, client: size, spots, enterGame, measured: new Date().toISOString().slice(0, 10) };
+                AutomationStore.saveCustomPreset(preset, { use: true });
+                message = `Saved ${a.name} for ${size.w}x${size.h} and it is in use. Share it from Your presets.`;
+                i++;
+            }
+        }
+    } catch (err) {
+        if (err instanceof TourStop) message = err.reason;
+        else if (isStop(err)) message = `The setup stopped: ${err.stop}. Nothing was saved.`;
+        else {
+            logger.error("The guided setup failed", err);
+            message = `The setup failed: ${String(err)}. Nothing was saved.`;
+        }
+    } finally {
+        await Native.overlayTourEnd();
+    }
+    last = { message, preset, shots: Object.fromEntries(Object.entries(shots).map(([k, v]) => [k, v.png])), size };
+    return last;
+}
+
+// What saving replaces, said before it happens
+function saveWarnings(size: Size): string[] {
+    const out: string[] = [];
+    const { layout, enterGame } = AutomationStore.get();
+    if (layout && !sizeMismatch(layout.pickedAt, size)) out.push(`Replaces the points you picked by hand for ${size.w}x${size.h}.`);
+    if (enterGame && (enterGame.play.length || enterGame.inGame.length) && !sizeMismatch(pickedSize(enterGame), size)) out.push(`Replaces the Play pixels you picked by hand for ${size.w}x${size.h}.`);
+    const current = AutomationStore.customPresetFor(size);
+    if (current) out.push(`${current.name} stops being used for ${size.w}x${size.h}. It stays in Your presets.`);
+    out.push("Other window sizes do not change.");
+    return out;
+}

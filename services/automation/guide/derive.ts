@@ -47,6 +47,12 @@ function allFractions(): Record<string, Fraction> {
     return fractions;
 }
 
+/** The points of a part as fractions of its box, so the page moves them with the box while it is dragged. */
+export function partPreview(part: PartKey): { label: string; fx: number; fy: number; fw?: number; fh?: number; }[] {
+    const f = allFractions();
+    return PART_POINTS[part].map(key => ({ label: key, ...f[key] }));
+}
+
 /** Every layout point from the 4 parts, in percent of the client. */
 export function derivePoints(parts: Parts): Record<LayoutKey, Spot | Area> {
     const f = allFractions();
@@ -79,4 +85,18 @@ export function colorSeeds(parts: Parts): { inGame: Spot[]; play: Spot[]; } {
         return fromFraction(f, parts[s.part]) as Spot;
     });
     return { inGame, play: REF_SEEDS.play.map(s => ({ ...s })) };
+}
+
+/** The final points: derived from the parts, then the ones the player moved. Points that follow others follow the final ones. */
+export function finalPoints(parts: Parts, moved: Partial<Record<LayoutKey, Spot | Area>>): Record<LayoutKey, Spot | Area> {
+    const out = { ...derivePoints(parts), ...moved };
+    if (!moved.AMOUNT_CLICK) {
+        const a = out.AMOUNT_AREA as Area;
+        out.AMOUNT_CLICK = { x: round2(a.x + a.w / 2), y: round2(a.y + a.h / 2) };
+    }
+    if (!moved.BUFF_BAR) {
+        const bar = out.BUFF_BAR as Area, x = (out.AUTO_ROLL_AREA as Area).x;
+        out.BUFF_BAR = { x, y: bar.y, w: round2(100 - x), h: bar.h };
+    }
+    return out;
 }

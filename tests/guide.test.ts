@@ -116,3 +116,43 @@ test("falseMatches flags a play set that matches the game frame", () => {
     assert.match(problems[0], /game/i);
     assert.ok(PLAY_GREEN(130, 255, 149) && BLACK(0, 0, 0) && !WHITE(200, 255, 255));
 });
+
+const { finalPoints } = await import("../services/automation/guide/derive.ts");
+const { SCREENS, KEEP_MAXIMIZED, BAR_NOTE, POINT_LABELS, PART_TEXT } = await import("../services/automation/guide/tourSteps.ts");
+
+test("the tour covers every layout point, with the warnings of the spec", () => {
+    const checked = SCREENS.flatMap(s => s.checks);
+    for (const k of checked) assert.ok(LAYOUT_KEYS.includes(k), k);
+    assert.deepEqual([...new Set(checked)].sort(), [...LAYOUT_KEYS].sort());
+    for (const k of LAYOUT_KEYS) assert.ok(POINT_LABELS[k], k);
+    const parts = SCREENS.flatMap(s => s.parts);
+    assert.deepEqual([...parts].sort(), Object.keys(REF_PARTS).sort());
+    for (const p of parts) assert.ok(PART_TEXT[p].title && PART_TEXT[p].hint);
+    const text = SCREENS.flatMap(s => s.warnings).join(" ") + " " + BAR_NOTE;
+    assert.match(text, /at least 8 buffs/);
+    assert.match(text, /top/);
+    assert.match(BAR_NOTE, /much wider/);
+    assert.match(KEEP_MAXIMIZED, /maximized and not full screen/);
+    assert.ok(!/SolRadar|\u2014/.test(JSON.stringify(SCREENS.map(s => ({ ...s, detect: 0 }))) + text));
+});
+
+test("the detect areas sit inside the window at every shipped size", () => {
+    for (const p of PRESETS) {
+        const parts = refParts(p.client);
+        const pts = derivePoints(parts);
+        for (const s of SCREENS) {
+            const { area, word } = s.detect(parts, pts);
+            assert.ok(word && area.w > 0 && area.h > 0 && area.x >= 0 && area.y >= 0 && area.x + area.w <= 100.01 && area.y + area.h <= 100.01, `${p.name} ${s.state}`);
+        }
+    }
+});
+
+test("finalPoints keeps moved points, and the amount click and the bar follow them", () => {
+    const parts = refParts({ w: 1920, h: 1009 });
+    const f = finalPoints(parts, { AMOUNT_AREA: { x: 10, y: 10, w: 4, h: 2 }, AUTO_ROLL_AREA: { x: 30, y: 89, w: 7, h: 3 } });
+    assert.deepEqual(f.AMOUNT_CLICK, { x: 12, y: 11 });
+    assert.equal(f.BUFF_BAR.x, 30);
+    assert.equal(f.BUFF_BAR.w, 70);
+    const g = finalPoints(parts, { AMOUNT_CLICK: { x: 1, y: 1 } });
+    assert.deepEqual(g.AMOUNT_CLICK, { x: 1, y: 1 });
+});
