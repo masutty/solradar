@@ -6,6 +6,7 @@
 
 import type { Area, GameLayout, LayoutKey, Spot } from "../../stores/AutomationStore";
 import { sizeMismatch } from "./match";
+import { allPresets } from "./presetRegistry";
 import { type Preset, PRESETS } from "./presets";
 
 type Size = { w: number; h: number; };
@@ -83,7 +84,7 @@ const FALLBACK_SPOTS = PRESETS.find(p => p.name === "1920x1080")!.spots;
 
 /** The preset measured for this window size, or null. */
 export function presetFor(size: Size): Preset | null {
-    return PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
+    return allPresets().find(p => !sizeMismatch(size, p.client)) ?? null;
 }
 
 /** The user's points when they were picked at this size, else the preset for this size, else nothing. */

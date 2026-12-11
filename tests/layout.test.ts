@@ -318,3 +318,23 @@ test("Click Play uses the preset at this size", () => {
     assert.equal(enterDecision(undefined, SMALL, withSmall).set.source, "preset");
     assert.equal(enterDecision(playOnly(FHD), SMALL, withSmall).set.source, "preset");
 });
+
+const { setCustomPresets } = await import("../services/automation/presetRegistry.ts");
+const { resolveEnterGame: resolveEnter } = await import("../services/automation/enterPixels.ts");
+
+test("a custom preset for a size wins over the shipped one", () => {
+    const shipped = presetFor({ w: 1366, h: 697 });
+    setCustomPresets([{ ...shipped, name: "mine", spots: { ...shipped.spots, USE: { x: 1, y: 2 } } }]);
+    assert.equal(presetFor({ w: 1366, h: 697 }).name, "mine");
+    assert.deepEqual(resolveLayout(null, { w: 1366, h: 697 }).spots.USE, { x: 1, y: 2 });
+    setCustomPresets([]);
+    assert.equal(presetFor({ w: 1366, h: 697 }).name, "1366x768");
+});
+
+test("a custom preset fills a size with no shipped preset", () => {
+    setCustomPresets([{ ...presetFor({ w: 1920, h: 1009 }), name: "qhd", client: { w: 2560, h: 1369 } }]);
+    assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "preset");
+    assert.ok(resolveEnter(undefined, { w: 2560, h: 1369 }));
+    setCustomPresets([]);
+    assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "none");
+});
