@@ -9,11 +9,14 @@ import { Paragraph } from "@components/Paragraph";
 import { Alerts, React } from "@webpack/common";
 
 import { call, isStop } from "../../../services/automation/helper";
+import { lastTour, runGuidedSetup, saveTourPictures } from "../../../services/automation/guide/tour";
+import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
 import { editPointsOnScreen } from "../../../services/automation/overlay";
 import { applyPick, LAYOUT_POINTS, layoutProblem, NO_PRESET, ResolvedLayout, resolveLayout } from "../../../services/automation/layout";
 import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { Area, AutomationStore, LayoutKey, Spot, useAutomation } from "../../../stores/AutomationStore";
+import { isTester } from "../../../utils";
 import { openPicker } from "../../automation/PickerModal";
 import { CustomPresetList } from "./CustomPresetList";
 import { card, COLORS, descriptionText, labelText } from "../../ui/styles";
@@ -58,6 +61,32 @@ function confirmReset(): void {
         confirmText: "Reset",
         cancelText: "Cancel",
         onConfirm: () => AutomationStore.resetLayout(),
+    });
+}
+
+function confirmGuided(onStart: () => void): void {
+    Alerts.show({
+        title: "Guided setup",
+        body: (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <Paragraph>It draws over Roblox and asks you to box 4 parts of the game, one screen at a time: the game, the inventory, the buff bar closed and open, and the main menu.</Paragraph>
+                <Paragraph>Before you start: join the game, maximize Roblox (not full screen) and keep it so until the end. Have at least {MIN_BUFFS} buffs on.</Paragraph>
+                <Paragraph>It only looks at the game. It never clicks, never uses an item. Nothing is saved until you press Save at the end.</Paragraph>
+            </div>
+        ),
+        confirmText: "Start",
+        cancelText: "Cancel",
+        onConfirm: onStart,
+    });
+}
+
+function confirmReplacePictures(onReplace: () => void, folder: string): void {
+    Alerts.show({
+        title: "Replace the pictures?",
+        body: <Paragraph>{folder} Its files with the same names are replaced.</Paragraph>,
+        confirmText: "Replace",
+        cancelText: "Cancel",
+        onConfirm: onReplace,
     });
 }
 
@@ -109,6 +138,29 @@ export function GameLayoutSetup() {
         }
     };
 
+    const [pictures, setPictures] = React.useState(false);
+
+    const guided = () => confirmGuided(async () => {
+        setBusy(true);
+        setSeen(null);
+        try {
+            const res = await runGuidedSetup();
+            setNotice(res.message);
+            setPictures(isTester() && Object.keys(res.shots).length > 0);
+        } catch (err) {
+            setNotice(`The guided setup failed: ${reason(err)}`);
+        } finally {
+            setBusy(false);
+        }
+    });
+
+    const savePictures = async (replace = false) => {
+        const res = await saveTourPictures(replace);
+        if (res.ok) setNotice(`Saved the pictures in ${res.folder}. Send that folder to the developer.`);
+        else if (res.exists) confirmReplacePictures(() => void savePictures(true), res.error);
+        else setNotice(`Could not save the pictures: ${res.error}`);
+    };
+
     const pick = async (key: LayoutKey) => {
         const { kind, label } = LAYOUT_POINTS[key];
         setBusy(true);
@@ -139,6 +191,29 @@ export function GameLayoutSetup() {
                 </div>
                 <Button size="small" variant="secondary" disabled={busy} onClick={check}>Check my window</Button>
             </div>
+            <div style={{ ...card, display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={labelText}>{resolved.source === "none" ? "Set up this window size" : "Guided setup"}</span>
+                    <span style={descriptionText}>
+                        {resolved.source === "none"
+                            ? "No preset fits your window. Guided: box 4 parts of the game over Roblox, about 2 minutes, and save them as a preset you can share. By hand: drag every point yourself."
+                            : "Box 4 parts of the game over Roblox and save them as a preset for your window size, to share or to fix a preset that is off."}
+                    </span>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                    <Button size="small" variant={resolved.source === "none" ? "primary" : "secondary"} disabled={busy} onClick={guided}>{resolved.source === "none" ? "Guided (recommended)" : "Run guided setup"}</Button>
+                    {resolved.source === "none" && <Button size="small" variant="secondary" disabled={busy} onClick={editOnScreen}>By hand</Button>}
+                </div>
+            </div>
+            {pictures && lastTour() && (
+                <div style={{ ...card, display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span style={labelText}>Pictures for the developer</span>
+                        <span style={descriptionText}>Saves the 5 screens of this setup and the preset into a folder in Downloads, so the next version can ship this preset.</span>
+                    </div>
+                    <Button size="small" variant="secondary" onClick={() => void savePictures()}>Save pictures</Button>
+                </div>
+            )}
             <div style={{ ...card, display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={labelText}>Edit on screen</span>

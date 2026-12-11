@@ -1404,6 +1404,34 @@ export async function monitorAt(_: IpcMainInvokeEvent, x: number, y: number): Pr
     return { w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor) };
 }
 
+// --- Guided setup pictures ---
+
+const SAFE_PART = /^[\w.-]+$/;
+
+/**
+ * Writes the guided setup pictures into a folder in Downloads and opens it. Every path is relative and checked part by part.
+ * Without `replace`, an existing folder is left alone and reported, so the page can ask first.
+ */
+export async function saveTourPictures(_: IpcMainInvokeEvent, folder: string, files: { path: string; base64: string; }[], replace: boolean): Promise<{ ok: true; folder: string; } | { ok: false; exists?: true; error: string; }> {
+    if (!SAFE_PART.test(folder) || folder.startsWith(".")) return { ok: false, error: "Bad folder name." };
+    const root = path.join(app.getPath("downloads"), folder);
+    if (fs.existsSync(root) && !replace) return { ok: false, exists: true, error: `${folder} already exists in Downloads.` };
+    try {
+        for (const f of files) {
+            const parts = f.path.split("/");
+            if (!parts.length || parts.some(p => !SAFE_PART.test(p) || p === "." || p === "..")) return { ok: false, error: `Bad file name ${f.path}.` };
+            const target = path.join(root, ...parts);
+            if (!target.startsWith(root + path.sep)) return { ok: false, error: `Bad file name ${f.path}.` };
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, Buffer.from(f.base64, "base64"));
+        }
+        void shell.openPath(root);
+        return { ok: true, folder: root };
+    } catch (e: any) {
+        return { ok: false, error: e?.message ?? String(e) };
+    }
+}
+
 /** Whether the points are being edited on screen. */
 export async function overlayIsEditing(): Promise<boolean> {
     return overlayEditing;

@@ -263,3 +263,17 @@ function saveWarnings(size: Size): string[] {
     out.push("Other window sizes do not change.");
     return out;
 }
+
+/** Saves the pictures and the preset of the last guided setup into Downloads, laid out for tools/presets. */
+export async function saveTourPictures(replace: boolean): Promise<{ ok: true; folder: string; } | { ok: false; exists?: true; error: string; }> {
+    const t = last;
+    if (!t?.size || !Object.keys(t.shots).length) return { ok: false, error: "No pictures from a guided setup yet." };
+    const { w, h } = t.size;
+    const files = Object.entries(t.shots).map(([state, png]) => ({ path: `shots/${state}/${w}x${h}.png`, base64: png! }));
+    if (t.preset) {
+        const { name, client, spots, enterGame, measured } = t.preset;
+        const json = JSON.stringify({ name, client, spots, enterGame, measured }, null, 2);
+        files.push({ path: "preset.json", base64: btoa(String.fromCharCode(...new TextEncoder().encode(json))) });
+    }
+    return Native.saveTourPictures(`preset-${w}x${h}-${new Date().toISOString().slice(0, 10)}`, files, replace);
+}
