@@ -139,9 +139,9 @@ function confirmGuided(p: CustomPreset, onStart: () => void): void {
     });
 }
 
-const CHEVRON = <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>;
-const DOTS = <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" /><circle cx="19" cy="12" r="2" fill="currentColor" /></svg>;
-const PENCIL = <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" strokeWidth="2" fill="none" strokeLinejoin="round" /></svg>;
+const CHEVRON = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>;
+const DOTS = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" /><circle cx="19" cy="12" r="2" fill="currentColor" /></svg>;
+const PENCIL = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" strokeWidth="2" fill="none" strokeLinejoin="round" /></svg>;
 
 const plain: React.CSSProperties = { background: "transparent", border: 0, padding: 0, cursor: "pointer", color: "var(--interactive-normal)", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4 };
 
@@ -180,7 +180,7 @@ function Name({ p }: { p: Preset & { id?: string; }; }) {
     return (
         <button onClick={() => setEditing(true)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} title="Rename" style={{ ...plain, justifyContent: "flex-start", gap: 6, maxWidth: "100%", minWidth: 0 }}>
             <span style={text}>{p.name}</span>
-            <span style={{ color: "var(--interactive-normal)", opacity: hover ? 1 : 0, display: "flex" }}>{PENCIL}</span>
+            <span style={{ color: "var(--interactive-normal)", opacity: hover ? 1 : 0, display: "flex" }}><PENCIL /></span>
         </button>
     );
 }
@@ -243,10 +243,10 @@ function Row({ p, own, inUse, size, busy, actions, showRadio }: { p: Preset; own
             </div>
             {own && (
                 <Button size="small" variant="secondary" disabled={busy} onClick={e => openConfigure(e, own, actions)}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Configure {CHEVRON}</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Configure <CHEVRON /></span>
                 </Button>
             )}
-            <button aria-label={`More for ${p.name}`} onClick={e => openMore(e, p, own)} style={{ ...plain, width: 28, height: 28 }}>{DOTS}</button>
+            <button aria-label={`More for ${p.name}`} onClick={e => openMore(e, p, own)} style={{ ...plain, width: 28, height: 28 }}><DOTS /></button>
         </div>
     );
 }
@@ -315,7 +315,7 @@ export function GamePresets() {
                 <span style={{ flex: 1 }} />
                 <div style={{ display: "flex", gap: 1 }}>
                     <Button size="small" disabled={busy} style={{ borderRadius: "8px 0 0 8px" }} onClick={() => { AutomationStore.createBlankPreset(size); }}>New preset</Button>
-                    <Button size="small" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", padding: "0 8px" }} onClick={e => openNewMenu(e, size)}>{CHEVRON}</Button>
+                    <Button size="small" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", padding: "0 8px" }} onClick={e => openNewMenu(e, size)}><CHEVRON /></Button>
                 </div>
             </div>
             {!builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(size)} yet. Make one with New preset, or import one someone shared.</span>}
