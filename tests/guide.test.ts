@@ -70,3 +70,49 @@ test("every layout point comes from one part, and color seeds sit inside their p
     near(seeds.inGame[0].x, 2.24, 0.02, "potion x"); near(seeds.inGame[1].y, 91.28, 0.02, "roll l y");
     near(seeds.play[0].x, 11.72, 0.02, "play x");
 });
+
+const { BLACK, falseMatches, findSteadyPixel, PLAY_GREEN, WHITE } = await import("../services/automation/guide/pixels.ts");
+
+function frame(w, h, fill = [40, 40, 40]) {
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) rgba.set([...fill, 255], i * 4);
+    return { w, h, rgba };
+}
+const paint = (f, x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) f.rgba.set([...c, 255], (y * f.w + x) * 4); };
+const whole = { x: 0, y: 0, w: 100, h: 100 };
+
+test("finds a pixel inside a 5 px white bar, not its edge", () => {
+    const f = frame(100, 100);
+    paint(f, 20, 10, 25, 90, [255, 255, 255]);
+    const p = findSteadyPixel(f, { x: 18, y: 50 }, whole, WHITE);
+    assert.ok(p);
+    const x = Math.round(p.at.x * f.w / 100);
+    assert.ok(x >= 21 && x <= 23, String(x));
+    assert.equal(p.rgb, "#ffffff");
+});
+
+test("null when nothing is steady", () => {
+    const f = frame(60, 60);
+    for (let i = 0; i < 60 * 60; i++) { const v = (i * 7919) % 2 ? 255 : 0; f.rgba.set([v, v, v, 255], i * 4); }
+    assert.equal(findSteadyPixel(f, { x: 50, y: 50 }, whole, WHITE), null);
+});
+
+test("stays inside within", () => {
+    const f = frame(100, 100);
+    paint(f, 70, 70, 80, 80, [255, 255, 255]);
+    assert.equal(findSteadyPixel(f, { x: 20, y: 20 }, { x: 0, y: 0, w: 50, h: 50 }, WHITE), null);
+    assert.ok(findSteadyPixel(f, { x: 20, y: 20 }, whole, WHITE));
+});
+
+test("falseMatches flags a play set that matches the game frame", () => {
+    const menu = frame(100, 100), game = frame(100, 100);
+    paint(menu, 10, 10, 20, 20, [130, 255, 149]);
+    paint(game, 10, 10, 20, 20, [130, 255, 149]);
+    const play = [{ at: { x: 15, y: 15 }, rgb: "#82ff95" }];
+    const inGame = [{ at: { x: 50, y: 50 }, rgb: "#ffffff" }];
+    paint(game, 45, 45, 55, 55, [255, 255, 255]);
+    const problems = falseMatches({ play, inGame }, { menu, inGame: game });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /game/i);
+    assert.ok(PLAY_GREEN(130, 255, 149) && BLACK(0, 0, 0) && !WHITE(200, 255, 255));
+});
