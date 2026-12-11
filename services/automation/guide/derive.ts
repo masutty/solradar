@@ -1,0 +1,82 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import type { Area, LayoutKey, Spot } from "../../../stores/AutomationStore";
+import { PRESETS } from "../presets";
+import { type Box, type PartKey, REF_PARTS, REF_SIZE } from "./estimate";
+
+export type Parts = Record<PartKey, Area>;
+
+/** The layout points each part gives. AMOUNT_CLICK and BUFF_BAR come from other points. */
+export const PART_POINTS: Record<PartKey, LayoutKey[]> = {
+    ROLL_BTN: ["ROLL_AREA", "AUTO_ROLL_AREA"],
+    INV_BTN: ["INVENTORY_BUTTON"],
+    INV_WIN: ["INVENTORY_TITLE", "ITEMS_TAB", "SEARCH", "SLOT_CLICK", "SLOT_NAME", "SLOT_SECOND", "SELECTED_INFO", "AMOUNT_AREA", "USE"],
+    BUFF_TILE: ["BUFF_FIRST", "BUFF_PLUS_AREA"],
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const REF_SPOTS = PRESETS.find(p => p.name === "1920x1080")!.spots;
+const pct = (box: Box): Area => ({ x: box.x / REF_SIZE.w * 100, y: box.y / REF_SIZE.h * 100, w: box.w / REF_SIZE.w * 100, h: box.h / REF_SIZE.h * 100 });
+
+type Fraction = { fx: number; fy: number; fw?: number; fh?: number; };
+
+// A point as a fraction of its part's box. Percent is linear in pixels on each axis, so the fraction holds at every size.
+function fractionOf(p: Spot | Area, part: Area): Fraction {
+    const f: Fraction = { fx: (p.x - part.x) / part.w, fy: (p.y - part.y) / part.h };
+    if ("w" in p) { f.fw = p.w / part.w; f.fh = p.h / part.h; }
+    return f;
+}
+
+function fromFraction(f: Fraction, part: Area): Spot | Area {
+    const x = round2(part.x + f.fx * part.w), y = round2(part.y + f.fy * part.h);
+    return f.fw === undefined ? { x, y } : { x, y, w: round2(f.fw * part.w), h: round2(f.fh! * part.h) };
+}
+
+let fractions: Record<string, Fraction> | null = null;
+function allFractions(): Record<string, Fraction> {
+    if (fractions) return fractions;
+    fractions = {};
+    for (const part of Object.keys(PART_POINTS) as PartKey[]) {
+        const box = pct(REF_PARTS[part].box);
+        for (const key of PART_POINTS[part]) fractions[key] = fractionOf(REF_SPOTS[key], box);
+    }
+    return fractions;
+}
+
+/** Every layout point from the 4 parts, in percent of the client. */
+export function derivePoints(parts: Parts): Record<LayoutKey, Spot | Area> {
+    const f = allFractions();
+    const out = {} as Record<LayoutKey, Spot | Area>;
+    for (const part of Object.keys(PART_POINTS) as PartKey[]) {
+        for (const key of PART_POINTS[part]) out[key] = fromFraction(f[key], parts[part]);
+    }
+    out.BUFF_FIRST = { x: round2(parts.BUFF_TILE.x), y: round2(parts.BUFF_TILE.y), w: round2(parts.BUFF_TILE.w), h: round2(parts.BUFF_TILE.h) };
+    const amount = out.AMOUNT_AREA as Area;
+    out.AMOUNT_CLICK = { x: round2(amount.x + amount.w / 2), y: round2(amount.y + amount.h / 2) };
+    // The open bar grows left with more buffs, so it starts at the left edge of Auto roll and runs to the screen edge
+    const tile = parts.BUFF_TILE, bar = REF_SPOTS.BUFF_BAR as Area, refTile = REF_SPOTS.BUFF_FIRST as Area;
+    const x = (out.AUTO_ROLL_AREA as Area).x;
+    const y = round2(tile.y + (bar.y - refTile.y) / refTile.h * tile.h);
+    out.BUFF_BAR = { x, y, w: round2(100 - x), h: round2(Math.min(100 - y, bar.h / refTile.h * tile.h)) };
+    return out;
+}
+
+const REF_SEEDS = {
+    // The potion of the inventory button and the l of Roll
+    inGame: [{ x: 2.24, y: 47.87, part: "INV_BTN" as const }, { x: 50.83, y: 91.28, part: "ROLL_BTN" as const }],
+    // The P of Play and the black inside of the Play button. Menu buttons sit at fixed percents of the client.
+    play: [{ x: 11.72, y: 92.67 }, { x: 5.21, y: 92.17 }],
+};
+
+/** Where the color search starts for the enter game pixels. */
+export function colorSeeds(parts: Parts): { inGame: Spot[]; play: Spot[]; } {
+    const inGame = REF_SEEDS.inGame.map(s => {
+        const f = fractionOf(s, pct(REF_PARTS[s.part].box));
+        return fromFraction(f, parts[s.part]) as Spot;
+    });
+    return { inGame, play: REF_SEEDS.play.map(s => ({ ...s })) };
+}
