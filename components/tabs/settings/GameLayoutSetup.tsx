@@ -15,6 +15,7 @@ import { TEMPLATE_ROUTINE_ID } from "../../../services/automation/template";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { Area, AutomationStore, LayoutKey, Spot, useAutomation } from "../../../stores/AutomationStore";
 import { openPicker } from "../../automation/PickerModal";
+import { CustomPresetList } from "./CustomPresetList";
 import { card, COLORS, descriptionText, labelText } from "../../ui/styles";
 
 const GROUPS: { title: string; hint: string; keys: LayoutKey[]; }[] = [
@@ -146,6 +147,7 @@ export function GameLayoutSetup() {
                 <Button size="small" variant="secondary" disabled={busy} onClick={editOnScreen}>Edit on screen</Button>
             </div>
             {notice && <div style={{ ...card, color: COLORS.warning, fontSize: 13 }}>{notice}</div>}
+            <CustomPresetList />
             {edited && <div style={{ ...card, ...descriptionText }}>You edited the click path by hand, so it keeps its own positions. Change them in Advanced, under How the game is clicked.</div>}
             {GROUPS.map(group => (
                 <div key={group.title} style={{ ...card, display: "flex", flexDirection: "column", gap: 6 }}>
