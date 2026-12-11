@@ -10,7 +10,10 @@ import { React } from "@webpack/common";
 import { Logger } from "../logger";
 import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
+import { cleanCustomPreset, type CustomPreset, inUsePresets, withoutPreset, withSaved } from "../services/automation/customPresets";
 import { adoptBuiltins, mergeItems, sameAsBuiltin, storedItem } from "../services/automation/items";
+import { pickedSize } from "../services/automation/enterPixels";
+import { setCustomPresets } from "../services/automation/presetRegistry";
 import { withIconTiles } from "../services/automation/scale";
 import { solsRngPopTemplate, TEMPLATE_REV, TEMPLATE_ROUTINE_ID } from "../services/automation/template";
 import { cleanPlan, planUses } from "../services/automation/plan";
@@ -158,6 +161,8 @@ export interface AutomationData {
     layout: GameLayout | null;
     /** The Roblox window size last read, so the template and the checks follow it. */
     lastSize: { w: number; h: number; } | null;
+    /** Presets the player made or imported. The one in use for a size wins over the shipped preset. */
+    customPresets: CustomPreset[];
 }
 
 const isPercent = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 100;
@@ -176,11 +181,21 @@ function cleanEnterGame(raw: any): EnterGame | undefined {
     return { play: cleanPixels(raw.play), inGame: cleanPixels(raw.inGame), pickedAt: { w: w > 0 ? w : 0, h: h > 0 ? h : 0 } };
 }
 
+function cleanCustomPresets(raw: unknown): CustomPreset[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap(p => {
+        const clean = cleanCustomPreset(p);
+        if (typeof clean !== "string") return [clean];
+        logger.warn(`Dropped a damaged custom preset: ${clean}`);
+        return [];
+    });
+}
+
 const sizeOf = (d: AutomationData) => d.lastSize ?? d.layout?.pickedAt ?? DEFAULT_SIZE;
 
 // `data.items` is the merged list. `own` is what is stored: the user's items and their versions of built-in items.
 let own: Item[] = [];
-let data: AutomationData = { routines: [], items: mergeItems(own), plans: [], layout: null, lastSize: null };
+let data: AutomationData = { routines: [], items: mergeItems(own), plans: [], layout: null, lastSize: null, customPresets: [] };
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
@@ -193,7 +208,9 @@ export const automationStoreReady: Promise<void> = (async () => {
             enterGame: cleanEnterGame(stored?.enterGame),
             layout: cleanLayout(stored?.layout),
             lastSize: cleanSize(stored?.lastSize),
+            customPresets: cleanCustomPresets(stored?.customPresets),
         };
+        setCustomPresets(inUsePresets(data.customPresets));
     } catch (e) {
         logger.error("Failed to load automation data:", e);
     }
@@ -258,6 +275,12 @@ function withTemplate(next: AutomationData): AutomationData {
     return { ...next, routines: [...next.routines.filter(r => r.id !== TEMPLATE_ROUTINE_ID), solsRngPopTemplate(next.layout, sizeOf(next))] };
 }
 
+// The registry and the template follow every change to the custom presets
+function changePresets(next: AutomationData): void {
+    setCustomPresets(inUsePresets(next.customPresets));
+    change(withTemplate(next));
+}
+
 function setOwn(next: Item[]): void {
     own = next;
     change({ ...data, items: mergeItems(own) });
@@ -282,6 +305,27 @@ export const AutomationStore = {
     layout: () => data.layout,
     saveLayout: (l: GameLayout) => change(withTemplate({ ...data, layout: clone(l) })),
     resetLayout: () => change(withTemplate({ ...data, layout: null })),
+    /** Saves a custom preset. With `use`, it is the one in use for its size, and points picked by hand at that size are cleared so it applies. */
+    saveCustomPreset(p: CustomPreset, opts: { use: boolean; }) {
+        const next = { ...data, customPresets: withSaved(data.customPresets, clone(p), opts.use) };
+        if (opts.use) {
+            if (next.layout && !sizeMismatch(next.layout.pickedAt, p.client)) next.layout = null;
+            if (next.enterGame && !sizeMismatch(pickedSize(next.enterGame), p.client)) next.enterGame = undefined;
+        }
+        changePresets(next);
+    },
+    deleteCustomPreset: (id: string) => changePresets({ ...data, customPresets: withoutPreset(data.customPresets, id) }),
+    useCustomPreset(id: string) {
+        const p = data.customPresets.find(x => x.id === id);
+        if (p) AutomationStore.saveCustomPreset(p, { use: true });
+    },
+    /** Stops using a custom preset, so the shipped preset for its size applies again. */
+    stopUsingCustomPreset(id: string) {
+        const p = data.customPresets.find(x => x.id === id);
+        if (p) changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, inUse: false } : x) });
+    },
+    /** The custom preset in use for this size, or null. */
+    customPresetFor: (size: { w: number; h: number; }): CustomPreset | null => data.customPresets.find(p => p.inUse && !sizeMismatch(p.client, size)) ?? null,
     /** The Roblox window size last read, else the size the layout was picked at. */
     currentSize: () => sizeOf(data),
     /** Records the Roblox window size just read. Saves only when it changed, and never a size that is not real. */
