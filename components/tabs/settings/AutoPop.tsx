@@ -12,7 +12,7 @@ import { Switch } from "@components/Switch";
 import { React, Tooltip } from "@webpack/common";
 
 import { enterGameAnywhere, resolveEnterGame } from "../../../services/automation/enterPixels";
-import { layoutProblem, NO_PRESET, presetFor, resolveLayout } from "../../../services/automation/layout";
+import { layoutProblem, NO_PRESET, presetFor, type ResolvedLayout, resolveLayout } from "../../../services/automation/layout";
 import { isWaitedFor } from "../../../services/automation/plan";
 import { settings } from "../../../settings";
 import { AutomationStore, EnterGame, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
@@ -29,7 +29,6 @@ import { Note } from "../../ui/Note";
 import { TriggerPill } from "../../ui/TriggerPill";
 import { TruncatedText } from "../../ui/TruncatedText";
 import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
-import { layoutTitle } from "./GameLayoutSetup";
 
 export type GroupKey = "windows" | "emulator";
 
@@ -38,7 +37,14 @@ export type GroupKey = "windows" | "emulator";
 let sectionNav: React.Context<(id: string) => void> | null = null;
 export const sectionNavContext = () => sectionNav ??= React.createContext<(id: string) => void>(() => { });
 
-const NEEDS_STEP_1 = "Set up Enter the game first";
+// What the layout uses at the current window size
+function usedPresetText({ source, preset, pickedAt }: ResolvedLayout): string {
+    if (source === "preset") return `Preset ${preset}`;
+    if (source === "user") return `Points picked by hand for ${pickedAt.w}x${pickedAt.h}`;
+    return NO_PRESET;
+}
+
+const NEEDS_STEP_1 = "Set up the Game page first";
 
 const strong: React.CSSProperties = { ...labelText, fontWeight: 600 };
 
@@ -94,7 +100,7 @@ export function StatusCard({ go }: { go?: (page: string) => void; }) {
     let fix: Fix | null = null;
     if (!inputAutomationEnabled) fix = { problem: "Input automation is off, so nothing runs" };
     else if (status && !status.ready) fix = { problem: "Windows cannot read text yet", label: "Language settings", run: () => void Native.openUri("ms-settings:regionlanguage", "shell") };
-    else if (!enter.done) fix = { problem: `Enter the game is not set up: ${lowerFirst(enter.text)}`, label: "Set it up", run: () => go?.("enter") };
+    else if (!enter.done) fix = { problem: `Enter the game is not set up: ${lowerFirst(enter.text)}`, label: "Set it up", run: () => go?.("game") };
 
     const color = fix ? COLORS.warning : status ? COLORS.positive : COLORS.muted;
 
@@ -293,7 +299,7 @@ function useSetupSteps(): Step[] {
 
     const size = AutomationStore.currentSize();
     const layoutBad = layoutProblem(layout, size);
-    const layoutStep = { done: !layoutBad, text: layoutBad ?? layoutTitle(resolveLayout(layout, size)) };
+    const layoutStep = { done: !layoutBad, text: layoutBad ?? usedPresetText(resolveLayout(layout, size)) };
 
     const badItem = items.map(item => ({ item, note: itemNote(item, isWaitedFor(plans, item.id)) })).find(x => x.note.warn);
     const itemsStep = items.length === 0 ? { done: false, text: "Add an item" }
@@ -311,8 +317,8 @@ function useSetupSteps(): Step[] {
                     : { done: true, text: `${on.length} ${on.length === 1 ? "routine" : "routines"} on, running on ${used.join(", ")}` };
 
     return [
-        { page: "enter", title: "Enter the game", ...enter },
-        { page: "layout", title: "Game layout matches your window", ...layoutStep },
+        { page: "game", title: "Enter the game", ...enter },
+        { page: "game", title: "A preset matches your window", ...layoutStep },
         { page: "items", title: "Items", ...itemsStep },
         { page: "routines", title: "Routines", ...routinesStep },
     ];

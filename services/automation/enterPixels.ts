@@ -11,7 +11,7 @@ import { allPresets } from "./presetRegistry";
 
 type Size = { w: number; h: number; };
 
-export const NEEDS_ENTER_GAME = "Pick the Play button and something in the game first (Windows, Enter the game)";
+export const NEEDS_ENTER_GAME = "Set up a preset with the guided setup first (Windows, Game)";
 
 /** True when both sets have at least one point, which Click Play and every routine need. */
 export function hasEnterGame(e: EnterGame | undefined): e is EnterGame {

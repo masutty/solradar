@@ -1104,7 +1104,7 @@ const pxOf=p=>Math.round(p.x/100*W)+", "+Math.round(p.y/100*H)+" px"+(p.w!==unde
 const pctOf=p=>p.x+"%, "+p.y+"%"+(p.w!==undefined?" · "+p.w+" by "+p.h:"");
 const pct=e=>({x:e.clientX/innerWidth*100,y:e.clientY/innerHeight*100});
 const bar=mk("div","position:absolute;left:50%;top:2%;transform:translateX(-50%);background:#1e1f22;border-radius:10px;padding:8px;display:flex;align-items:center;gap:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.5);z-index:10;font:600 13px "+F);
-const info=mk("div","display:flex;flex-direction:column;padding:0 6px");const t2=mk("span","font:500 11.5px "+F+";color:#949ba4");info.append(mk("span","color:#f2f3f5","Editing points · "+d.size),t2);
+const info=mk("div","display:flex;flex-direction:column;padding:0 6px");const t2=mk("span","font:500 11.5px "+F+";color:#949ba4");const t1=mk("span","color:#f2f3f5","Editing points · "+d.size);info.append(t1,t2);
 const btn=(label,primary,fn)=>{const b=mk("button","border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px "+F+";"+(primary?"background:#5865f2;color:#fff":"background:#2b2d31;color:#dbdee1"),label);b.onclick=fn;return b;};
 const toast=mk("div","position:absolute;left:50%;bottom:4%;transform:translateX(-50%);background:#1e1f22;color:#f2f3f5;border-radius:8px;padding:8px 14px;font:500 13px "+F+";box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none;z-index:12");
 const say=m=>{toast.textContent=m;toast.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>toast.style.display="none",2500);};
@@ -1157,11 +1157,11 @@ const eye=mk("button","width:26px;height:26px;border:0;border-radius:5px;backgro
 eye.onclick=e=>{e.stopPropagation();hidden={...hidden,[p.key]:on};draw();};
 row.append(eye,mk("span","width:8px;height:8px;flex-shrink:0;box-sizing:border-box;border-radius:"+(p.w===undefined?"50%":"2px")+";border:1.5px solid "+colOf(p)),mk("span","flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:"+(on?"#f2f3f5":"#6d6f78"),p.label));
 row.onclick=()=>{sel=p.key;hidden={};for(const q of pts)if(q.key!==p.key)hidden[q.key]=true;draw();};list.append(row);}
-const cur=pts.find(p=>p.key===sel);fName.textContent=cur?cur.label:"Nothing selected";fPx.textContent=cur?pxOf(cur):"Click a point or a name";fPct.textContent=cur?pctOf(cur):"";
+const cur=pts.find(p=>p.key===sel);if(single&&cur){const i=pts.indexOf(cur);nameBtn.textContent=cur.label+"   "+(i+1)+" of "+pts.length;t1.textContent=cur.use||cur.label;t2.textContent=changed?changed+" changed, not saved":"Drag it, or pull the corner of a box";}fName.textContent=cur?cur.label:"Nothing selected";fPx.textContent=cur?pxOf(cur):"Click a point or a name";fPct.textContent=cur?pctOf(cur):"";
 loupe();}
-const close=out=>{finish=null;document.title="shots:0";clearTimeout(nudgeT);removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();panel.remove();lp.remove();res(out);};
+const close=out=>{finish=null;document.title="shots:0";clearTimeout(nudgeT);removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();panel.remove();menu.remove();lp.remove();res(out);};
 finish=close;
-const key=e=>{if(e.key==="Escape"){close({action:"cancel"});return;}
+const key=e=>{if(e.target&&e.target.tagName==="INPUT"){if(e.key==="Escape")menu.style.display="none";return;}if(e.key==="Escape"){if(menu.style.display!=="none"){menu.style.display="none";return;}close({action:"cancel"});return;}
 const n=e.shiftKey?10:1;const m={ArrowLeft:[-n,0],ArrowRight:[n,0],ArrowUp:[0,-n],ArrowDown:[0,n]}[e.key];const p=pts.find(q=>q.key===sel);if(!m||!p)return;e.preventDefault();
 p.x=sx(Math.max(0,Math.min(100-(p.w||0),(Math.round(p.x/100*W)+m[0])*100/W)));p.y=sy(Math.max(0,Math.min(100-(p.h||0),(Math.round(p.y/100*H)+m[1])*100/H)));
 nudged=true;clearTimeout(nudgeT);nudgeT=setTimeout(()=>{nudged=false;loupe();},1200);draw();};
@@ -1171,8 +1171,22 @@ const c=pct(e);const p=pts[drag.i];
 if(drag.kind==="move"){p.x=sx(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.y=sy(Math.max(0,Math.min(100-(p.h||0),c.y-drag.dy)));}
 else{p.w=sx(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=sy(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();};
 const upf=()=>{if(drag){drag=null;loupe();}};addEventListener("pointermove",mv);addEventListener("pointerup",upf);
-bar.append(info,shotBtn,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
-document.body.append(bar,panel,lp,toast);
+const single=!!d.single;if(single){sel=d.single;for(const q of pts)if(q.key!==sel)hidden[q.key]=true;}
+const menu=mk("div","position:absolute;left:50%;top:calc(2% + 58px);transform:translateX(-50%);width:280px;max-height:60%;overflow:auto;background:#2b2d31;border-radius:8px;padding:8px;display:none;flex-direction:column;z-index:11;box-shadow:0 8px 24px rgba(0,0,0,.5)");
+const sq=mk("input","height:30px;border:0;border-radius:4px;padding:0 8px;background:#1e1f22;color:#dbdee1;outline:none;font:500 14px "+F);sq.placeholder="Search points";
+const items=mk("div","display:flex;flex-direction:column;gap:1px;margin-top:6px");menu.append(sq,items);
+const go=k=>{sel=k;hidden={};for(const q of pts)if(q.key!==k)hidden[q.key]=true;menu.style.display="none";draw();};
+const stepBy=n=>{const i=pts.findIndex(p=>p.key===sel);go(pts[(i+n+pts.length)%pts.length].key);};
+function fill(){items.replaceChildren();let g="";const f=sq.value.trim().toLowerCase();for(const p of pts){if(f&&!p.label.toLowerCase().includes(f))continue;
+if(p.group!==g){g=p.group;items.append(mk("div","padding:8px 8px 4px;font:700 11px "+F+";color:#949ba4;text-transform:uppercase",g));}
+const b=mk("button","display:flex;justify-content:space-between;text-align:left;border:0;border-radius:4px;padding:6px 8px;min-height:30px;cursor:pointer;font:500 14px "+F+";color:#dbdee1;background:"+(p.key===sel?"#404249":"transparent"));
+b.append(mk("span","",p.label));if(!same(p,orig[p.key]))b.append(mk("span","font-size:12px;color:#949ba4","moved"));b.onclick=()=>go(p.key);items.append(b);}}
+sq.oninput=fill;
+const nameBtn=btn("",false,()=>{const open=menu.style.display==="none";menu.style.display=open?"flex":"none";if(open){sq.value="";fill();sq.focus();}});nameBtn.style.minWidth="240px";
+const arrow=(label,n)=>{const b=btn(label,false,()=>stepBy(n));b.style.fontSize="18px";b.title=n<0?"Previous point":"Next point";return b;};
+if(single)bar.append(arrow("‹",-1),nameBtn,arrow("›",1),info,btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
+else bar.append(info,shotBtn,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
+if(single)document.body.append(bar,menu,lp,toast);else document.body.append(bar,panel,lp,toast);
 draw();
 {const r=panel.getBoundingClientRect(),m=12;const spots=[["1%","9%"],["auto","9%"],["1%","auto"],["auto","auto"]];let best=0,least=1e9;
 spots.forEach(([l,t],i)=>{const x0=l==="1%"?innerWidth*.01:innerWidth*.99-r.width,y0=t==="9%"?innerHeight*.09:innerHeight*.97-r.height;
@@ -1243,11 +1257,11 @@ function endOverlayEdit(): void {
     overlay.webContents.executeJavaScript("window.cancelEdit()", false).catch(() => { });
 }
 
-export type OverlayEditPoint = { key: string; label: string; guessed: boolean; x: number; y: number; w?: number; h?: number; };
+export type OverlayEditPoint = { key: string; label: string; guessed: boolean; group?: string; use?: string; x: number; y: number; w?: number; h?: number; };
 export type OverlayEditResult = { action: "save"; points: Record<string, { x: number; y: number; w?: number; h?: number; }>; } | { action: "cancel"; } | { action: "blocked"; reason: string; };
 
 /** Lets the user drag and resize the points over the game. Ends with Save or Cancel, or by itself before the input helper does anything to the game. */
-export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, data: { pid: number; points: OverlayEditPoint[]; preset: Record<string, { x: number; y: number; w?: number; h?: number; }> | null; size: string; }): Promise<OverlayEditResult> {
+export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: number; w: number; h: number; }, data: { pid: number; points: OverlayEditPoint[]; preset: Record<string, { x: number; y: number; w?: number; h?: number; }> | null; size: string; single?: string; }): Promise<OverlayEditResult> {
     if (process.platform !== "win32") return { action: "blocked", reason: "Windows only." };
     if (overlayEditing) return { action: "blocked", reason: "The points are already being edited." };
     if (overlayTouring) return { action: "blocked", reason: "The guided setup is open." };
@@ -1261,7 +1275,7 @@ export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: n
     if (win.isDestroyed()) return { action: "cancel" };
     // A look only, for the zoom. It copies the screen and never focuses Roblox or moves the cursor.
     const shot = await queueInput({ op: "snapshot", pid: data.pid, look: true, save: true }, true).catch(() => null);
-    const page = { points: data.points, preset: data.preset, size: data.size, px: { w: rect.w, h: rect.h }, shot: shot?.ok && shot.png ? shot.png : null, covered: shot?.ok && shot.visible === false };
+    const page = { points: data.points, preset: data.preset, size: data.size, single: data.single, px: { w: rect.w, h: rect.h }, shot: shot?.ok && shot.png ? shot.png : null, covered: shot?.ok && shot.visible === false };
 
     overlayEditing = true;
     win.setIgnoreMouseEvents(false);

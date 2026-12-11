@@ -62,7 +62,7 @@ test("at another size the built-in points never fill in", () => {
     const L = effectiveLayout(layout);
     assert.ok(L.missing.includes("SEARCH"));
     assert.ok(!L.missing.includes("USE"));
-    assert.equal(layoutProblem(layout), "Game layout: pick Inventory button for 2560x1369");
+    assert.equal(layoutProblem(layout), "Preset is missing Inventory button for 2560x1369");
     assert.deepEqual(solsRngPopTemplate(layout).pickedAt, QHD);
 });
 

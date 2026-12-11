@@ -34,6 +34,26 @@ export const LAYOUT_POINTS: Record<LayoutKey, { label: string; kind: "spot" | "a
 
 export const LAYOUT_KEYS = Object.keys(LAYOUT_POINTS) as LayoutKey[];
 
+/** The group each point shows under, and what the routine does with it, for the one-point editor. */
+export const POINT_INFO: Record<LayoutKey, { group: string; use: string; }> = {
+    INVENTORY_BUTTON: { group: "Inventory", use: "Clicked to open the inventory" },
+    INVENTORY_TITLE: { group: "Inventory", use: "Read to know the inventory is open" },
+    ITEMS_TAB: { group: "Inventory", use: "Clicked to show your items" },
+    SEARCH: { group: "Inventory", use: "Clicked to type the item name" },
+    SLOT_CLICK: { group: "Item slots", use: "Clicked to select the item found" },
+    SLOT_NAME: { group: "Item slots", use: "Read to check the item name" },
+    SLOT_SECOND: { group: "Item slots", use: "Sets the space between two slots" },
+    SELECTED_INFO: { group: "Item slots", use: "Read to confirm the item picked" },
+    AMOUNT_CLICK: { group: "Using", use: "Clicked before the amount is typed" },
+    AMOUNT_AREA: { group: "Using", use: "Read to check the amount typed" },
+    USE: { group: "Using", use: "Clicked to use the item" },
+    ROLL_AREA: { group: "Bottom bar", use: "Read to know you are in the game" },
+    AUTO_ROLL_AREA: { group: "Bottom bar", use: "Read to know if auto roll is on" },
+    BUFF_BAR: { group: "Buffs", use: "Read to see which buffs run" },
+    BUFF_FIRST: { group: "Buffs", use: "Sets the size of one buff tile" },
+    BUFF_PLUS_AREA: { group: "Buffs", use: "Clicked to show the hidden buffs" },
+};
+
 const BUFF_CELLS = 20;
 // Where the buff grid starts, the stored icon strip (a clean part of the tile, away from the countdown and the count) and the tile itself,
 // as fractions of the built-in 1920x1009 tile box (2.79 by 5.3). They apply to the picked tile's own box, never to window percents.
@@ -68,7 +88,7 @@ export function cleanLayout(raw: any): GameLayout | null {
     return { pickedAt: { w, h }, spots };
 }
 
-export const NO_PRESET = "No preset for this window size. Maximize Roblox, or pick the points.";
+export const NO_PRESET = "No preset for this window size. Maximize Roblox, or make one on the Game page.";
 
 
 export interface ResolvedLayout {
@@ -107,8 +127,8 @@ export function resolveLayout(layout: GameLayout | null, size: Size = layout?.pi
 export function layoutProblem(layout: GameLayout | null, size?: Size): string | null {
     const { pickedAt, spots, missing, source } = resolveLayout(layout, size);
     if (source === "none") return NO_PRESET;
-    if (missing.length) return `Game layout: pick ${LAYOUT_POINTS[missing[0]].label} for ${pickedAt.w}x${pickedAt.h}`;
-    if (spots.SLOT_SECOND.x <= spots.SLOT_CLICK.x) return "Game layout: the second slot must be right of the first slot";
+    if (missing.length) return `Preset is missing ${LAYOUT_POINTS[missing[0]].label} for ${pickedAt.w}x${pickedAt.h}`;
+    if (spots.SLOT_SECOND.x <= spots.SLOT_CLICK.x) return "Preset: the second slot must be right of the first slot";
     return null;
 }
 

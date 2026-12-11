@@ -6,13 +6,13 @@
 
 import type { WinInputCommand } from "../../native";
 import { settings } from "../../settings";
-import { AutomationStore } from "../../stores/AutomationStore";
+import { AutomationStore, type LayoutKey } from "../../stores/AutomationStore";
 import { Logger } from "../../logger";
 import { Native } from "../../utils";
 import { resolveEnterGame } from "./enterPixels";
-import { LAYOUT_POINTS, presetFor, resolveLayout } from "./layout";
+import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO, presetFor, resolveLayout } from "./layout";
 import { sizeMismatch } from "./match";
-import { buildScene, layoutFromEdit, SceneInput, seenOf } from "./overlayScene";
+import { buildScene, SceneInput, seenOf } from "./overlayScene";
 import { routineRun } from "./RoutineRunState";
 
 const logger = new Logger("SolRadar:Overlay");
@@ -120,11 +120,13 @@ async function tick() {
 }
 
 /**
- * Shows every layout point over the Roblox window to drag and resize, until Save or Cancel. Looks only, it never clicks the game.
- * Returns what happened, for the page to show.
+ * Shows the points of an own preset over the Roblox window to drag and resize, until Save or Cancel. With `single`, only that point shows,
+ * and a bar steps through the others one at a time. Looks only, it never clicks the game. Returns what happened, for the page to show.
  */
-export async function editPointsOnScreen(): Promise<string> {
+export async function editPointsOnScreen(presetId: string, single?: LayoutKey): Promise<string> {
     if (routineRun.get().status === "running") return "A routine is running. Edit the points when it is done.";
+    const preset = AutomationStore.get().customPresets.find(p => p.id === presetId);
+    if (!preset) return "That preset is gone.";
     const found = await Native.findRobloxProcesses();
     if (!found.ok || !found.processes.length) return "Roblox is not running.";
     const info = await Native.winInput({ op: "info", pid: found.processes[0].pid });
@@ -133,28 +135,26 @@ export async function editPointsOnScreen(): Promise<string> {
 
     const size = { w: info.w, h: info.h };
     AutomationStore.noteSize(size);
-    const { spots, missing } = resolveLayout(AutomationStore.layout(), size);
-    const preset = presetFor(size)?.spots ?? null;
-    const guessed = Object.fromEntries(missing.map(k => [k, spots[k]]));
-    const points = Object.entries(spots).map(([key, p]) => ({ key, label: LAYOUT_POINTS[key as keyof typeof LAYOUT_POINTS].label, guessed: key in guessed, ...p }));
+    if (sizeMismatch(preset.client, size)) return `${preset.name} is for ${preset.client.w}x${preset.client.h}, but Roblox is ${size.w}x${size.h}. Maximize Roblox, or make a preset for this size.`;
+    const points = LAYOUT_KEYS.map(key => ({ key, label: LAYOUT_POINTS[key].label, guessed: false, ...POINT_INFO[key], ...preset.spots[key] }));
 
     editing = true;
     await hide();
     try {
-        const res = await Native.overlayEdit({ x: info.x, y: info.y, w: info.w, h: info.h }, { pid: found.processes[0].pid, points, preset, size: `${size.w}x${size.h}` });
+        const res = await Native.overlayEdit({ x: info.x, y: info.y, w: info.w, h: info.h }, { pid: found.processes[0].pid, points, preset: presetFor(size)?.spots ?? null, size: `${size.w}x${size.h}`, single });
         if (res.action === "blocked") return res.reason;
         if (res.action === "cancel") return "Closed without saving.";
-        const next = layoutFromEdit(res.points as any, preset, size, guessed);
-        const current = AutomationStore.layout();
-        const otherSize = !!current && Object.keys(current.spots).length > 0 && sizeMismatch(current.pickedAt, size);
-        if (!next) {
-            if (current && !otherSize) AutomationStore.resetLayout();
-            return missing.length ? "Nothing was moved, so nothing was saved." : `Saved. Every point matches the preset for ${size.w}x${size.h}.`;
+        const spots = { ...preset.spots };
+        for (const key of LAYOUT_KEYS) {
+            const p = res.points[key];
+            if (p) spots[key] = LAYOUT_POINTS[key].kind === "area" ? { x: p.x, y: p.y, w: p.w ?? 1, h: p.h ?? 1 } : { x: p.x, y: p.y };
         }
-        AutomationStore.saveLayout(next);
-        const cleared = otherSize ? ` Your points for ${current!.pickedAt.w}x${current!.pickedAt.h} were cleared.` : "";
-        const left = resolveLayout(next, size).missing.length;
-        return `Saved your points for ${size.w}x${size.h}.${cleared}${left ? ` ${left} points are still not picked.` : ""}`;
+        // Gone or changed while the editor was open: nothing to save into
+        if (!AutomationStore.get().customPresets.some(p => p.id === presetId)) return "That preset was deleted, so nothing was saved.";
+        const moved = LAYOUT_KEYS.filter(k => JSON.stringify(spots[k]) !== JSON.stringify(preset.spots[k])).length;
+        if (!moved && preset.setUp) return "Nothing was moved, so nothing was saved.";
+        AutomationStore.savePresetPoints(presetId, spots);
+        return moved ? `Saved ${moved} point${moved > 1 ? "s" : ""} in ${preset.name}.` : `Saved ${preset.name}.`;
     } finally {
         editing = false;
         lastDrawn = "";

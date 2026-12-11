@@ -33,8 +33,7 @@ import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
 import { DebugReport } from "./DebugReport";
-import { EnterGameSetup } from "./EnterGameSetup";
-import { GameLayoutSetup } from "./GameLayoutSetup";
+import { GameIntro, GamePresets } from "./GamePresets";
 import { ExternalLinksSetting } from "./ExternalLinks";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
@@ -548,12 +547,10 @@ function useInputAutomationGroups(): GroupEntry[] {
                 { id: "overview", label: "Overview", entries: [
                     { key: "winOverview", search: "overview status steps next step setup last run", node: <WindowsOverview /> },
                 ] },
-                { id: "enter", label: "Enter the game", group: "Setup", entries: [
-                    { id: "winAutoPlay", label: "Click Play after a snipe joins", description: "Waits for Roblox to connect, then looks at the window and clicks Play. It stops by itself if you move the mouse or the next snipe starts." },
-                    { key: "winEnterGame", search: "enter the game pick the play button something in the game roll check now pixels color", node: <EnterGameSetup /> },
-                ] },
-                { id: "layout", label: "Game layout", group: "Setup", entries: [
-                    { key: "winGameLayout", search: "game layout positions pick inventory search slot use roll auto roll buffs screen size resolution window 1920x1009 qhd", node: <GameLayoutSetup /> },
+                { id: "game", label: "Game", group: "Setup", entries: [
+                    { key: "winGameIntro", search: "game layout enter the game where click read", node: <GameIntro /> },
+                    { id: "winAutoPlay", label: "Click Play after a snipe joins", description: "Waits for Roblox to load, then clicks Play. Stops if you move the mouse or the next snipe starts." },
+                    { key: "winGamePresets", search: "presets preset layout positions points inventory search slot use roll auto roll buffs screen size resolution window guided setup adjust fix one point import share code play pixels check", node: <GamePresets /> },
                 ] },
                 { id: "items", label: "Items", group: "Setup", entries: [
                     { key: "winItems", search: "items add item potion test item buff icon description", node: <Items /> },

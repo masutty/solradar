@@ -1,0 +1,339 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import { Button } from "@components/Button";
+import { Paragraph } from "@components/Paragraph";
+import { copyToClipboard } from "@utils/clipboard";
+import { chooseFile, saveFile } from "@utils/web";
+import { Alerts, ContextMenuApi, Menu, React, TextInput, Tooltip } from "@webpack/common";
+
+import { type CustomPreset, fromShareCode, toShareCode } from "../../../services/automation/customPresets";
+import { readEnterGame, seesPixels } from "../../../services/automation/enterGame";
+import { lastTour, runGuidedSetup, saveTourPictures } from "../../../services/automation/guide/tour";
+import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
+import { call, isStop } from "../../../services/automation/helper";
+import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO } from "../../../services/automation/layout";
+import { colorNear, PIXEL_TOLERANCE, sizeMismatch } from "../../../services/automation/match";
+import { editPointsOnScreen } from "../../../services/automation/overlay";
+import { type Preset, PRESETS } from "../../../services/automation/presets";
+import { COVERED } from "../../../services/automation/teach";
+import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
+import { AutomationStore, type LayoutKey, useAutomation } from "../../../stores/AutomationStore";
+import { isTester, showToast } from "../../../utils";
+import { COLORS, descriptionText } from "../../ui/styles";
+
+type Size = { w: number; h: number; };
+const sizeText = ({ w, h }: Size) => `${w}x${h}`;
+const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
+const builtinFor = (size: Size) => PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
+
+/** The small line under the page title. */
+export function GameIntro() {
+    return <span style={{ ...descriptionText, fontSize: 13, display: "block" }}>Where things are on the Roblox screen: buttons routines click, and text and buffs they read.</span>;
+}
+
+function confirm(title: string, body: string, confirmText: string, onConfirm: () => void): void {
+    Alerts.show({ title, body: <Paragraph>{body}</Paragraph>, confirmText, cancelText: "Cancel", onConfirm });
+}
+
+// What a size uses now: an own preset in use, else the built-in one
+function usedName(size: Size): string {
+    return AutomationStore.customPresetFor(size)?.name ?? builtinFor(size)?.name ?? "no preset";
+}
+
+function confirmUse(p: CustomPreset | null, size: Size): void {
+    const current = usedName(size);
+    const name = p?.name ?? builtinFor(size)?.name ?? "the built-in preset";
+    confirm("Use preset", `Routines at ${sizeText(size)} use ${name} instead of ${current}. ${current} stays in the list.`, "Use", () => {
+        if (p) AutomationStore.useCustomPreset(p.id);
+        else AutomationStore.useBuiltin(size);
+    });
+}
+
+function confirmDelete(p: CustomPreset): void {
+    const fallback = builtinFor(p.client)?.name ?? "No preset";
+    const body = p.inUse
+        ? `Delete ${p.name}? ${fallback} is used for ${sizeText(p.client)} instead. Its share code stops working only if nobody saved it.`
+        : `Delete ${p.name}? It is not in use, so nothing else changes.`;
+    confirm("Delete preset", body, "Delete", () => AutomationStore.deleteCustomPreset(p.id));
+}
+
+function copyCode(p: Preset): void {
+    copyToClipboard(toShareCode(p));
+    showToast({ text: "Share code copied", variant: "success" });
+}
+
+function saveCode(p: Preset): void {
+    const safe = p.name.replace(/[^\w.-]+/g, "-").slice(0, 40) || "preset";
+    saveFile(new File([toShareCode(p)], `${safe}-${sizeText(p.client)}.txt`, { type: "text/plain" }));
+}
+
+function addImported(text: string): string | null {
+    const p = fromShareCode(text);
+    if (typeof p === "string") return p;
+    AutomationStore.saveCustomPreset(p, { use: false });
+    showToast({ text: `Imported ${p.name}. Pick it to use it.`, variant: "success" });
+    return null;
+}
+
+function ImportCodeBody({ value }: { value: { current: string; }; }) {
+    const [code, setCode] = React.useState("");
+    return <TextInput autoFocus value={code} onChange={(v: string) => { setCode(v); value.current = v; }} placeholder="layout-preset-1:..." />;
+}
+
+function importCode(): void {
+    const value = { current: "" };
+    Alerts.show({
+        title: "Import a preset",
+        body: <div style={{ display: "flex", flexDirection: "column", gap: 8 }}><Paragraph>Paste the code someone shared. It is added to your presets, nothing else changes.</Paragraph><ImportCodeBody value={value} /></div>,
+        confirmText: "Import",
+        cancelText: "Cancel",
+        onConfirm: () => {
+            const error = addImported(value.current);
+            if (error) showToast({ text: error, variant: "critical" });
+        },
+    });
+}
+
+async function importFile(): Promise<void> {
+    const file = await chooseFile("text/plain,.txt");
+    if (!file) return;
+    const error = file.size > 40000 ? "The file is too big to be a preset." : addImported(await file.text());
+    if (error) showToast({ text: error, variant: "critical" });
+}
+
+// A look only copies the screen, so it is safe while you use the PC
+async function checkRoblox(p: CustomPreset): Promise<string> {
+    const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } });
+    if (pid === null) return "Roblox is not running.";
+    const info = await call<{ minimized?: boolean; w: number; h: number; }>({ op: "info", pid });
+    if (info.minimized) return "Roblox is minimized. Restore it first.";
+    AutomationStore.noteSize(info);
+    if (sizeMismatch(info, p.client)) return `Roblox is ${sizeText(info)}, but ${p.name} is for ${sizeText(p.client)}.`;
+    if (!p.enterGame) return `Roblox is ${sizeText(info)} and matches ${p.name}. It has no Play pixels to check.`;
+    const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+    if (!look.visible) return COVERED;
+    const set = { ...p.enterGame, pickedAt: p.client };
+    const reads = await readEnterGame(call, set);
+    const seen = seesPixels(reads.inGame, set.inGame) ? "the game" : seesPixels(reads.play, set.play) ? "the Play menu" : "neither the game nor the Play menu";
+    const hits = (k: "play" | "inGame") => set[k].filter((q, i) => colorNear(reads[k][i], q.rgb, PIXEL_TOLERANCE)).length;
+    return `Roblox matches ${p.name} and shows ${seen}. Play pixels ${hits("play")} of ${set.play.length}, game pixels ${hits("inGame")} of ${set.inGame.length}.`;
+}
+
+function confirmGuided(p: CustomPreset, onStart: () => void): void {
+    Alerts.show({
+        title: `Guided setup for ${p.name}`,
+        body: (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <Paragraph>It draws over Roblox and asks you to box 4 parts of the game, one screen at a time: the game, the inventory, the buff bar closed and open, and the main menu.</Paragraph>
+                <Paragraph>Before you start: join the game, maximize Roblox (not full screen) and keep it so until the end. Have at least {MIN_BUFFS} buffs on.</Paragraph>
+                <Paragraph>It only looks at the game. It never clicks or uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
+            </div>
+        ),
+        confirmText: "Start",
+        cancelText: "Cancel",
+        onConfirm: onStart,
+    });
+}
+
+const CHEVRON = <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>;
+const DOTS = <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" /><circle cx="19" cy="12" r="2" fill="currentColor" /></svg>;
+const PENCIL = <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" strokeWidth="2" fill="none" strokeLinejoin="round" /></svg>;
+
+const plain: React.CSSProperties = { background: "transparent", border: 0, padding: 0, cursor: "pointer", color: "var(--interactive-normal)", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4 };
+
+function Radio({ on, disabled, label, onClick }: { on: boolean; disabled?: boolean; label: string; onClick: () => void; }) {
+    return (
+        <button
+            role="radio"
+            aria-checked={on}
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+            style={{ ...plain, flexShrink: 0, width: 20, height: 20, borderRadius: "50%", boxSizing: "border-box", border: `2px solid ${on ? "var(--brand-500)" : "var(--interactive-normal)"}`, boxShadow: on ? "inset 0 0 0 3px var(--background-base-low, #313338), inset 0 0 0 10px var(--brand-500)" : "none", opacity: disabled ? 0.4 : 1, cursor: disabled ? "not-allowed" : "pointer" }}
+        />
+    );
+}
+
+function Name({ p }: { p: Preset & { id?: string; }; }) {
+    const [editing, setEditing] = React.useState(false);
+    const [hover, setHover] = React.useState(false);
+    const text: React.CSSProperties = { color: "var(--header-primary)", fontSize: 15, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+    if (!p.id) return <span style={text}>{p.name}</span>;
+    if (editing) {
+        const done = (v: string) => { AutomationStore.renamePreset(p.id!, v); setEditing(false); };
+        return (
+            <input
+                autoFocus
+                defaultValue={p.name}
+                maxLength={40}
+                aria-label="Preset name"
+                onBlur={e => done(e.currentTarget.value)}
+                onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditing(false); }}
+                style={{ height: 28, width: 260, padding: "0 8px", borderRadius: 4, border: 0, outline: "2px solid var(--text-link)", background: "var(--input-background, #1e1f22)", color: "var(--text-normal)", fontSize: 15 }}
+            />
+        );
+    }
+    return (
+        <button onClick={() => setEditing(true)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} title="Rename" style={{ ...plain, justifyContent: "flex-start", gap: 6, maxWidth: "100%", minWidth: 0 }}>
+            <span style={text}>{p.name}</span>
+            <span style={{ color: "var(--interactive-normal)", opacity: hover ? 1 : 0, display: "flex" }}>{PENCIL}</span>
+        </button>
+    );
+}
+
+type Actions = { guided: (p: CustomPreset) => void; adjust: (p: CustomPreset, single?: LayoutKey) => void; check: (p: CustomPreset) => void; };
+
+function openConfigure(e: React.MouseEvent, p: CustomPreset, a: Actions) {
+    const groups = [...new Set(LAYOUT_KEYS.map(k => POINT_INFO[k].group))];
+    ContextMenuApi.openContextMenu(e, () => (
+        <Menu.Menu navId="vc-sora-preset-configure" onClose={ContextMenuApi.closeContextMenu} aria-label={`Configure ${p.name}`}>
+            <Menu.MenuItem id="vc-sora-preset-guided" label="Guided setup" subtext="Box 4 parts, about 2 minutes" action={() => a.guided(p)} />
+            <Menu.MenuItem id="vc-sora-preset-adjust" label="Adjust on screen" subtext="Drag every point" action={() => a.adjust(p)} />
+            <Menu.MenuSeparator />
+            <Menu.MenuItem id="vc-sora-preset-one" label="Fix one point">
+                {groups.map(g => (
+                    <Menu.MenuGroup key={g} label={g}>
+                        {LAYOUT_KEYS.filter(k => POINT_INFO[k].group === g).map(k => (
+                            <Menu.MenuItem key={k} id={`vc-sora-preset-one-${k}`} label={LAYOUT_POINTS[k].label} action={() => a.adjust(p, k)} />
+                        ))}
+                    </Menu.MenuGroup>
+                ))}
+            </Menu.MenuItem>
+            <Menu.MenuItem id="vc-sora-preset-check" label="Check Roblox now" action={() => a.check(p)} />
+        </Menu.Menu>
+    ));
+}
+
+function openMore(e: React.MouseEvent, p: Preset, own: CustomPreset | null) {
+    ContextMenuApi.openContextMenu(e, () => (
+        <Menu.Menu navId="vc-sora-preset-more" onClose={ContextMenuApi.closeContextMenu} aria-label={`More for ${p.name}`}>
+            {own && <Menu.MenuItem id="vc-sora-preset-share" label="Share code" action={() => copyCode(own)} disabled={!own.setUp} />}
+            {own && <Menu.MenuItem id="vc-sora-preset-file" label="Save to file" action={() => saveCode(own)} disabled={!own.setUp} />}
+            <Menu.MenuItem id="vc-sora-preset-dup" label="Duplicate" action={() => { AutomationStore.duplicatePreset(p); }} />
+            {own && <Menu.MenuItem id="vc-sora-preset-delete" label="Delete" color="danger" action={() => confirmDelete(own)} />}
+        </Menu.Menu>
+    ));
+}
+
+function openNewMenu(e: React.MouseEvent, size: Size) {
+    ContextMenuApi.openContextMenu(e, () => (
+        <Menu.Menu navId="vc-sora-preset-new" onClose={ContextMenuApi.closeContextMenu} aria-label="New preset">
+            <Menu.MenuItem id="vc-sora-preset-blank" label="Blank preset" action={() => { AutomationStore.createBlankPreset(size); }} />
+            <Menu.MenuItem id="vc-sora-preset-import-code" label="Import a code" action={importCode} />
+            <Menu.MenuItem id="vc-sora-preset-import-file" label="Import a file" action={() => void importFile()} />
+        </Menu.Menu>
+    ));
+}
+
+function Row({ p, own, inUse, size, busy, actions, showRadio }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; }) {
+    const sub = !own ? "Built-in" : !own.setUp ? "Not set up yet" : showRadio ? "Your preset" : `For ${sizeText(own.client)}`;
+    const radio = <Radio on={inUse} disabled={busy || !!own && !own.setUp} label={`Use ${p.name}`} onClick={() => { if (!inUse) confirmUse(own, size); }} />;
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, borderBottom: "1px solid var(--background-mod-normal)" }}>
+            {showRadio && (own && !own.setUp
+                ? <Tooltip text="Set it up first: Configure, then Guided setup">{props => <span {...props}>{radio}</span>}</Tooltip>
+                : radio)}
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
+                <Name p={own ?? p} />
+                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp ? COLORS.warning : COLORS.muted }}>{sub}</span>
+            </div>
+            {own && (
+                <Button size="small" variant="secondary" disabled={busy} onClick={e => openConfigure(e, own, actions)}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Configure {CHEVRON}</span>
+                </Button>
+            )}
+            <button aria-label={`More for ${p.name}`} onClick={e => openMore(e, p, own)} style={{ ...plain, width: 28, height: 28 }}>{DOTS}</button>
+        </div>
+    );
+}
+
+/** The presets for the Roblox window size: pick the one in use, make, configure, share and import them. */
+export function GamePresets() {
+    const { customPresets } = useAutomation();
+    const [size, setSize] = React.useState(AutomationStore.currentSize());
+    const [busy, setBusy] = React.useState(false);
+    const [notice, setNotice] = React.useState<string | null>(null);
+    const [pictures, setPictures] = React.useState(false);
+    const [others, setOthers] = React.useState(false);
+
+    // Reads the window size only. It never focuses Roblox, clicks or moves the mouse.
+    React.useEffect(() => {
+        void (async () => {
+            const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } }).catch(() => null);
+            if (pid === null) return;
+            const info = await call<{ w: number; h: number; minimized?: boolean; }>({ op: "info", pid }).catch(() => null);
+            if (!info || info.minimized) return;
+            AutomationStore.noteSize(info);
+            setSize({ w: info.w, h: info.h });
+        })();
+    }, []);
+
+    const run = async (fn: () => Promise<string>) => {
+        setBusy(true);
+        setNotice(null);
+        try {
+            setNotice(await fn());
+        } catch (err) {
+            setNotice(`It failed: ${reason(err)}`);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const actions: Actions = {
+        guided: p => confirmGuided(p, () => void run(async () => {
+            const res = await runGuidedSetup({ id: p.id, name: p.name });
+            setPictures(isTester() && Object.keys(res.shots).length > 0);
+            if (res.size) setSize(res.size);
+            return res.message;
+        })),
+        adjust: (p, single) => void run(() => editPointsOnScreen(p.id, single)),
+        check: p => void run(() => checkRoblox(p)),
+    };
+
+    const savePictures = async (replace = false) => {
+        const res = await saveTourPictures(replace);
+        if (res.ok) setNotice(`Saved the pictures in ${res.folder}. Send that folder to the developer.`);
+        else if (res.exists) confirm("Replace the pictures?", `${res.error} Its files with the same names are replaced.`, "Replace", () => void savePictures(true));
+        else setNotice(`Could not save the pictures: ${res.error}`);
+    };
+
+    const builtin = builtinFor(size);
+    const here = customPresets.filter(p => !sizeMismatch(p.client, size));
+    const elsewhere = customPresets.filter(p => sizeMismatch(p.client, size));
+    const usedOwn = here.find(p => p.inUse && p.setUp) ?? null;
+
+    return (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                <span style={{ color: "var(--header-secondary)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
+                <span title="Your Roblox window size" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-normal)", fontVariantNumeric: "tabular-nums" }}>{sizeText(size)}</span>
+                <span style={{ flex: 1 }} />
+                <div style={{ display: "flex", gap: 1 }}>
+                    <Button size="small" disabled={busy} style={{ borderRadius: "8px 0 0 8px" }} onClick={() => { AutomationStore.createBlankPreset(size); }}>New preset</Button>
+                    <Button size="small" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", padding: "0 8px" }} onClick={e => openNewMenu(e, size)}>{CHEVRON}</Button>
+                </div>
+            </div>
+            {!builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(size)} yet. Make one with New preset, or import one someone shared.</span>}
+            {builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio />}
+            {here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} showRadio />)}
+            {elsewhere.length > 0 && (
+                <button onClick={() => setOthers(!others)} style={{ ...plain, justifyContent: "flex-start", marginTop: 10, fontSize: 13, color: "var(--text-link)" }}>
+                    {others ? "Hide the presets for other window sizes" : `${elsewhere.length} more for other window sizes`}
+                </button>
+            )}
+            {others && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} showRadio={false} />)}
+            {notice && <span style={{ ...descriptionText, fontSize: 13, marginTop: 12, color: "var(--text-normal)" }}>{notice}</span>}
+            {pictures && lastTour() && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
+                    <span style={{ ...descriptionText, flex: 1 }}>Saves the 5 screens of this setup and the preset into a folder in Downloads, so the next version can ship this preset.</span>
+                    <Button size="small" variant="secondary" onClick={() => void savePictures()}>Save pictures for the developer</Button>
+                </div>
+            )}
+        </div>
+    );
+}

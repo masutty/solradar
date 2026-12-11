@@ -7,7 +7,7 @@
 import { Logger } from "../../../logger";
 import { type Area, AutomationStore, type LayoutKey, type PixelCheck, type Spot } from "../../../stores/AutomationStore";
 import { isDeveloper, Native } from "../../../utils";
-import { type CustomPreset, newPresetId } from "../customPresets";
+import type { CustomPreset } from "../customPresets";
 import { pickedSize } from "../enterPixels";
 import { call, isStop } from "../helper";
 import { presetFor } from "../layout";
@@ -85,21 +85,23 @@ async function startChecks(): Promise<{ pid: number; rect: Rect; } | string> {
     return { pid, rect: { x: info.x, y: info.y, w: info.w, h: info.h } };
 }
 
-/** Runs the guided setup over the game. Resolves with a message for the page. */
-export async function runGuidedSetup(): Promise<TourResult> {
+/** Runs the guided setup over the game and saves into the preset `target`. Resolves with a message for the page. */
+export async function runGuidedSetup(target: { id: string; name: string; }): Promise<TourResult> {
     if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
     running = true;
     try {
-        return await runTour();
+        return await runTour(target);
     } finally {
         running = false;
     }
 }
 
-async function runTour(): Promise<TourResult> {
+async function runTour(target: { id: string; name: string; }): Promise<TourResult> {
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
     const { pid, rect } = start;
+    const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
+    if (chosen && sizeMismatch(chosen.client, rect)) return { message: `${chosen.name} is for ${chosen.client.w}x${chosen.client.h}, but Roblox is ${rect.w}x${rect.h}. Make a preset for this size instead.`, preset: null, shots: {}, size: null };
     await Native.overlayTourStart();
     const size: Size = { w: rect.w, h: rect.h };
     AutomationStore.noteSize(size);
@@ -263,14 +265,19 @@ async function runTour(): Promise<TourResult> {
                     await findColors(SCREENS.find(x => x.state === (bad === "play" ? "menu" : "inGame"))!, bad, false);
                     continue;
                 }
-                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for ${size.w}x${size.h} is set. Name the preset to save it and use it now.`, name: `${size.w}x${size.h}`, warnings: saveWarnings(size), problems });
+                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for ${size.w}x${size.h} is set. Save to keep them in this preset and use it now.`, name: target.name, warnings: saveWarnings(size, target.id), problems });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
                 if (a.action !== "save") continue;
                 await guard();
-                preset = { id: newPresetId(), created: Date.now(), inUse: true, name: a.name, client: size, spots, enterGame, measured: new Date().toISOString().slice(0, 10) };
-                AutomationStore.saveCustomPreset(preset, { use: true });
-                message = `Saved ${a.name} for ${size.w}x${size.h} and it is in use. Share it from Your presets.`;
+                const own = AutomationStore.get().customPresets.find(p => p.id === target.id);
+                // The preset was deleted while the setup ran: keep the work as a new one
+                const id = own ? target.id : AutomationStore.createBlankPreset(size);
+                AutomationStore.savePresetPoints(id, spots, enterGame);
+                AutomationStore.renamePreset(id, a.name);
+                AutomationStore.useCustomPreset(id);
+                preset = AutomationStore.get().customPresets.find(p => p.id === id) ?? null;
+                message = `Saved ${a.name.trim() || target.name} for ${size.w}x${size.h} and it is in use.`;
                 i++;
             }
         }
@@ -289,14 +296,13 @@ async function runTour(): Promise<TourResult> {
 }
 
 // What saving replaces, said before it happens
-function saveWarnings(size: Size): string[] {
+function saveWarnings(size: Size, targetId: string): string[] {
     const out: string[] = [];
-    const { layout, enterGame } = AutomationStore.get();
-    if (layout && !sizeMismatch(layout.pickedAt, size)) out.push(`Replaces the points you picked by hand for ${size.w}x${size.h}.`);
-    if (enterGame && (enterGame.play.length || enterGame.inGame.length) && !sizeMismatch(pickedSize(enterGame), size)) out.push(`Replaces the Play pixels you picked by hand for ${size.w}x${size.h}.`);
+    const own = AutomationStore.get().customPresets.find(p => p.id === targetId);
+    if (own?.setUp) out.push(`Replaces every point saved in ${own.name}.`);
     const current = AutomationStore.customPresetFor(size);
-    if (current) out.push(`${current.name} stops being used for ${size.w}x${size.h}. It stays in Your presets.`);
-    out.push("Other window sizes do not change.");
+    if (current && current.id !== targetId) out.push(`${current.name} stops being used for ${size.w}x${size.h}. It stays in your presets.`);
+    out.push("Other presets do not change.");
     return out;
 }
 
