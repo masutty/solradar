@@ -15,7 +15,7 @@ const { setCustomPresets } = await import("../services/automation/presetRegistry
 
 const QHD = { w: 2560, h: 1369 };
 const base = PRESETS.find(p => p.name === "1920x1080");
-const custom = (over = {}) => ({ id: "c1", created: 1, inUse: false, name: "qhd", client: QHD, spots: structuredClone(base.spots), enterGame: structuredClone(base.enterGame), measured: "", ...over });
+const custom = (over = {}) => ({ id: "c1", created: 1, inUse: false, setUp: true, name: "qhd", client: QHD, spots: structuredClone(base.spots), enterGame: structuredClone(base.enterGame), measured: "", ...over });
 const encode = obj => SHARE_PREFIX + Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
 const shared = (over = {}) => ({ name: "qhd", client: QHD, spots: structuredClone(base.spots), enterGame: structuredClone(base.enterGame), ...over });
 
@@ -89,4 +89,68 @@ test("deleting the one in use falls back", () => {
     assert.equal(presetFor({ w: 1366, h: 697 }).name, "1366x768");
     assert.equal(resolveLayout(null, QHD).source, "none");
     assert.equal(list.length, 0);
+});
+
+const more = await import("../services/automation/customPresets.ts");
+
+test("a stored preset without setUp counts as set up", () => {
+    const p = cleanCustomPreset(custom({ inUse: true }));
+    assert.equal(p.setUp, true);
+    assert.equal(p.inUse, true);
+});
+
+test("a blank preset is never in use, even when stored as in use", () => {
+    const blank = more.blankPreset("New preset 1", QHD, structuredClone(base.spots));
+    assert.equal(blank.setUp, false);
+    const stored = cleanCustomPreset({ ...blank, inUse: true });
+    assert.equal(stored.setUp, false);
+    assert.equal(stored.inUse, false);
+    assert.deepEqual(inUsePresets([{ ...blank, inUse: true }]), []);
+});
+
+test("blank names count up past the ones taken", () => {
+    assert.equal(more.nextBlankName([]), "New preset 1");
+    assert.equal(more.nextBlankName([{ name: "New preset 1" }, { name: "New preset 3" }]), "New preset 2");
+});
+
+test("a copy is set up, not in use, and shares no objects", () => {
+    const c = more.copyOf(base);
+    assert.equal(c.name, "Copy of 1920x1080");
+    assert.equal(c.setUp, true);
+    assert.equal(c.inUse, false);
+    c.spots.USE.x = 1;
+    assert.notEqual(base.spots.USE.x, 1);
+});
+
+test("points picked by hand become an own preset in use", () => {
+    const at = base.client;
+    const layout = { pickedAt: at, spots: { USE: { x: 50, y: 50 } } };
+    const enter = { play: [{ at: { x: 1, y: 1 }, rgb: "#ffffff" }], inGame: [{ at: { x: 2, y: 2 }, rgb: "#000000" }], pickedAt: at };
+    const out = more.adoptHandPicked([], layout, enter, size => PRESETS.find(p => p.client.w === size.w && p.client.h === size.h) ?? null);
+    assert.equal(out.layout, null);
+    assert.equal(out.enterGame, undefined);
+    assert.equal(out.list.length, 1);
+    const p = out.list[0];
+    assert.equal(p.name, `My ${at.w}x${at.h}`);
+    assert.equal(p.inUse, true);
+    assert.equal(p.setUp, true);
+    assert.deepEqual(p.spots.USE, { x: 50, y: 50 });
+    assert.deepEqual(p.spots.SEARCH, base.spots.SEARCH);
+    assert.deepEqual(p.enterGame, { play: enter.play, inGame: enter.inGame });
+});
+
+test("points that do not make a whole preset stay where they are", () => {
+    const layout = { pickedAt: { w: 1111, h: 555 }, spots: { USE: { x: 50, y: 50 } } };
+    const out = more.adoptHandPicked([], layout, undefined, () => null);
+    assert.equal(out.layout, layout);
+    assert.equal(out.list.length, 0);
+});
+
+test("enter pixels alone take the shipped points of their size", () => {
+    const at = base.client;
+    const enter = { play: [{ at: { x: 1, y: 1 }, rgb: "#ffffff" }], inGame: [{ at: { x: 2, y: 2 }, rgb: "#000000" }], pickedAt: at };
+    const out = more.adoptHandPicked([], null, enter, size => PRESETS.find(p => p.client.w === size.w && p.client.h === size.h) ?? null);
+    assert.equal(out.enterGame, undefined);
+    assert.deepEqual(out.list[0].spots, base.spots);
+    assert.equal(out.list[0].inUse, true);
 });

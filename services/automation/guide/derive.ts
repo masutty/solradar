@@ -6,7 +6,7 @@
 
 import type { Area, LayoutKey, Spot } from "../../../stores/AutomationStore";
 import { PRESETS } from "../presets";
-import { type Box, type PartKey, REF_PARTS, REF_SIZE } from "./estimate";
+import { type Box, estimatePart, type PartKey, REF_PARTS, REF_SIZE, type Size } from "./estimate";
 
 export type Parts = Record<PartKey, Area>;
 
@@ -99,4 +99,9 @@ export function finalPoints(parts: Parts, moved: Partial<Record<LayoutKey, Spot 
         out.BUFF_BAR = { x, y: bar.y, w: round2(100 - x), h: bar.h };
     }
     return out;
+}
+
+/** Every point estimated for a window size, before anyone boxed the parts. */
+export function estimatedPoints(size: Size): Record<LayoutKey, Spot | Area> {
+    return derivePoints(Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, size)])) as Parts);
 }

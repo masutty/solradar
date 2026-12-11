@@ -14,12 +14,14 @@ export interface CustomPreset extends Preset {
     id: string;
     created: number;
     inUse: boolean;
+    /** False on a blank preset until a guided setup or an on-screen save sets its points. It cannot be used before. */
+    setUp: boolean;
 }
 
 export const SHARE_PREFIX = "layout-preset-1:";
 const MAX_CODE = 20000;
 const SHARE_KEYS = ["name", "client", "spots", "enterGame"];
-const STORED_KEYS = [...SHARE_KEYS, "id", "created", "inUse", "measured"];
+const STORED_KEYS = [...SHARE_KEYS, "id", "created", "inUse", "measured", "setUp"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isPercent = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100;
@@ -78,13 +80,14 @@ function cleanShared(raw: unknown, keys: string[]): Omit<Preset, "measured"> | s
 export function cleanCustomPreset(raw: unknown): CustomPreset | string {
     const base = cleanShared(raw, STORED_KEYS);
     if (typeof base === "string") return base;
-    const { id, created, inUse, measured } = raw as Record<string, unknown>;
+    const { id, created, inUse, measured, setUp } = raw as Record<string, unknown>;
     if (typeof id !== "string" || !id) return "it has no id";
     return {
         ...base,
         id,
         created: typeof created === "number" && Number.isFinite(created) ? created : 0,
-        inUse: inUse === true,
+        inUse: inUse === true && setUp !== false,
+        setUp: setUp !== false,
         measured: typeof measured === "string" ? measured.slice(0, 200) : "",
     };
 }
@@ -113,12 +116,27 @@ export function fromShareCode(code: string): CustomPreset | string {
     }
     const base = cleanShared(raw, SHARE_KEYS);
     if (typeof base === "string") return `The code is refused: ${base}.`;
-    return { ...base, id: newPresetId(), created: Date.now(), inUse: false, measured: "" };
+    return { ...base, id: newPresetId(), created: Date.now(), inUse: false, setUp: true, measured: "" };
 }
 
 /** The preset in use for each size. */
 export function inUsePresets(list: CustomPreset[]): CustomPreset[] {
-    return list.filter(p => p.inUse);
+    return list.filter(p => p.inUse && p.setUp);
+}
+
+/** A new preset for this size, not set up yet, starting from the points estimated for the size. */
+export function blankPreset(name: string, size: { w: number; h: number; }, spots: Record<LayoutKey, Spot | Area>): CustomPreset {
+    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: false, name, client: { w: size.w, h: size.h }, spots, measured: "" };
+}
+
+/** The next free "New preset N" name. */
+export function nextBlankName(list: { name: string; }[]): string {
+    for (let n = 1; ; n++) if (!list.some(p => p.name === `New preset ${n}`)) return `New preset ${n}`;
+}
+
+/** A copy of `p` to change, not in use. */
+export function copyOf(p: Preset): CustomPreset {
+    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: true, name: `Copy of ${p.name}`.slice(0, 40), client: { ...p.client }, spots: structuredClone(p.spots), enterGame: p.enterGame && structuredClone(p.enterGame), measured: "" };
 }
 
 /** The list with `p` added or replaced. With `use`, it becomes the one in use for its size and the others for that size stop. */
@@ -131,4 +149,40 @@ export function withSaved(list: CustomPreset[], p: CustomPreset, use: boolean): 
 
 export function withoutPreset(list: CustomPreset[], id: string): CustomPreset[] {
     return list.filter(p => p.id !== id);
+}
+
+type Size = { w: number; h: number; };
+type HandLayout = { pickedAt: Size; spots: Partial<Record<LayoutKey, Spot | Area>>; };
+type HandEnter = { play: PixelCheck[]; inGame: PixelCheck[]; pickedAt: Size; };
+
+/**
+ * Turns points and enter pixels picked by hand into an own preset in use for their size, so presets are the only place to edit.
+ * What cannot make a whole preset, because no preset gives the missing points, stays where it is.
+ */
+export function adoptHandPicked(list: CustomPreset[], layout: HandLayout | null, enterGame: HandEnter | undefined, presetFor: (size: Size) => Preset | null): { list: CustomPreset[]; layout: HandLayout | null; enterGame: HandEnter | undefined; } {
+    let out = { list, layout, enterGame };
+    const enterAt = enterGame && enterGame.play.length && enterGame.inGame.length ? (enterGame.pickedAt.w && enterGame.pickedAt.h ? enterGame.pickedAt : { w: 1920, h: 1009 }) : null;
+    const adopt = (size: Size, spots: Record<LayoutKey, Spot | Area>, enter: Preset["enterGame"]) => {
+        const p: CustomPreset = { id: newPresetId(), created: Date.now(), inUse: true, setUp: true, name: `My ${size.w}x${size.h}`, client: { w: size.w, h: size.h }, spots, measured: "" };
+        if (enter) p.enterGame = enter;
+        out = { ...out, list: withSaved(out.list, p, true) };
+    };
+    const ownEnter = (size: Size) => enterAt && !sizeMismatch(enterAt, size) ? { play: enterGame!.play, inGame: enterGame!.inGame } : null;
+
+    if (layout && Object.keys(layout.spots).length) {
+        const shipped = presetFor(layout.pickedAt);
+        if (LAYOUT_KEYS.every(k => layout.spots[k] || shipped)) {
+            const enter = ownEnter(layout.pickedAt);
+            adopt(layout.pickedAt, { ...shipped?.spots, ...layout.spots } as Record<LayoutKey, Spot | Area>, enter ?? shipped?.enterGame);
+            out = { ...out, layout: null, enterGame: enter ? undefined : out.enterGame };
+        }
+    }
+    if (out.enterGame && enterAt) {
+        const shipped = presetFor(enterAt);
+        if (shipped) {
+            adopt(enterAt, structuredClone(shipped.spots), ownEnter(enterAt)!);
+            out = { ...out, enterGame: undefined };
+        }
+    }
+    return out;
 }

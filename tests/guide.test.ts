@@ -156,3 +156,9 @@ test("finalPoints keeps moved points, and the amount click and the bar follow th
     const g = finalPoints(parts, { AMOUNT_CLICK: { x: 1, y: 1 } });
     assert.deepEqual(g.AMOUNT_CLICK, { x: 1, y: 1 });
 });
+
+test("estimated points cover every key at any size", async () => {
+    const { estimatedPoints } = await import("../services/automation/guide/derive.ts");
+    const pts = estimatedPoints({ w: 1366, h: 697 });
+    assert.deepEqual(Object.keys(pts).sort(), [...LAYOUT_KEYS].sort());
+});

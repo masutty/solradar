@@ -8,9 +8,11 @@ import { DataStore } from "@api/index";
 import { React } from "@webpack/common";
 
 import { Logger } from "../logger";
-import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE } from "../services/automation/layout";
+import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE, presetFor } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
-import { cleanCustomPreset, type CustomPreset, inUsePresets, withoutPreset, withSaved } from "../services/automation/customPresets";
+import { adoptHandPicked, blankPreset, cleanCustomPreset, copyOf, type CustomPreset, inUsePresets, nextBlankName, withoutPreset, withSaved } from "../services/automation/customPresets";
+import { estimatedPoints } from "../services/automation/guide/derive";
+import type { Preset } from "../services/automation/presets";
 import { adoptBuiltins, mergeItems, sameAsBuiltin, storedItem } from "../services/automation/items";
 import { pickedSize } from "../services/automation/enterPixels";
 import { setCustomPresets } from "../services/automation/presetRegistry";
@@ -199,6 +201,7 @@ let data: AutomationData = { routines: [], items: mergeItems(own), plans: [], la
 const listeners = new Set<() => void>();
 
 export const automationStoreReady: Promise<void> = (async () => {
+    let movedHand = false;
     try {
         const stored = await DataStore.get<Partial<AutomationData>>(AUTOMATION_KEY);
         data = {
@@ -211,6 +214,14 @@ export const automationStoreReady: Promise<void> = (async () => {
             customPresets: cleanCustomPresets(stored?.customPresets),
         };
         setCustomPresets(inUsePresets(data.customPresets));
+        // Points picked by hand become an own preset, so presets are the one place to edit them
+        const adopted = adoptHandPicked(data.customPresets, data.layout, data.enterGame, presetFor);
+        if (adopted.list !== data.customPresets) {
+            data = { ...data, customPresets: adopted.list, layout: adopted.layout, enterGame: adopted.enterGame };
+            setCustomPresets(inUsePresets(data.customPresets));
+            logger.info("Moved the points picked by hand into an own preset.");
+            movedHand = true;
+        }
     } catch (e) {
         logger.error("Failed to load automation data:", e);
     }
@@ -221,7 +232,7 @@ export const automationStoreReady: Promise<void> = (async () => {
     own = adopted.items;
     data = { ...data, items: mergeItems(own), plans: adopted.plans };
     if (adopted.adopted.length) logger.info(`Moved ${adopted.adopted.join(", ")} to the built-in items.`);
-    if (tiled || adopted.adopted.length) await persist();
+    if (tiled || adopted.adopted.length || movedHand) await persist();
     await moveTriggerAutomation();
     const stored = data.routines.find(r => r.id === TEMPLATE_ROUTINE_ID);
     if (stored?.edited && stored.rev !== TEMPLATE_REV) {
@@ -317,12 +328,41 @@ export const AutomationStore = {
     deleteCustomPreset: (id: string) => changePresets({ ...data, customPresets: withoutPreset(data.customPresets, id) }),
     useCustomPreset(id: string) {
         const p = data.customPresets.find(x => x.id === id);
-        if (p) AutomationStore.saveCustomPreset(p, { use: true });
+        if (p?.setUp) AutomationStore.saveCustomPreset(p, { use: true });
     },
     /** Stops using a custom preset, so the shipped preset for its size applies again. */
     stopUsingCustomPreset(id: string) {
         const p = data.customPresets.find(x => x.id === id);
         if (p) changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, inUse: false } : x) });
+    },
+    /** Adds a blank preset for this size, not set up yet. Returns its id. */
+    createBlankPreset(size: { w: number; h: number; }): string {
+        const p = blankPreset(nextBlankName(data.customPresets), size, estimatedPoints(size));
+        changePresets({ ...data, customPresets: [...data.customPresets, p] });
+        return p.id;
+    },
+    renamePreset(id: string, name: string) {
+        const clean = name.trim().slice(0, 40);
+        if (!clean) return;
+        changePresets({ ...data, customPresets: data.customPresets.map(p => p.id === id ? { ...p, name: clean } : p) });
+    },
+    /** Saves new points into a preset. A preset set up for the first time is used for its size. */
+    savePresetPoints(id: string, spots: CustomPreset["spots"], enterGame?: CustomPreset["enterGame"]) {
+        const p = data.customPresets.find(x => x.id === id);
+        if (!p) return;
+        const next: CustomPreset = { ...p, spots: clone(spots), setUp: true, measured: new Date().toISOString().slice(0, 10) };
+        if (enterGame) next.enterGame = clone(enterGame);
+        changePresets({ ...data, customPresets: withSaved(data.customPresets, next, !p.setUp || p.inUse) });
+    },
+    /** A copy of any preset, not in use. Returns its id. */
+    duplicatePreset(p: Preset): string {
+        const copy = copyOf(p);
+        changePresets({ ...data, customPresets: [...data.customPresets, copy] });
+        return copy.id;
+    },
+    /** Stops every own preset for this size, so the built-in one is used. */
+    useBuiltin(size: { w: number; h: number; }) {
+        changePresets({ ...data, customPresets: data.customPresets.map(p => p.inUse && !sizeMismatch(p.client, size) ? { ...p, inUse: false } : p) });
     },
     /** The custom preset in use for this size, or null. */
     customPresetFor: (size: { w: number; h: number; }): CustomPreset | null => data.customPresets.find(p => p.inUse && !sizeMismatch(p.client, size)) ?? null,
