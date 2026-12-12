@@ -120,8 +120,8 @@ async function tick() {
 }
 
 /**
- * Shows the points of an own preset over the Roblox window to drag and resize, until Save or Cancel. With `single`, only that point shows,
- * and a bar steps through the others one at a time. Looks only, it never clicks the game. Returns what happened, for the page to show.
+ * Shows the points of an own preset over the Roblox window to drag and resize, until Save or Cancel. One point shows at a time, the first
+ * or `single`, and a bar steps through the others or shows them all. Looks only, it never clicks the game. Returns what happened, for the page to show.
  */
 export async function editPointsOnScreen(presetId: string, single?: LayoutKey): Promise<string> {
     if (routineRun.get().status === "running") return "A routine is running. Edit the points when it is done.";
