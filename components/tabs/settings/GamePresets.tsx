@@ -284,11 +284,16 @@ function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Pres
     );
 }
 
+// The last monitor read, so the tab opens on it again at once instead of on the window size first
+let lastMonitor: Monitor | null = null;
+
 /** The presets for the monitor Roblox is on: pick the one in use, make, configure, share and import them. */
 export function GamePresets() {
     const { customPresets } = useAutomation();
     const [size, setSize] = React.useState(AutomationStore.currentSize());
-    const [monitor, setMonitor] = React.useState<Monitor | null>(null);
+    const [monitor, setMonitor] = React.useState<Monitor | null>(lastMonitor);
+    // False until the monitor is read or the read failed, so the window size never shows in its place
+    const [known, setKnown] = React.useState(lastMonitor !== null);
     const [busy, setBusy] = React.useState(false);
     const [notice, setNotice] = React.useState<string | null>(null);
     const [pictures, setPictures] = React.useState(false);
@@ -301,7 +306,10 @@ export function GamePresets() {
             const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } }).catch(() => null);
             const info = pid === null ? null : await call<{ x: number; y: number; w: number; h: number; minimized?: boolean; maximized?: boolean; }>({ op: "info", pid }).catch(() => null);
             const seen = info && !info.minimized ? info : null;
-            setMonitor(await Native.monitorAt(seen ? seen.x + 1 : 1, seen ? seen.y + 1 : 1).catch(() => null));
+            const read = await Native.monitorAt(seen ? seen.x + 1 : 1, seen ? seen.y + 1 : 1).catch(() => null);
+            if (read) lastMonitor = read;
+            setMonitor(read ?? lastMonitor);
+            setKnown(true);
             if (!seen?.maximized) return;
             AutomationStore.noteSize(seen);
             setSize({ w: seen.w, h: seen.h });
@@ -351,7 +359,7 @@ export function GamePresets() {
         <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                 <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
-                <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>
+                {known && <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>}
                 <span style={{ flex: 1 }} />
                 {/* Two buttons joined, sized like Configure. The chevron drops the small button's 60px minimum width. */}
                 <div style={{ display: "flex", gap: 1 }}>
@@ -359,10 +367,10 @@ export function GamePresets() {
                     <Button size="small" variant="primary" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", minWidth: 0, padding: "3px 8px" }} onClick={e => openNewMenu(e, size, shown)}><CHEVRON /></Button>
                 </div>
             </div>
-            {!builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
-            {builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />}
-            {here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />)}
-            {elsewhere.length > 0 && (
+            {known && !builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
+            {known && builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />}
+            {known && here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />)}
+            {known && elsewhere.length > 0 && (
                 <button onClick={() => setOthers(!others)} style={{ ...plain, justifyContent: "flex-start", marginTop: 10, fontSize: 13, color: "var(--text-link)" }}>
                     {others ? "Hide the presets for other monitors" : `${elsewhere.length} more for other monitors`}
                 </button>
