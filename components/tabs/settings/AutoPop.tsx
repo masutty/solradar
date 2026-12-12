@@ -13,8 +13,8 @@ import { React, Tooltip } from "@webpack/common";
 
 import { enterGameAnywhere, resolveEnterGame } from "../../../services/automation/enterPixels";
 import { layoutProblem, NO_PRESET, presetFor } from "../../../services/automation/layout";
-import { PRESETS } from "../../../services/automation/presets";
 import { isWaitedFor } from "../../../services/automation/plan";
+import { PRESETS } from "../../../services/automation/presets";
 import { settings } from "../../../settings";
 import { AutomationStore, EnterGame, GameLayout, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
 import { useRunHistory } from "../../../stores/RunHistoryStore";
@@ -25,13 +25,12 @@ import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor, openRunsOnMenu } from "../../automation/PlanEditorModal";
 import { planIssue } from "../../automation/planStatus";
-import { OutcomeChip } from "../../automation/RunDetailModal";
-import { formatTimeAgo } from "../recentJoins/components";
-import { madeOn } from "./GamePresets";
+import { RunRow } from "../../automation/RunHistoryList";
 import { Note } from "../../ui/Note";
+import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
 import { TriggerPill } from "../../ui/TriggerPill";
 import { TruncatedText } from "../../ui/TruncatedText";
-import { card, chip, COLORS, descriptionText, labelText } from "../../ui/styles";
+import { madeOn } from "./GamePresets";
 
 export type GroupKey = "windows" | "emulator";
 
@@ -379,9 +378,10 @@ function CheckGlyph() {
 // Read only: what is set up and what still needs something, so the other pages are only for changes
 export function WindowsOverview() {
     const runs = useRunHistory();
+    const triggers = useTriggers();
     const steps = useSetupSteps();
     const go = React.useContext(sectionNavContext());
-    const last = runs[runs.length - 1];
+    const last = [...runs].reverse().slice(0, 3);
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -389,18 +389,14 @@ export function WindowsOverview() {
             <div style={{ ...card, display: "flex", flexDirection: "column", padding: 4 }}>
                 {steps.map((step, i) => <StepRow key={step.page} step={step} first={i === 0} go={go} />)}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 4px" }}>
-                <span style={descriptionText}>Last run</span>
-                {last
-                    ? <>
-                        <span style={{ display: "flex", flexShrink: 0 }}><OutcomeChip run={last} /></span>
-                        <TruncatedText text={last.routineName} style={labelText} />
-                        <span style={{ ...descriptionText, flexShrink: 0 }}>{formatTimeAgo(last.startedAt)}</span>
-                    </>
-                    : <span style={descriptionText}>none yet</span>}
-                <span style={{ flex: 1 }} />
-                {last && <button type="button" className="vc-sora-seeall" onClick={() => go("history")}>Run history</button>}
-            </div>
+            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center" }}>
+                    <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15, flex: 1 }}>Last runs</Heading>
+                    {runs.length > 0 && <button type="button" className="vc-sora-seeall" onClick={() => go("history")}>See all</button>}
+                </div>
+                {last.map(run => <RunRow key={run.id} run={run} triggers={triggers} />)}
+                {!runs.length && <span style={descriptionText}>No runs yet.</span>}
+            </section>
         </div>
     );
 }
