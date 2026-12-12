@@ -71,7 +71,7 @@ test("every layout point comes from one part, and color seeds sit inside their p
     near(seeds.play[0].x, 11.72, 0.02, "play x");
 });
 
-const { BLACK, falseMatches, findSteadyPixel, PLAY_GREEN, WHITE } = await import("../services/automation/guide/pixels.ts");
+const { BLACK, falseMatches, findSteadyPixel, PLAY_TEXT, WHITE } = await import("../services/automation/guide/pixels.ts");
 
 function frame(w, h, fill = [40, 40, 40]) {
     const rgba = new Uint8ClampedArray(w * h * 4);
@@ -114,7 +114,7 @@ test("falseMatches flags a play set that matches the game frame", () => {
     const problems = falseMatches({ play, inGame }, { menu, inGame: game });
     assert.equal(problems.length, 1);
     assert.match(problems[0], /game/i);
-    assert.ok(PLAY_GREEN(130, 255, 149) && BLACK(0, 0, 0) && !WHITE(200, 255, 255));
+    assert.ok(PLAY_TEXT(130, 255, 149) && PLAY_TEXT(95, 125, 255) && !PLAY_TEXT(240, 240, 240) && BLACK(0, 0, 0) && !WHITE(200, 255, 255));
 });
 
 const { finalPoints } = await import("../services/automation/guide/derive.ts");

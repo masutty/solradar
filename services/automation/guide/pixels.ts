@@ -12,7 +12,8 @@ export type State = "inventory" | "buffsOpen" | "buffsClosed" | "menu" | "inGame
 type Want = (r: number, g: number, b: number) => boolean;
 
 export const WHITE: Want = (r, g, b) => Math.min(r, g, b) >= 230;
-export const PLAY_GREEN: Want = (r, g, b) => g >= 200 && r <= 160 && b <= 190;
+// The Play text was green and is blue since a game update, so any bright strong color counts
+export const PLAY_TEXT: Want = (r, g, b) => Math.max(r, g, b) >= 200 && Math.max(r, g, b) - Math.min(r, g, b) >= 90;
 export const BLACK: Want = (r, g, b) => Math.max(r, g, b) <= 25;
 
 const STATE_NAMES: Record<State, string> = { inventory: "the inventory", buffsOpen: "the open buff bar", buffsClosed: "the closed buff bar", menu: "the main menu", inGame: "the game screen" };

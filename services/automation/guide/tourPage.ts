@@ -14,7 +14,7 @@ type Common = { screen: string; progress: string; canBack: boolean; };
 export type TourStep = Common & (
     | { kind: "wait"; title: string; how: string; warnings: string[]; ref: string | null; }
     | { kind: "part"; frame: string; title: string; hint: string; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
-    | { kind: "check"; frame: string; question: string; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
+    | { kind: "check"; frame: string; question: string; hint?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
     | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
     | { kind: "end"; title: string; body: string; name: string; warnings: string[]; problems: string[]; }
 );
@@ -244,7 +244,9 @@ export function tourPage(): void {
             for (const p of pts) if (JSON.stringify(p) !== orig[p.key]) moved[p.key] = p.w === undefined ? { x: r2(p.x), y: r2(p.y) } : { x: r2(p.x), y: r2(p.y), w: r2(p.w), h: r2(p.h) };
             finish({ action: "yes", moved });
         };
-        const b = balloon(step, step.question, ["Drag any mark that is off. Boxes also resize from a corner."], [...backBtn(step), stopBtn(), btn("Yes, all in place", "primary", yes)]);
+        const single = pts.length === 1;
+        const lines = [...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : "Drag any mark that is off. Boxes also resize from a corner."];
+        const b = balloon(step, step.question, lines, [...backBtn(step), stopBtn(), btn(single ? "Yes, it is in place" : "Yes, all in place", "primary", yes)]);
         place(b, step.avoid);
     }
 

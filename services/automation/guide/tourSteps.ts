@@ -89,8 +89,8 @@ export const SCREENS: TourScreen[] = [
     },
     {
         state: "menu", name: "Main menu", title: "Open the main menu",
-        how: "Open the game menu with the Play button. Nothing to mark here: the Play colors are found by themselves.",
-        warnings: [],
+        how: "Go to the game menu with the Play button. Nothing to mark here: the Play colors are found by themselves.",
+        warnings: ["Past the menu already? Leave the game and join again. The setup waits, even while Roblox is on its home page. Keep Roblox maximized."],
         parts: [], checks: [],
         // Menu buttons sit at fixed percents of the client
         detect: () => ({ area: { x: 2.08, y: 87.71, w: 23.44, h: 9.42 }, word: "play" }),

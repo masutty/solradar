@@ -10,12 +10,12 @@ import { isDeveloper, Native } from "../../../utils";
 import type { CustomPreset } from "../customPresets";
 import { pickedSize } from "../enterPixels";
 import { call, isStop } from "../helper";
-import { presetFor } from "../layout";
+import { POINT_INFO, presetFor } from "../layout";
 import { NAME_VARIANTS, sizeMismatch } from "../match";
 import { routineRun } from "../RoutineRunState";
 import { colorSeeds, finalPoints, PART_POINTS, type Parts, partPreview } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
-import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_GREEN, type State, WHITE } from "./pixels";
+import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
 import { REFS } from "./refs";
 import type { TourAction, TourPoint, TourStep } from "./tourPage";
 import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
@@ -30,7 +30,7 @@ type Shot = { png: string; frame: Frame; };
 type Step =
     | { t: "wait"; s: TourScreen; }
     | { t: "part"; s: TourScreen; part: PartKey; }
-    | { t: "check"; s: TourScreen; }
+    | { t: "check"; s: TourScreen; keys: LayoutKey[]; }
     | { t: "colors"; s: TourScreen; set: "inGame" | "play"; }
     | { t: "end"; };
 
@@ -60,7 +60,9 @@ function buildSteps(): Step[] {
     for (const s of SCREENS) {
         steps.push({ t: "wait", s });
         for (const part of s.parts) steps.push({ t: "part", s, part });
-        if (s.checks.length) steps.push({ t: "check", s });
+        // One point at a time, so close points do not crowd each other. The open bar is one box and stays alone.
+        if (s.checks.includes("BUFF_BAR")) steps.push({ t: "check", s, keys: s.checks });
+        else for (const k of s.checks) steps.push({ t: "check", s, keys: [k] });
         if (s.state === "inGame") steps.push({ t: "colors", s, set: "inGame" });
         if (s.state === "menu") steps.push({ t: "colors", s, set: "play" });
     }
@@ -99,7 +101,8 @@ export async function runGuidedSetup(target: { id: string; name: string; }): Pro
 async function runTour(target: { id: string; name: string; }): Promise<TourResult> {
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
-    const { pid, rect, monitor } = start;
+    const { rect, monitor } = start;
+    let { pid } = start;
     AutomationStore.fitBlank(target.id, rect, monitor);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
     if (chosen && sizeMismatch(chosen.client, rect)) return { message: `${chosen.name} is for ${chosen.client.w}x${chosen.client.h}, but Roblox is ${rect.w}x${rect.h}. Make a preset for this size instead.`, preset: null, shots: {}, size: null };
@@ -116,14 +119,28 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
     const screens = SCREENS.length;
     const progressOf = (s: TourScreen) => `${SCREENS.indexOf(s) + 1} of ${screens}`;
 
-    // The window must keep the size it started with: every point is in percent of it
-    const guard = async () => {
+    // While waiting for the main menu the player leaves the game and joins again, so Roblox may go away for a while
+    let away = false;
+    type Info = { found?: boolean; w: number; h: number; x: number; y: number; minimized?: boolean; maximized?: boolean; };
+    // The window must keep the size it started with: every point is in percent of it.
+    // Returns false while Roblox is away, only when `away` allows it.
+    const guard = async (): Promise<boolean> => {
         if (routineRun.get().status === "running") throw new TourStop("A routine started, so the setup stopped. Nothing was saved.");
-        const info = await call<{ found?: boolean; w: number; h: number; x: number; y: number; minimized?: boolean; maximized?: boolean; }>({ op: "info", pid }).catch(() => null);
-        if (!info?.found) throw new TourStop("Roblox closed, so the setup stopped. Nothing was saved.");
-        if (info.minimized) throw new TourStop("Roblox was minimized, so the setup stopped. Nothing was saved.");
-        if (!info.maximized) throw new TourStop(`Roblox is no longer maximized, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`);
-        if (sizeMismatch(info, size, 0) || info.x !== rect.x || info.y !== rect.y) throw new TourStop(`The Roblox window changed from ${size.w}x${size.h}, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`);
+        let info = await call<Info>({ op: "info", pid }).catch(() => null);
+        if (!info?.found && away) {
+            const found = await Native.findRobloxProcesses().catch(() => null);
+            if (!found?.ok || found.processes.length !== 1) return false;
+            pid = found.processes[0].pid;
+            info = await call<Info>({ op: "info", pid }).catch(() => null);
+        }
+        const fault = !info?.found ? "Roblox closed, so the setup stopped. Nothing was saved."
+            : info.minimized ? "Roblox was minimized, so the setup stopped. Nothing was saved."
+                : !info.maximized ? `Roblox is no longer maximized, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`
+                    : sizeMismatch(info, size, 0) || info.x !== rect.x || info.y !== rect.y ? `The Roblox window changed from ${size.w}x${size.h}, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`
+                        : null;
+        if (fault && away) return false;
+        if (fault) throw new TourStop(fault);
+        return true;
     };
 
     // While a step is open, the window is still checked, so a closed or resized Roblox ends the setup without a button press
@@ -161,6 +178,7 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
         void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, ref: REFS[s.state] })
             .then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
         let hits = 0;
+        away = s.state === "menu";
         for (; ;) {
             if (failed) throw failed;
             const a = answer as TourAction | null;
@@ -169,11 +187,11 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
                 if (a.action === "back") return "back";
                 if (a.action === "screen-right") break;
             }
-            await guard();
-            hits = await sees(s) ? hits + 1 : 0;
+            hits = await guard() && await sees(s) ? hits + 1 : 0;
             if (hits >= 2) break;
             await new Promise(r => setTimeout(r, POLL_MS));
         }
+        away = false;
         await guard();
         shots[s.state] = await capture();
         return "next";
@@ -192,7 +210,7 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
         const seeds = colorSeeds(parts)[set];
         const near = (p: Spot, d: number): Area => ({ x: p.x - d, y: p.y - d, w: 2 * d, h: 2 * d });
         const within = set === "inGame" ? [parts.INV_BTN, parts.ROLL_BTN] : [near(seeds[0], 2), near(seeds[1], 2)];
-        const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_GREEN, BLACK];
+        const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_TEXT, BLACK];
         const found: (PixelCheck | null)[] = seeds.map((seed, i) => byHand[set] ? null : findSteadyPixel(shot.frame, seed, within[i], wants[i]));
         for (let i = 0; i < found.length; i++) {
             const base = `Click ${ROLL_SEEDS[set][i]}. Pick the middle of a thick stroke, where the color does not change.`;
@@ -237,13 +255,17 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
                 }
                 i++;
             } else if (step.t === "check") {
-                const bar = step.s.checks.includes("BUFF_BAR");
+                const bar = step.keys.includes("BUFF_BAR");
                 const all = finalPoints(parts, moved);
-                const avoid = bar ? all.BUFF_BAR as Area : parts[step.s.parts[step.s.parts.length - 1]];
+                const one = all[step.keys[0]] as Area | Spot;
+                // The card keeps clear of the point and a little around it
+                const avoid = bar ? all.BUFF_BAR as Area : "w" in one ? { x: one.x - 1, y: one.y - 1, w: one.w + 2, h: one.h + 2 } : { x: one.x - 3, y: one.y - 3, w: 6, h: 6 };
+                const nth = step.s.checks.indexOf(step.keys[0]) + 1;
                 const a = await show({
-                    kind: "check", screen: step.s.name, progress: progressOf(step.s), canBack, frame: shots[step.s.state]!.png,
-                    question: bar ? "Does the box cover the whole open bar, and much more to the left?" : "Are these in place?",
-                    points: pointsOf(step.s.checks), truth: truth && Object.fromEntries(step.s.checks.map(k => [k, truth[k]])),
+                    kind: "check", screen: step.s.name, progress: bar ? progressOf(step.s) : `${progressOf(step.s)} · point ${nth} of ${step.s.checks.length}`, canBack, frame: shots[step.s.state]!.png,
+                    question: bar ? "Does the box cover the whole open bar, and much more to the left?" : `Is the ${POINT_LABELS[step.keys[0]]} in place?`,
+                    hint: bar ? null : POINT_INFO[step.keys[0]].use + ".",
+                    points: pointsOf(step.keys), truth: truth && Object.fromEntries(step.keys.map(k => [k, truth[k]])),
                     guide: bar ? { x: (all.AUTO_ROLL_AREA as Area).x, note: BAR_NOTE } : null, avoid,
                 });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");

@@ -42,7 +42,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 78.07, y: 95.01, w: 1.76, h: 3.06 },
         },
         enterGame: {
-            play: [{ at: { x: 11.74, y: 92.74 }, rgb: "#7ffc92" }, { at: { x: 5.18, y: 92.21 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.74, y: 92.74 }, rgb: "#5f7dff" }, { at: { x: 5.18, y: 92.21 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.67, y: 47.63 }, rgb: "#ffffff" }, { at: { x: 51.06, y: 90.06 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
@@ -70,7 +70,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 75.62, y: 95.08, w: 1.96, h: 3.03 },
         },
         enterGame: {
-            play: [{ at: { x: 11.47, y: 92.77 }, rgb: "#81fd93" }, { at: { x: 5.51, y: 92.23 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.47, y: 92.77 }, rgb: "#5f7dff" }, { at: { x: 5.51, y: 92.23 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.68, y: 47.83 }, rgb: "#ffffff" }, { at: { x: 51.06, y: 90.6 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
@@ -98,7 +98,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 78.09, y: 95.11, w: 1.76, h: 3.04 },
         },
         enterGame: {
-            play: [{ at: { x: 11.79, y: 92.7 }, rgb: "#81fd94" }, { at: { x: 5.07, y: 92.25 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.79, y: 92.7 }, rgb: "#5f7dff" }, { at: { x: 5.07, y: 92.25 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.51, y: 47.73 }, rgb: "#ffffff" }, { at: { x: 51, y: 90.26 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
@@ -126,7 +126,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 75.6, y: 95.27, w: 1.97, h: 3.01 },
         },
         enterGame: {
-            play: [{ at: { x: 11.5, y: 92.75 }, rgb: "#82ff94" }, { at: { x: 5.4, y: 92.23 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.5, y: 92.75 }, rgb: "#5f7dff" }, { at: { x: 5.4, y: 92.23 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.4, y: 48.06 }, rgb: "#ffffff" }, { at: { x: 50.94, y: 91.12 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
@@ -154,7 +154,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 78.04, y: 95.27, w: 1.77, h: 3.01 },
         },
         enterGame: {
-            play: [{ at: { x: 11.72, y: 92.75 }, rgb: "#82ff94" }, { at: { x: 5.11, y: 92.23 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.72, y: 92.75 }, rgb: "#5f7dff" }, { at: { x: 5.11, y: 92.23 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.33, y: 47.84 }, rgb: "#ffffff" }, { at: { x: 50.87, y: 90.81 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
@@ -182,7 +182,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 75.52, y: 95.28, w: 1.97, h: 2.98 },
         },
         enterGame: {
-            play: [{ at: { x: 11.51, y: 92.65 }, rgb: "#82ff95" }, { at: { x: 5.49, y: 92.2 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.51, y: 92.65 }, rgb: "#5f7dff" }, { at: { x: 5.49, y: 92.2 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.29, y: 48.04 }, rgb: "#ffffff" }, { at: { x: 50.92, y: 91.55 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
@@ -210,7 +210,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 78.02, y: 95.34, w: 1.77, h: 2.97 },
         },
         enterGame: {
-            play: [{ at: { x: 11.72, y: 92.67 }, rgb: "#82ff95" }, { at: { x: 5.21, y: 92.17 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.72, y: 92.67 }, rgb: "#5f7dff" }, { at: { x: 5.21, y: 92.17 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.24, y: 47.87 }, rgb: "#ffffff" }, { at: { x: 50.83, y: 91.28 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",
