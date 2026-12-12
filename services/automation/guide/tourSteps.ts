@@ -52,7 +52,7 @@ export const SCREENS: TourScreen[] = [
     {
         state: "menu", name: "Main menu", title: "Wait on the game menu",
         alert: "Do not click Play yet. The setup tells you when.",
-        how: "The setup starts on the game menu, with the Play button. Nothing to mark here: the Play colors are found by themselves.",
+        how: "The setup starts here. The Play colors are found by themselves, nothing to mark.",
         warnings: ["Past the menu already? Leave the game and join again. The setup waits."],
         parts: [], checks: [],
         // Menu buttons sit at fixed percents of the client. The white Changelogs text reads better than the colored Play.

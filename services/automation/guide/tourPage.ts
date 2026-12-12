@@ -170,8 +170,9 @@ export function tourPage(): void {
         const lines: (string | HTMLElement)[] = [];
         // What the player must not do on this screen, above everything else
         if (step.alert) lines.push(danger(step.alert));
-        if (step.ref) {
-            const img = mk("img", "width:100%;aspect-ratio:1920/1009;max-height:14vh;object-fit:cover;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
+        // A short window skips the picture, so the card never scrolls; the text says what to open
+        if (step.ref && innerHeight >= 950) {
+            const img = mk("img", "display:block;margin:0 auto;max-width:100%;height:13vh;aspect-ratio:1920/1009;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
             img.src = "data:image/jpeg;base64," + step.ref;
             lines.push(img);
         }
@@ -184,7 +185,7 @@ export function tourPage(): void {
         b.style.left = "50%";
         b.style.top = "1.2%";
         b.style.transform = "translateX(-50%)";
-        b.style.width = "300px";
+        b.style.width = "380px";
         // Never down to the middle of the window: the setup checks there that nothing covers Roblox
         b.style.boxSizing = "border-box";
         b.style.maxHeight = "45vh";
