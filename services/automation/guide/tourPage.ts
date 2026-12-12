@@ -80,7 +80,10 @@ export function tourPage(): void {
         b.append(row);
         return b;
     }
-    const warn = (t: string) => mk("span", "line-height:1.4;color:#fbbf24;text-wrap:pretty", "⚠ " + t);
+    // The plugin's Note boxes: Discord's warning and danger colors on a faint fill with a faint border
+    const note = (t: string, rgb: string, color: string) => mk("span", "display:block;font:500 12px " + F + ";line-height:1.5;padding:8px 12px;border-radius:6px;color:" + color + ";background:rgb(" + rgb + " / 10%);border:1px solid rgb(" + rgb + " / 25%);text-wrap:pretty", t);
+    const warn = (t: string) => note(t, "240 177 50", "#f0b232");
+    const danger = (t: string) => note(t, "242 63 66", "#fa777c");
     const backBtn = (step: any) => step.canBack ? [btn("Back", "plain", () => finish({ action: "back" }))] : [];
     const stopBtn = () => btn("Stop", "danger", () => finish({ action: "stop" }));
 
@@ -166,9 +169,9 @@ export function tourPage(): void {
     function wait(step: any) {
         const lines: (string | HTMLElement)[] = [];
         // What the player must not do on this screen, above everything else
-        if (step.alert) lines.push(mk("span", "display:block;padding:10px 12px;border-radius:8px;background:#da373c;color:#fff;font:800 15px " + F + ";letter-spacing:.02em;text-align:center;text-wrap:balance", "⛔ " + step.alert));
+        if (step.alert) lines.push(danger(step.alert));
         if (step.ref) {
-            const img = mk("img", "width:100%;aspect-ratio:1920/1009;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
+            const img = mk("img", "width:100%;aspect-ratio:1920/1009;max-height:14vh;object-fit:cover;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
             img.src = "data:image/jpeg;base64," + step.ref;
             lines.push(img);
         }
@@ -182,6 +185,10 @@ export function tourPage(): void {
         b.style.top = "1.2%";
         b.style.transform = "translateX(-50%)";
         b.style.width = "300px";
+        // Never down to the middle of the window: the setup checks there that nothing covers Roblox
+        b.style.boxSizing = "border-box";
+        b.style.maxHeight = "45vh";
+        b.style.overflowY = "auto";
         root().append(b);
         card = b;
     }
