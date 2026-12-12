@@ -1016,6 +1016,8 @@ export async function winInput(_: IpcMainInvokeEvent, cmd: WinInputCommand): Pro
 
 // These never touch the game, so they may run while the points are edited on screen
 const LOOK_ONLY_OPS = new Set<WinInputCommand["op"]>(["info", "idleInfo", "ocrStatus", "purchaseCheck", "overlayCatch"]);
+// Ops that take no picture of the screen, so they may run while the editor shows in screenshots
+const NO_PICTURE_OPS = new Set<WinInputCommand["op"]>(["info", "idleInfo", "ocrStatus", "overlayCatch"]);
 
 // With `onlyIfRunning`, answers not found instead of starting the helper. Checked in the queue, so a helper that stops meanwhile is not restarted.
 async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise<any> {
@@ -1025,7 +1027,7 @@ async function queueInput(cmd: WinInputCommand, onlyIfRunning: boolean): Promise
         // Nothing to turn off when no helper runs, and disarming must not start one
         if (cmd.op === "disarm" && !inputHost) return JSON.stringify({ ok: true });
         if (onlyIfRunning && !inputHost) return JSON.stringify({ ok: true, found: false, noHelper: true });
-        if (!LOOK_ONLY_OPS.has(cmd.op) || (overlayShots && cmd.op !== "overlayCatch")) endOverlayEdit();
+        if (!LOOK_ONLY_OPS.has(cmd.op) || (overlayShots && !NO_PICTURE_OPS.has(cmd.op))) endOverlayEdit();
         if (!tourMayRun(cmd)) endOverlayTour();
         await ensureInputHost();
         const runId = "runId" in cmd ? cmd.runId : undefined;
@@ -1092,13 +1094,13 @@ const t=document.createElement("span");t.textContent=(st.state==="running"?"● 
 const a=document.createElement("span");a.textContent=st.step;a.style.cssText="color:#d1d5db;font-weight:500";const m=document.createElement("span");m.textContent=st.meta;m.style.cssText="color:#9ca3af;font:500 11px Consolas,monospace";b.append(t,a,m);r.append(b);}};
 let finish=null;
 window.cancelEdit=function(){if(finish)finish({action:"cancel"});};
-window.edit=function(d){document.getElementById("r").replaceChildren();document.title="shots:0";return new Promise(res=>{
+window.edit=function(d){document.getElementById("r").replaceChildren();return new Promise(res=>{
 const F="Segoe UI,system-ui,sans-serif";
 const mk=(tag,css,text)=>{const e=document.createElement(tag);if(css)e.style.cssText=css;if(text!==undefined)e.textContent=text;return e;};
 const E=mk("div","position:absolute;inset:0;background:rgba(0,0,0,.18);outline:2px solid rgba(88,101,242,.85);outline-offset:-2px");document.body.append(E);
 const W=d.px.w,H=d.px.h;
 const orig={};for(const p of d.points)orig[p.key]={...p};let pts=d.points.map(p=>({...p}));
-let drag=null,sel=null,hidden={},shots=false,toastT=0,nudgeT=0,nudged=false;
+let drag=null,sel=null,hidden={},toastT=0,nudgeT=0,nudged=false;
 const r2=n=>Math.round(n*100)/100;const sx=v=>r2(Math.round(v/100*W)*100/W),sy=v=>r2(Math.round(v/100*H)*100/H);const same=(a,b)=>a.x===b.x&&a.y===b.y&&a.w===b.w&&a.h===b.h;
 const colOf=p=>p.key===sel?"#fbbf24":!same(p,orig[p.key])?"#7c8cff":p.guessed?"#f87171":"#5eead4";
 const pxOf=p=>Math.round(p.x/100*W)+", "+Math.round(p.y/100*H)+" px"+(p.w!==undefined?" · "+Math.round(p.w/100*W)+" x "+Math.round(p.h/100*H):"");
@@ -1109,8 +1111,6 @@ const info=mk("div","display:flex;flex-direction:column;padding:0 6px");const t2
 const btn=(label,primary,fn)=>{const b=mk("button","border:0;border-radius:6px;padding:6px 12px;min-height:32px;cursor:pointer;font:600 13px "+F+";"+(primary?"background:#5865f2;color:#fff":"background:#2b2d31;color:#dbdee1"),label);b.onclick=fn;return b;};
 const toast=mk("div","position:absolute;left:50%;bottom:4%;transform:translateX(-50%);background:#1e1f22;color:#f2f3f5;border-radius:8px;padding:8px 14px;font:500 13px "+F+";box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none;z-index:12");
 const say=m=>{toast.textContent=m;toast.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>toast.style.display="none",2500);};
-const shotBtn=btn("",false,()=>{shots=!shots;document.title="shots:"+(shots?1:0);paintShot();say(shots?"Screenshots show the editor until it closes.":"The editor is out of screenshots again.");});
-const paintShot=()=>{shotBtn.textContent=shots?"In screenshots: on":"In screenshots: off";shotBtn.style.background=shots?"#23a55a":"#2b2d31";shotBtn.style.color=shots?"#fff":"#dbdee1";};paintShot();
 const panel=mk("div","position:absolute;left:1%;top:9%;width:250px;max-height:84%;overflow:auto;background:rgba(30,31,34,.96);border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 24px rgba(0,0,0,.5);padding:8px;display:flex;flex-direction:column;gap:2px;z-index:10;font:500 13px "+F);
 const head=mk("div","display:flex;align-items:center;gap:6px;padding:2px 6px 6px;cursor:move");
 const all=mk("button","border:0;border-radius:6px;padding:3px 8px;min-height:26px;cursor:pointer;background:#2b2d31;color:#dbdee1;font:600 12px "+F,"Show all");all.onclick=()=>{hidden={};draw();};
@@ -1160,7 +1160,7 @@ row.append(eye,mk("span","width:8px;height:8px;flex-shrink:0;box-sizing:border-b
 row.onclick=()=>{sel=p.key;hidden={};for(const q of pts)if(q.key!==p.key)hidden[q.key]=true;draw();};list.append(row);}
 const cur=pts.find(p=>p.key===sel);if(single&&cur){const i=pts.indexOf(cur);nameBtn.textContent=cur.label+"   "+(i+1)+" of "+pts.length;t1.textContent=cur.use||cur.label;t2.textContent=changed?changed+" changed, not saved":"Drag it, or pull the corner of a box";}fName.textContent=cur?cur.label:"Nothing selected";fPx.textContent=cur?pxOf(cur):"Click a point or a name";fPct.textContent=cur?pctOf(cur):"";
 loupe();}
-const close=out=>{finish=null;document.title="shots:0";clearTimeout(nudgeT);removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();panel.remove();menu.remove();lp.remove();res(out);};
+const close=out=>{finish=null;clearTimeout(nudgeT);removeEventListener("keydown",key);removeEventListener("pointermove",mv);removeEventListener("pointerup",upf);E.remove();bar.remove();toast.remove();panel.remove();menu.remove();lp.remove();res(out);};
 finish=close;
 const key=e=>{if(e.target&&e.target.tagName==="INPUT"){if(e.key==="Escape")menu.style.display="none";return;}if(e.key==="Escape"){if(menu.style.display!=="none"){menu.style.display="none";return;}close({action:"cancel"});return;}
 const n=e.shiftKey?10:1;const m={ArrowLeft:[-n,0],ArrowRight:[n,0],ArrowUp:[0,-n],ArrowDown:[0,n]}[e.key];const p=pts.find(q=>q.key===sel);if(!m||!p)return;e.preventDefault();
@@ -1190,7 +1190,7 @@ sq.oninput=fill;
 const nameBtn=btn("",false,()=>{const open=menu.style.display==="none";menu.style.display=open?"flex":"none";if(open){sq.value="";fill();sq.focus();}});nameBtn.style.minWidth="240px";
 const arrow=(label,n)=>{const b=btn(label,false,()=>stepBy(n));b.style.fontSize="18px";b.title=n<0?"Previous point":"Next point";return b;};
 if(single)bar.append(arrow("‹",-1),nameBtn,arrow("›",1),info,btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
-else bar.append(info,shotBtn,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
+else bar.append(info,btn("Restore preset",false,()=>{if(!d.preset){say("No preset for this window size.");return;}pts=pts.map(p=>d.preset[p.key]?{...p,...d.preset[p.key]}:p);draw();say("Preset points back. Save to keep them.");}),btn("Cancel",false,()=>close({action:"cancel"})),btn("Save",true,()=>{const out={};for(const p of pts)out[p.key]=p.w===undefined?{x:p.x,y:p.y}:{x:p.x,y:p.y,w:p.w,h:p.h};close({action:"save",points:out});}));
 if(single)document.body.append(bar,menu,lp,toast);else document.body.append(bar,panel,lp,toast);
 draw();
 {const r=panel.getBoundingClientRect(),m=12;const spots=[["1%","9%"],["auto","9%"],["1%","auto"],["auto","auto"]];let best=0,least=1e9;
@@ -1241,7 +1241,8 @@ function ensureOverlay(): BrowserWindow {
 }
 
 let overlayEditing = false;
-// The user let the editor show in screenshots. Only while editing, and anything the helper does first ends it.
+// The editor shows in the player's screenshots, so they can share how a point sits. Only while editing:
+// its zoom picture is taken before it shows, and anything the helper does first ends it.
 let overlayShots = false;
 
 function protectOverlay(win: BrowserWindow): void {
@@ -1303,23 +1304,14 @@ export async function overlayEdit(_: IpcMainInvokeEvent, rect: { x: number; y: n
         endOverlayEdit();
         return { action: "blocked", reason: "The overlay stopped taking the clicks, so edit mode was closed." };
     }
-    const onTitle = (_e: unknown, title: string) => {
-        if (!overlayEditing || win.isDestroyed()) return;
-        if (title === "shots:1" && !overlayShots) {
-            overlayShots = true;
-            win.setContentProtection(false);
-        } else if (title !== "shots:1") protectOverlay(win);
-    };
-    win.webContents.on("page-title-updated", onTitle);
+    overlayShots = true;
+    win.setContentProtection(false);
     try {
         return await win.webContents.executeJavaScript(`window.edit(${JSON.stringify(page)})`, true);
     } catch {
         return { action: "cancel" };
     } finally {
-        if (!win.isDestroyed()) {
-            win.webContents.removeListener("page-title-updated", onTitle);
-            protectOverlay(win);
-        }
+        if (!win.isDestroyed()) protectOverlay(win);
         if (overlayEditing) {
             overlayEditing = false;
             if (!win.isDestroyed()) {
