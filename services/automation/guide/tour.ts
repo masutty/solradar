@@ -38,12 +38,10 @@ type Step =
     | { t: "end"; }
     | { t: "saveColors"; set: "inGame" | "play"; };
 
-/** What the last guided setup saved, with its frames, so a tester can save the pictures. */
-export interface TourResult { message: string; preset: CustomPreset | null; shots: Partial<Record<State, string>>; size: Size | null; }
+/** What the guided setup saved. */
+export interface TourResult { message: string; preset: CustomPreset | null; size: Size | null; }
 
-let last: TourResult | null = null;
 let running = false;
-export const lastTour = () => last;
 
 class TourStop { constructor(readonly reason: string) { } }
 
@@ -170,7 +168,7 @@ async function steadyMaximized(pid: number): Promise<boolean> {
  * the Play menu and the player never has to race to it. With `only`, just that color set is read again on the open game.
  */
 export async function runGuidedSetup(target: { id: string; name: string; }, { say = () => { }, only }: { say?: (text: string) => void; only?: "inGame" | "play"; } = {}): Promise<TourResult> {
-    if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
+    if (running) return { message: "The guided setup is already open.", preset: null, size: null };
     running = true;
     try {
         return await prepareAndRun(target, say, only);
@@ -182,7 +180,7 @@ export async function runGuidedSetup(target: { id: string; name: string; }, { sa
 }
 
 async function prepareAndRun(target: { id: string; name: string; }, say: (text: string) => void, only: "inGame" | "play" | undefined): Promise<TourResult> {
-    const fail = (message: string): TourResult => ({ message, preset: null, shots: {}, size: null });
+    const fail = (message: string): TourResult => ({ message, preset: null, size: null });
     if (routineRun.get().status === "running") return fail("A routine is running. Start the setup when it is done.");
     const found = await Native.findRobloxProcesses();
     if (!found.ok) return fail(`Could not list Roblox windows: ${found.error}`);
@@ -216,14 +214,14 @@ async function prepareAndRun(target: { id: string; name: string; }, say: (text: 
 
 async function runTour(target: { id: string; name: string; }, only: "inGame" | "play" | undefined, prep: string[]): Promise<TourResult> {
     const start = await startChecks();
-    if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
+    if (typeof start === "string") return { message: start, preset: null, size: null };
     const { rect, monitor } = start;
     let { pid } = start;
     AutomationStore.fitBlank(target.id, rect, monitor);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
-    if (only && !chosen?.setUp) return { message: "Set the preset up first with the guided setup.", preset: null, shots: {}, size: null };
+    if (only && !chosen?.setUp) return { message: "Set the preset up first with the guided setup.", preset: null, size: null };
     // A full setup makes every point again, so it fits the window now. Only the colors need the old window size.
-    if (only && chosen && sizeMismatch(chosen.client, rect)) return { message: `The Roblox window is not the size ${chosen.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`, preset: null, shots: {}, size: null };
+    if (only && chosen && sizeMismatch(chosen.client, rect)) return { message: `The Roblox window is not the size ${chosen.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`, preset: null, size: null };
     await Native.overlayTourStart();
     const size: Size = { w: rect.w, h: rect.h };
     AutomationStore.noteSize(size);
@@ -496,8 +494,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     } finally {
         await Native.overlayTourEnd();
     }
-    last = { message, preset, shots: Object.fromEntries(Object.entries(shots).map(([k, v]) => [k, v.png])), size };
-    return last;
+    return { message, preset, size };
 }
 
 // What saving replaces, said before it happens
@@ -505,18 +502,4 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
 function saveWarnings(targetId: string): string[] {
     const own = AutomationStore.get().customPresets.find(p => p.id === targetId);
     return own?.setUp ? [`Replaces every point saved in ${own.name}.`] : [];
-}
-
-/** Saves the pictures and the preset of the last guided setup into Downloads, laid out for tools/presets. */
-export async function saveTourPictures(replace: boolean): Promise<{ ok: true; folder: string; } | { ok: false; exists?: true; error: string; }> {
-    const t = last;
-    if (!t?.size || !Object.keys(t.shots).length) return { ok: false, error: "No pictures from a guided setup yet." };
-    const { w, h } = t.size;
-    const files = Object.entries(t.shots).map(([state, png]) => ({ path: `shots/${state}/${w}x${h}.png`, base64: png! }));
-    if (t.preset) {
-        const { name, client, spots, enterGame, measured } = t.preset;
-        const json = JSON.stringify({ name, client, spots, enterGame, measured }, null, 2);
-        files.push({ path: "preset.json", base64: btoa(String.fromCharCode(...new TextEncoder().encode(json))) });
-    }
-    return Native.saveTourPictures(`preset-${w}x${h}-${new Date().toISOString().slice(0, 10)}`, files, replace);
 }

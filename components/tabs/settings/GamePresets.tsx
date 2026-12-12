@@ -15,7 +15,7 @@ import { Alerts, ContextMenuApi, Menu, React, TextInput, Tooltip } from "@webpac
 
 import { type CustomPreset, fromShareCode, type Monitor, onMonitor, toShareCode } from "../../../services/automation/customPresets";
 import { readEnterGame, seesPixels } from "../../../services/automation/enterGame";
-import { lastTour, runGuidedSetup, saveTourPictures, setupServer } from "../../../services/automation/guide/tour";
+import { runGuidedSetup, setupServer } from "../../../services/automation/guide/tour";
 import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
 import { call, isStop } from "../../../services/automation/helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO } from "../../../services/automation/layout";
@@ -25,7 +25,7 @@ import { type Preset, PRESETS } from "../../../services/automation/presets";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { AutomationStore, type LayoutKey, useAutomation } from "../../../stores/AutomationStore";
-import { isTester, Native, showToast } from "../../../utils";
+import { Native, showToast } from "../../../utils";
 import { ModalContent, ModalFooter, ModalHeader, type ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { COLORS, descriptionText } from "../../ui/styles";
 
@@ -296,7 +296,6 @@ export function GamePresets() {
     const [known, setKnown] = React.useState(lastMonitor !== null);
     const [busy, setBusy] = React.useState(false);
     const [notice, setNotice] = React.useState<string | null>(null);
-    const [pictures, setPictures] = React.useState(false);
     const [others, setOthers] = React.useState(false);
 
     // Reads the monitor Roblox is on, else the main one. It never focuses Roblox, clicks or moves the mouse.
@@ -331,7 +330,6 @@ export function GamePresets() {
     const actions: Actions = {
         guided: p => confirmGuided(p, () => void run(async () => {
             const res = await runGuidedSetup({ id: p.id, name: p.name }, { say: setNotice });
-            setPictures(isTester() && Object.keys(res.shots).length > 0);
             if (res.preset) showToast({ text: res.preset.inUse ? `Saved ${res.preset.name}.` : `Saved ${res.preset.name}. Select it to use it.`, variant: "success" });
             if (res.size) setSize(res.size);
             return res.message;
@@ -339,13 +337,6 @@ export function GamePresets() {
         adjust: (p, single) => void run(() => editPointsOnScreen(p.id, single)),
         colors: (p, set) => void run(async () => (await runGuidedSetup({ id: p.id, name: p.name }, { only: set })).message),
         check: p => void run(() => checkRoblox(p)),
-    };
-
-    const savePictures = async (replace = false) => {
-        const res = await saveTourPictures(replace);
-        if (res.ok) setNotice(`Saved the pictures in ${res.folder}. Send that folder to the developer.`);
-        else if (res.exists) confirm("Replace the pictures?", `${res.error} Its files with the same names are replaced.`, "Replace", () => void savePictures(true));
-        else setNotice(`Could not save the pictures: ${res.error}`);
     };
 
     const builtin = monitor ? PRESETS.find(p => onMonitor(p, monitor)) ?? null : builtinFor(size);
@@ -377,12 +368,6 @@ export function GamePresets() {
             )}
             {others && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} showRadio={false} />)}
             {notice && <span style={{ ...descriptionText, fontSize: 13, marginTop: 12, color: "var(--text-default)" }}>{notice}</span>}
-            {pictures && lastTour() && (
-                <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
-                    <span style={{ ...descriptionText, flex: 1 }}>Saves the 5 screens of this setup and the preset into a folder in Downloads, so the next version can ship this preset.</span>
-                    <Button size="small" variant="secondary" onClick={() => void savePictures()}>Save pictures for the developer</Button>
-                </div>
-            )}
         </div>
     );
 }
