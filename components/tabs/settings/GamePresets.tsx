@@ -189,7 +189,7 @@ function Name({ p }: { p: Preset & { id?: string; }; }) {
     );
 }
 
-type Actions = { guided: (p: CustomPreset) => void; adjust: (p: CustomPreset, single?: LayoutKey) => void; check: (p: CustomPreset) => void; };
+type Actions = { guided: (p: CustomPreset) => void; adjust: (p: CustomPreset, single?: LayoutKey) => void; colors: (p: CustomPreset, set: "play" | "inGame") => void; check: (p: CustomPreset) => void; };
 
 function openConfigure(e: React.MouseEvent, p: CustomPreset, a: Actions) {
     const groups = [...new Set(LAYOUT_KEYS.map(k => POINT_INFO[k].group))];
@@ -206,6 +206,10 @@ function openConfigure(e: React.MouseEvent, p: CustomPreset, a: Actions) {
                         ))}
                     </Menu.MenuGroup>
                 ))}
+                <Menu.MenuGroup label="Entering the game">
+                    <Menu.MenuItem id="vc-sora-preset-one-play" label="Play colors" subtext="Read on the game menu" disabled={!p.setUp} action={() => a.colors(p, "play")} />
+                    <Menu.MenuItem id="vc-sora-preset-one-ingame" label="Game colors" subtext="Read in the game" disabled={!p.setUp} action={() => a.colors(p, "inGame")} />
+                </Menu.MenuGroup>
             </Menu.MenuItem>
             <Menu.MenuItem id="vc-sora-preset-check" label="Check Roblox now" action={() => a.check(p)} />
         </Menu.Menu>
@@ -299,6 +303,7 @@ export function GamePresets() {
             return res.message;
         })),
         adjust: (p, single) => void run(() => editPointsOnScreen(p.id, single)),
+        colors: (p, set) => void run(async () => (await runGuidedSetup({ id: p.id, name: p.name }, { only: set })).message),
         check: p => void run(() => checkRoblox(p)),
     };
 

@@ -34,7 +34,8 @@ type Step =
     | { t: "part"; s: TourScreen; part: PartKey; }
     | { t: "check"; s: TourScreen; keys: LayoutKey[]; }
     | { t: "colors"; s: TourScreen; set: "inGame" | "play"; }
-    | { t: "end"; };
+    | { t: "end"; }
+    | { t: "saveColors"; set: "inGame" | "play"; };
 
 /** What the last guided setup saved, with its frames, so a tester can save the pictures. */
 export interface TourResult { message: string; preset: CustomPreset | null; shots: Partial<Record<State, string>>; size: Size | null; }
@@ -55,6 +56,12 @@ async function decode(png: string): Promise<Frame> {
     g.drawImage(bmp, 0, 0);
     bmp.close();
     return { w: canvas.width, h: canvas.height, rgba: g.getImageData(0, 0, canvas.width, canvas.height).data };
+}
+
+// One color set only: its screen, the colors, and a save that keeps every point
+function colorSteps(set: "inGame" | "play"): Step[] {
+    const s = SCREENS.find(x => x.state === (set === "play" ? "menu" : "inGame"))!;
+    return [{ t: "wait", s }, { t: "colors", s, set }, { t: "saveColors", set }];
 }
 
 function buildSteps(): Step[] {
@@ -122,7 +129,7 @@ async function openGame(say: (text: string) => void): Promise<string | null> {
 }
 
 /** Runs the guided setup on preset `target`. With `open`, it first opens the game, so the setup starts on the main menu. */
-export async function runGuidedSetup(target: { id: string; name: string; }, { open = false, say = () => { } }: { open?: boolean; say?: (text: string) => void; } = {}): Promise<TourResult> {
+export async function runGuidedSetup(target: { id: string; name: string; }, { open = false, say = () => { }, only }: { open?: boolean; say?: (text: string) => void; only?: "inGame" | "play"; } = {}): Promise<TourResult> {
     if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
     running = true;
     try {
@@ -131,19 +138,20 @@ export async function runGuidedSetup(target: { id: string; name: string; }, { op
             const failed = await openGame(say);
             if (failed) return { message: failed, preset: null, shots: {}, size: null };
         }
-        return await runTour(target);
+        return await runTour(target, only);
     } finally {
         running = false;
     }
 }
 
-async function runTour(target: { id: string; name: string; }): Promise<TourResult> {
+async function runTour(target: { id: string; name: string; }, only?: "inGame" | "play"): Promise<TourResult> {
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
     const { rect, monitor } = start;
     let { pid } = start;
     AutomationStore.fitBlank(target.id, rect, monitor);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
+    if (only && !chosen?.setUp) return { message: "Set the preset up first with the guided setup.", preset: null, shots: {}, size: null };
     if (chosen && sizeMismatch(chosen.client, rect)) return { message: `${chosen.name} is for ${chosen.client.w}x${chosen.client.h}, but Roblox is ${rect.w}x${rect.h}. Make a preset for this size instead.`, preset: null, shots: {}, size: null };
     await Native.overlayTourStart();
     const size: Size = { w: rect.w, h: rect.h };
@@ -154,9 +162,11 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
     const shots: Partial<Record<State, Shot>> = {};
     const colors: { inGame: (PixelCheck | null)[]; play: (PixelCheck | null)[]; } = { inGame: [], play: [] };
     const truth = isDeveloper() ? presetFor(size)?.spots ?? null : null;
-    const steps = buildSteps();
+    const steps = only ? colorSteps(only) : buildSteps();
     const screens = SCREENS.length;
-    const progressOf = (s: TourScreen) => `${SCREENS.indexOf(s) + 1} of ${screens}`;
+    const progressOf = (s: TourScreen) => only ? "1 of 1" : `${SCREENS.indexOf(s) + 1} of ${screens}`;
+    // Colors read again start from where the preset has them
+    const saved = only ? chosen?.enterGame ?? presetFor(rect)?.enterGame : undefined;
 
     // While waiting for the main menu the player leaves the game and joins again, so Roblox may go away for a while
     let away = false;
@@ -246,7 +256,7 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
     const byHand = { inGame: false, play: false };
     const findColors = async (s: TourScreen, set: "inGame" | "play", canBack: boolean): Promise<"next" | "back"> => {
         const shot = shots[s.state]!;
-        const seeds = colorSeeds(parts)[set];
+        const seeds = saved?.[set].length === 2 ? saved[set].map(c => c.at) : colorSeeds(parts)[set];
         const near = (p: Spot, d: number): Area => ({ x: p.x - d, y: p.y - d, w: 2 * d, h: 2 * d });
         const within = set === "inGame" ? [parts.INV_BTN, parts.ROLL_BTN] : [near(seeds[0], 2), near(seeds[1], 2)];
         const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_TEXT, BLACK];
@@ -314,6 +324,15 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
                 i++;
             } else if (step.t === "colors") {
                 i = await findColors(step.s, step.set, true) === "back" ? backFrom(i) : i + 1;
+            } else if (step.t === "saveColors") {
+                await guard();
+                const own = AutomationStore.get().customPresets.find(p => p.id === target.id);
+                if (!own) throw new TourStop("That preset is gone. Nothing was saved.");
+                const base = own.enterGame ?? saved ?? { play: [], inGame: [] };
+                AutomationStore.savePresetPoints(own.id, own.spots, { ...base, [step.set]: colors[step.set] as PixelCheck[] });
+                preset = AutomationStore.get().customPresets.find(p => p.id === own.id) ?? null;
+                message = `Saved the ${step.set === "play" ? "Play" : "game"} colors in ${own.name}.`;
+                i++;
             } else {
                 const spots = finalPoints(parts, moved);
                 const frames = Object.fromEntries(Object.entries(shots).map(([k, v]) => [k, v.frame])) as Partial<Record<State, Frame>>;
