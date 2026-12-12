@@ -101,6 +101,10 @@ def point_images():
         im = shot(state)
         H, W = im.shape[:2]
         s = spots[key]
+        if key == "BUFF_BAR":
+            # The step asks for a box much wider than the bar, out to the Auto roll button, so the example shows that and not the bar alone
+            left = spots["AUTO_ROLL_AREA"]["x"]
+            s = {"x": left, "y": s["y"], "w": 100 - left, "h": 100 - s["y"]}
         if "w" in s:
             x0, y0 = round(s["x"] / 100 * W), round(s["y"] / 100 * H)
             x1, y1 = round((s["x"] + s["w"]) / 100 * W), round((s["y"] + s["h"]) / 100 * H)
@@ -109,14 +113,18 @@ def point_images():
             im[y0:y1, x0:x1] = inside
             cv2.rectangle(im, (x0, y0), (x1, y1), (212, 234, 94), 3)
             cx, cy, half_w, half_h = (x0 + x1) // 2, (y0 + y1) // 2, max(180, (x1 - x0) // 2 + 60), max(90, (y1 - y0) // 2 + 50)
+            if key == "BUFF_BAR":
+                half_h = 110
         else:
             cx, cy = round(s["x"] / 100 * W), round(s["y"] / 100 * H)
             cv2.circle(im, (cx, cy), 14, (0, 0, 0), 7)
             cv2.circle(im, (cx, cy), 14, (212, 234, 94), 3)
             cv2.circle(im, (cx, cy), 2, (212, 234, 94), -1)
             half_w, half_h = 180, 90
-        x0, x1 = max(0, cx - half_w), min(W, cx + half_w)
-        y0, y1 = max(0, cy - half_h), min(H, cy + half_h)
+        # Slid inside the shot rather than cut at its edge, so a point near an edge keeps the same room around it
+        x0 = min(max(0, cx - half_w), max(0, W - 2 * half_w))
+        y0 = min(max(0, cy - half_h), max(0, H - 2 * half_h))
+        x1, y1 = min(W, x0 + 2 * half_w), min(H, y0 + 2 * half_h)
         crop = im[y0:y1, x0:x1]
         scale = min(1.0, PART_WIDTH / crop.shape[1])
         out[key] = cv2.resize(crop, (round(crop.shape[1] * scale), round(crop.shape[0] * scale)), interpolation=cv2.INTER_AREA)
