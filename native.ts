@@ -1173,14 +1173,18 @@ if(drag.kind==="move"){p.x=sx(Math.max(0,Math.min(100-(p.w||0),c.x-drag.dx)));p.
 else{p.w=sx(Math.max(0.5,Math.min(100-p.x,c.x-p.x)));p.h=sy(Math.max(0.5,Math.min(100-p.y,c.y-p.y)));}draw();};
 const upf=()=>{if(drag){drag=null;loupe();}};addEventListener("pointermove",mv);addEventListener("pointerup",upf);
 const single=!!d.single;if(single){sel=d.single;for(const q of pts)if(q.key!==sel)hidden[q.key]=true;}
-const menu=mk("div","position:absolute;left:50%;top:calc(2% + 58px);transform:translateX(-50%);width:280px;max-height:60%;overflow:auto;background:#2b2d31;border-radius:8px;padding:8px;display:none;flex-direction:column;z-index:11;box-shadow:0 8px 24px rgba(0,0,0,.5)");
-const sq=mk("input","height:30px;border:0;border-radius:4px;padding:0 8px;background:#1e1f22;color:#dbdee1;outline:none;font:500 14px "+F);sq.placeholder="Search points";
-const items=mk("div","display:flex;flex-direction:column;gap:1px;margin-top:6px");menu.append(sq,items);
+// Like a Discord menu: the search stays on top and only the list scrolls, with no scroll bar
+if(!document.getElementById("pm-css")){const mcss=mk("style");mcss.id="pm-css";mcss.textContent=".pm-list::-webkit-scrollbar{display:none}.pm-q::placeholder{color:#87898c}.pm-item:hover{background:rgba(255,255,255,.06)!important}";document.head.append(mcss);}
+const menu=mk("div","position:absolute;left:50%;top:calc(2% + 58px);transform:translateX(-50%);width:280px;max-height:60%;box-sizing:border-box;background:#111214;border-radius:8px;padding:8px;display:none;flex-direction:column;z-index:11;box-shadow:0 0 0 1px rgba(255,255,255,.06),0 8px 24px rgba(0,0,0,.5)");
+const qbox=mk("label","display:flex;align-items:center;gap:8px;flex:none;height:32px;padding:0 8px;border-radius:6px;background:#1e1f22;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);color:#949ba4;cursor:text");
+qbox.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const sq=mk("input","flex:1;min-width:0;height:100%;border:0;padding:0;background:transparent;color:#dbdee1;outline:none;font:500 14px "+F);sq.className="pm-q";sq.placeholder="Search points";qbox.append(sq);
+const items=mk("div","display:flex;flex-direction:column;gap:1px;margin-top:6px;min-height:0;overflow-y:auto;scrollbar-width:none");items.className="pm-list";menu.append(qbox,items);
 const go=k=>{sel=k;hidden={};for(const q of pts)if(q.key!==k)hidden[q.key]=true;menu.style.display="none";draw();};
 const stepBy=n=>{const i=pts.findIndex(p=>p.key===sel);go(pts[(i+n+pts.length)%pts.length].key);};
 function fill(){items.replaceChildren();let g="";const f=sq.value.trim().toLowerCase();for(const p of pts){if(f&&!p.label.toLowerCase().includes(f))continue;
 if(p.group!==g){g=p.group;items.append(mk("div","padding:8px 8px 4px;font:700 11px "+F+";color:#949ba4;text-transform:uppercase",g));}
-const b=mk("button","display:flex;justify-content:space-between;text-align:left;border:0;border-radius:4px;padding:6px 8px;min-height:30px;cursor:pointer;font:500 14px "+F+";color:#dbdee1;background:"+(p.key===sel?"#404249":"transparent"));
+const b=mk("button","display:flex;justify-content:space-between;flex:none;text-align:left;border:0;border-radius:4px;padding:6px 8px;min-height:32px;cursor:pointer;font:500 14px "+F+";color:#dbdee1;background:"+(p.key===sel?"#404249":"transparent"));b.className="pm-item";
 b.append(mk("span","",p.label));if(!same(p,orig[p.key]))b.append(mk("span","font-size:12px;color:#949ba4","moved"));b.onclick=()=>go(p.key);items.append(b);}}
 sq.oninput=fill;
 const nameBtn=btn("",false,()=>{const open=menu.style.display==="none";menu.style.display=open?"flex":"none";if(open){sq.value="";fill();sq.focus();}});nameBtn.style.minWidth="240px";
