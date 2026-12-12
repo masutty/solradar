@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import "../../ui/modal.css";
+
 import { Button } from "@components/Button";
+import { Heading } from "@components/Heading";
 import { Paragraph } from "@components/Paragraph";
 import { copyToClipboard } from "@utils/clipboard";
 import { chooseFile, saveFile } from "@utils/web";
@@ -23,6 +26,7 @@ import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { AutomationStore, type LayoutKey, useAutomation } from "../../../stores/AutomationStore";
 import { isTester, Native, showToast } from "../../../utils";
+import { ModalContent, ModalFooter, ModalHeader, type ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { COLORS, descriptionText } from "../../ui/styles";
 
 type Size = { w: number; h: number; };
@@ -123,22 +127,33 @@ async function checkRoblox(p: CustomPreset): Promise<string> {
     return `Roblox matches ${p.name} and shows ${seen}. Play pixels ${hits("play")} of ${set.play.length}, game pixels ${hits("inGame")} of ${set.inGame.length}.`;
 }
 
+function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: CustomPreset; onStart: (open: boolean) => void; }) {
+    const start = (open: boolean) => { modalProps.onClose(); onStart(open); };
+    return (
+        <ModalRoot {...modalProps} size={ModalSize.SMALL}>
+            <ModalHeader className="vc-sora-modal-header">
+                <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0, flex: 1 }}>Guided setup for {p.name}</Heading>
+            </ModalHeader>
+            <ModalContent>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 0 16px" }}>
+                    <Paragraph>Roblox closes and opens the game in {setupServer()}, maximized. The setup starts on the game menu and walks you through the game, the inventory and the buff bar, one step at a time.</Paragraph>
+                    <Paragraph>Have at least {MIN_BUFFS} buffs on, and keep Roblox maximized (not full screen) until the end.</Paragraph>
+                    <Paragraph>It only looks at the game. It never clicks or uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
+                </div>
+            </ModalContent>
+            <ModalFooter className="vc-sora-modal-footer">
+                <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, width: "100%" }}>
+                    <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
+                    <Button size="small" variant="secondary" onClick={() => start(false)}>I'm already at the Play menu</Button>
+                    <Button size="small" variant="primary" onClick={() => start(true)}>Open the game and start</Button>
+                </div>
+            </ModalFooter>
+        </ModalRoot>
+    );
+}
+
 function confirmGuided(p: CustomPreset, onStart: (open: boolean) => void): void {
-    Alerts.show({
-        title: `Guided setup for ${p.name}`,
-        body: (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <Paragraph>Roblox closes and opens the game in {setupServer()}, maximized. The setup starts on the game menu and walks you through the game, the inventory and the buff bar, one step at a time.</Paragraph>
-                <Paragraph>Have at least {MIN_BUFFS} buffs on, and keep Roblox maximized (not full screen) until the end.</Paragraph>
-                <Paragraph>It only looks at the game. It never clicks or uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
-            </div>
-        ),
-        confirmText: "Open the game and start",
-        cancelText: "Cancel",
-        secondaryConfirmText: "Start on the open game",
-        onConfirm: () => onStart(true),
-        onConfirmSecondary: () => onStart(false),
-    });
+    openModal(props => <GuidedStart modalProps={props} p={p} onStart={onStart} />);
 }
 
 const CHEVRON = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>;

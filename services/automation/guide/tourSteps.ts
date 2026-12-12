@@ -52,8 +52,8 @@ export const SCREENS: TourScreen[] = [
         how: "The setup starts on the game menu, with the Play button. Do not press Play yet. Nothing to mark here: the Play colors are found by themselves.",
         warnings: [KEEP_MAXIMIZED, "Past the menu already? Leave the game and join again. The setup waits, even while Roblox is on its home page."],
         parts: [], checks: [],
-        // Menu buttons sit at fixed percents of the client
-        detect: () => ({ area: { x: 2.08, y: 87.71, w: 23.44, h: 9.42 }, word: "play" }),
+        // Menu buttons sit at fixed percents of the client. The white Changelogs text reads better than the colored Play.
+        detect: () => ({ area: { x: 2.08, y: 81.5, w: 23.44, h: 15.6 }, word: "changelog" }),
     },
     {
         state: "inGame", name: "Game screen", title: "Press Play and close every window",

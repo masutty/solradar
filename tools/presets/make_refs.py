@@ -29,7 +29,9 @@ export const REFS: Record<State, string> = {
 def main():
     lines = []
     for state in STATES:
-        im = read_shot(state, REF_SIZE)
+        # Clean shots picked for the card win over the measuring shots
+        clean = HERE / "refshots" / f"{state}.png"
+        im = cv2.imread(str(clean), cv2.IMREAD_COLOR) if clean.exists() else read_shot(state, REF_SIZE)
         if im is None:
             raise SystemExit(f"missing shot {state}")
         for x, y, w, hh in PRIVATE:
