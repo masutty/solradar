@@ -310,7 +310,7 @@ async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> 
     }
 
     // Not awaited: it waits for Roblox's log to show a connection, then clicks Play
-    if (snipe.link.type !== "external" && settings.store.inputAutomationEnabled && settings.store.winAutoPlay) {
+    if (snipe.link.type !== "external" && settings.store.inputAutomationEnabled) {
         startWindowsAutoPlay({ launchedAt: toWall(tOpenStart), uri, say: snipe, routineFollows: routineMayStart(snipe) }).catch(err =>
             logger.error("Windows auto play crashed unexpectedly:", err)
         );

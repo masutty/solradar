@@ -1094,7 +1094,6 @@ export function startRoutineRun(snipe: Snipe): void {
         snipe.logWarn(`Routine: not started, ${why}`);
         disarmWhenIdle();
     };
-    if (!settings.store.winAutoPlay) return refuse("Click Play is off, and a routine needs it to get into the game");
     // Pixels of any size let it start: the run checks them at the live size
     if (!enterGameAnywhere(AutomationStore.enterGame())) return refuse(NEEDS_ENTER_GAME);
 

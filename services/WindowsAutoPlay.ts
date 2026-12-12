@@ -100,7 +100,8 @@ export async function findRobloxWindow(uri: string, say: Say): Promise<number | 
  */
 export async function startWindowsAutoPlay({ launchedAt, uri, say, routineFollows = false }: { launchedAt: number; uri: string; say: Say; routineFollows?: boolean; }): Promise<void> {
     const s = settings.store;
-    if (!s.inputAutomationEnabled || !s.winAutoPlay) return;
+    // Input automation on means the player wants Play clicked after a snipe
+    if (!s.inputAutomationEnabled) return;
 
     const mine = windowsAutoPlay.begin("Waiting for Roblox to connect");
     const current = () => windowsAutoPlay.isCurrent(mine);

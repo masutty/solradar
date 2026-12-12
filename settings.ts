@@ -281,12 +281,6 @@ export const settings = definePluginSettings({
         default: false,
         hidden: true,
     },
-    winAutoPlay: {
-        type: OptionType.BOOLEAN,
-        description: "After a snipe connects, click the Play button in the Roblox window on this PC.",
-        default: false,
-        hidden: true,
-    },
     winOverlay: {
         type: OptionType.BOOLEAN,
         description: "Draws what the routine looks at on top of Roblox, for finding problems.",

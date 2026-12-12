@@ -167,18 +167,15 @@ function RoutineRow({ plan }: { plan: Plan; }) {
 }
 
 function useEnterStep(): { done: boolean; text: string; } {
-    const { winAutoPlay } = settings.use(["winAutoPlay"]);
-    return enterStep(winAutoPlay, useAutomation().enterGame, AutomationStore.currentSize());
+    return enterStep(useAutomation().enterGame, AutomationStore.currentSize());
 }
 
 // Pixels of any size are enough to add things: the window size last seen may be old
 function useEnterReady(): boolean {
-    const { winAutoPlay } = settings.use(["winAutoPlay"]);
-    return winAutoPlay && enterGameAnywhere(useAutomation().enterGame);
+    return enterGameAnywhere(useAutomation().enterGame);
 }
 
-function enterStep(on: boolean, enter: EnterGame | undefined, size: { w: number; h: number; }): { done: boolean; text: string; } {
-    if (!on) return { done: false, text: "Turned off" };
+function enterStep(enter: EnterGame | undefined, size: { w: number; h: number; }): { done: boolean; text: string; } {
     const resolved = resolveEnterGame(enter, size);
     if (resolved) return { done: true, text: resolved.source === "preset" ? `Preset ${presetFor(size)?.name}` : "Play button and game picked" };
     if (!enter?.play.length) return { done: false, text: "Pick the Play button" };

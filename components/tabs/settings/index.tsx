@@ -549,7 +549,6 @@ function useInputAutomationGroups(): GroupEntry[] {
                 ] },
                 { id: "game", label: "Game", group: "Setup", entries: [
                     { key: "winGameIntro", search: "game layout enter the game where click read", node: <GameIntro /> },
-                    { id: "winAutoPlay", label: "Click Play after a snipe joins", description: "Waits for Roblox to load, then clicks Play. Stops if you move the mouse or the next snipe starts." },
                     { key: "winGamePresets", search: "presets preset layout positions points inventory search slot use roll auto roll buffs screen size resolution window guided setup adjust fix one point import share code play pixels check", node: <GamePresets /> },
                 ] },
                 { id: "items", label: "Items", group: "Setup", entries: [
