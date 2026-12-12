@@ -13,6 +13,8 @@ export interface Preset {
     client: { w: number; h: number; };
     /** The monitor the preset is for. Roblox is maximized on it, so `client` is the maximized window. */
     monitor?: { w: number; h: number; };
+    /** The Windows display scale it was made at, in percent. The taskbar grows with it, so the maximized window shrinks. */
+    scale?: number;
     spots: Record<LayoutKey, Spot | Area>;
     enterGame?: { play: PixelCheck[]; inGame: PixelCheck[]; };
     measured: string;
@@ -22,6 +24,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1280x720",
         monitor: { w: 1280, h: 720 },
+        scale: 100,
         client: { w: 1280, h: 649 },
         spots: {
             INVENTORY_BUTTON: { x: 2.1, y: 47.07 },
@@ -50,6 +53,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1280x800",
         monitor: { w: 1280, h: 800 },
+        scale: 100,
         client: { w: 1280, h: 729 },
         spots: {
             INVENTORY_BUTTON: { x: 2.11, y: 47.33 },
@@ -78,6 +82,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1366x768",
         monitor: { w: 1366, h: 768 },
+        scale: 100,
         client: { w: 1366, h: 697 },
         spots: {
             INVENTORY_BUTTON: { x: 1.98, y: 47.21 },
@@ -106,6 +111,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1440x900",
         monitor: { w: 1440, h: 900 },
+        scale: 100,
         client: { w: 1440, h: 829 },
         spots: {
             INVENTORY_BUTTON: { x: 1.88, y: 47.6 },
@@ -134,6 +140,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1600x900",
         monitor: { w: 1600, h: 900 },
+        scale: 100,
         client: { w: 1600, h: 829 },
         spots: {
             INVENTORY_BUTTON: { x: 1.82, y: 47.33 },
@@ -162,6 +169,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1680x1050",
         monitor: { w: 1680, h: 1050 },
+        scale: 100,
         client: { w: 1680, h: 979 },
         spots: {
             INVENTORY_BUTTON: { x: 1.76, y: 47.58 },
@@ -190,6 +198,7 @@ export const PRESETS: Preset[] = [
     {
         name: "1920x1080",
         monitor: { w: 1920, h: 1080 },
+        scale: 100,
         client: { w: 1920, h: 1009 },
         spots: {
             INVENTORY_BUTTON: { x: 1.72, y: 47.37 },

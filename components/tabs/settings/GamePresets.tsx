@@ -13,7 +13,7 @@ import { copyToClipboard } from "@utils/clipboard";
 import { chooseFile, saveFile } from "@utils/web";
 import { Alerts, ContextMenuApi, Menu, React, TextInput, Tooltip } from "@webpack/common";
 
-import { type CustomPreset, fromShareCode, onMonitor, toShareCode } from "../../../services/automation/customPresets";
+import { type CustomPreset, fromShareCode, type Monitor, onMonitor, toShareCode } from "../../../services/automation/customPresets";
 import { readEnterGame, seesPixels } from "../../../services/automation/enterGame";
 import { lastTour, runGuidedSetup, saveTourPictures, setupServer } from "../../../services/automation/guide/tour";
 import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
@@ -31,6 +31,8 @@ import { COLORS, descriptionText } from "../../ui/styles";
 
 type Size = { w: number; h: number; };
 const sizeText = ({ w, h }: Size) => `${w}x${h}`;
+// The monitor and the Windows scale a preset was made on: the taskbar grows with the scale, so both set the window
+const madeOn = (p: Preset) => `${sizeText(p.monitor ?? p.client)} · ${p.scale ? `${p.scale}%` : "scale unknown"}`;
 const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
 const builtinFor = (size: Size) => PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
 
@@ -257,8 +259,11 @@ function openNewMenu(e: React.MouseEvent, size: Size, monitor: Size) {
     ));
 }
 
-function Row({ p, own, inUse, size, busy, actions, showRadio }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; }) {
-    const sub = !own ? "Built-in" : !own.setUp ? "Not set up yet" : showRadio ? "Your preset" : `For ${sizeText(own.monitor ?? own.client)}`;
+function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; scale?: number; }) {
+    const shown = own ?? p;
+    const otherScale = showRadio && !!shown.scale && !!scale && shown.scale !== scale;
+    const sub = own && !own.setUp ? "Not set up yet"
+        : `${!own ? "Built-in" : showRadio ? "Your preset" : "For"} · ${madeOn(shown)}${otherScale ? `, yours is ${scale}%` : ""}`;
     const radio = <Radio on={inUse} disabled={busy || !!own && !own.setUp} label={`Use ${p.name}`} onClick={() => { if (!inUse) confirmUse(own, size); }} />;
     return (
         <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, borderBottom: "1px solid var(--background-mod-normal)" }}>
@@ -267,7 +272,7 @@ function Row({ p, own, inUse, size, busy, actions, showRadio }: { p: Preset; own
                 : radio)}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
                 <Name p={own ?? p} />
-                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp ? COLORS.warning : COLORS.muted }}>{sub}</span>
+                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale ? COLORS.warning : COLORS.muted }}>{sub}</span>
             </div>
             {own && (
                 <Button size="small" variant="secondary" disabled={busy} onClick={e => openConfigure(e, own, actions)}>
@@ -283,7 +288,7 @@ function Row({ p, own, inUse, size, busy, actions, showRadio }: { p: Preset; own
 export function GamePresets() {
     const { customPresets } = useAutomation();
     const [size, setSize] = React.useState(AutomationStore.currentSize());
-    const [monitor, setMonitor] = React.useState<Size | null>(null);
+    const [monitor, setMonitor] = React.useState<Monitor | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [notice, setNotice] = React.useState<string | null>(null);
     const [pictures, setPictures] = React.useState(false);
@@ -346,7 +351,7 @@ export function GamePresets() {
         <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                 <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
-                <span title="Your monitor" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}</span>
+                <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>
                 <span style={{ flex: 1 }} />
                 <div style={{ display: "flex", gap: 1 }}>
                     <Button size="small" disabled={busy} style={{ borderRadius: "8px 0 0 8px" }} onClick={() => { AutomationStore.createBlankPreset(size, shown); }}>New preset</Button>
@@ -354,8 +359,8 @@ export function GamePresets() {
                 </div>
             </div>
             {!builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
-            {builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio />}
-            {here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} showRadio />)}
+            {builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />}
+            {here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />)}
             {elsewhere.length > 0 && (
                 <button onClick={() => setOthers(!others)} style={{ ...plain, justifyContent: "flex-start", marginTop: 10, fontSize: 13, color: "var(--text-link)" }}>
                     {others ? "Hide the presets for other monitors" : `${elsewhere.length} more for other monitors`}

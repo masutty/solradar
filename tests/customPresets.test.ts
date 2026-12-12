@@ -178,3 +178,10 @@ test("enter pixels alone take the shipped points of their size", () => {
     assert.deepEqual(out.list[0].spots, base.spots);
     assert.equal(out.list[0].inUse, true);
 });
+
+test("the Windows scale a preset was made at goes with its code, and a bad one is dropped", () => {
+    const back = fromShareCode(toShareCode(custom({ monitor: { w: 2560, h: 1440 }, scale: 125 })));
+    assert.equal(typeof back === "string" ? back : back.scale, 125);
+    const odd = fromShareCode(encode(shared({ scale: 33 })));
+    assert.equal(typeof odd === "string" ? odd : odd.scale, undefined);
+});

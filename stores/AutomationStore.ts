@@ -10,7 +10,7 @@ import { React } from "@webpack/common";
 import { Logger } from "../logger";
 import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE, presetFor } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
-import { adoptHandPicked, blankPreset, cleanCustomPreset, copyOf, type CustomPreset, inUsePresets, nextBlankName, withoutPreset, withSaved } from "../services/automation/customPresets";
+import { adoptHandPicked, blankPreset, cleanCustomPreset, copyOf, type CustomPreset, inUsePresets, type Monitor, nextBlankName, withoutPreset, withSaved } from "../services/automation/customPresets";
 import { estimatedPoints } from "../services/automation/guide/derive";
 import type { Preset } from "../services/automation/presets";
 import { adoptBuiltins, mergeItems, sameAsBuiltin, storedItem } from "../services/automation/items";
@@ -337,16 +337,16 @@ export const AutomationStore = {
     },
     /** Adds a blank preset for this size, not set up yet. Returns its id. */
     /** A preset not set up yet for the monitor `monitor`, named after it. Returns its id. */
-    createBlankPreset(size: { w: number; h: number; }, monitor: { w: number; h: number; }): string {
+    createBlankPreset(size: { w: number; h: number; }, monitor: Monitor): string {
         const p = blankPreset(nextBlankName(data.customPresets, monitor), size, estimatedPoints(size), monitor);
         changePresets({ ...data, customPresets: [...data.customPresets, p] });
         return p.id;
     },
     /** A preset not set up yet follows the maximized window: it takes this size, the points estimated for it and the monitor. */
-    fitBlank(id: string, size: { w: number; h: number; }, monitor?: { w: number; h: number; }) {
+    fitBlank(id: string, size: { w: number; h: number; }, monitor?: Monitor) {
         const p = data.customPresets.find(x => x.id === id);
-        if (!p || p.setUp || !sizeMismatch(p.client, size) && (!monitor || p.monitor && !sizeMismatch(p.monitor, monitor))) return;
-        const fit = { client: { w: size.w, h: size.h }, spots: estimatedPoints(size), ...monitor && { monitor: { w: monitor.w, h: monitor.h } } };
+        if (!p || p.setUp || !sizeMismatch(p.client, size) && (!monitor || p.monitor && !sizeMismatch(p.monitor, monitor) && p.scale === monitor.scale)) return;
+        const fit = { client: { w: size.w, h: size.h }, spots: estimatedPoints(size), ...monitor && { monitor: { w: monitor.w, h: monitor.h } }, ...monitor?.scale && { scale: monitor.scale } };
         changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, ...fit } : x) });
     },
     renamePreset(id: string, name: string) {
@@ -355,12 +355,12 @@ export const AutomationStore = {
         changePresets({ ...data, customPresets: data.customPresets.map(p => p.id === id ? { ...p, name: clean } : p) });
     },
     /** Saves new points into a preset. It stays in use, or not in use, as it was: the player picks the preset to use. */
-    savePresetPoints(id: string, spots: CustomPreset["spots"], enterGame?: CustomPreset["enterGame"], fit?: { client: { w: number; h: number; }; monitor: { w: number; h: number; }; }) {
+    savePresetPoints(id: string, spots: CustomPreset["spots"], enterGame?: CustomPreset["enterGame"], fit?: { client: { w: number; h: number; }; monitor: Monitor; }) {
         const p = data.customPresets.find(x => x.id === id);
         if (!p) return;
         const next: CustomPreset = { ...p, spots: clone(spots), setUp: true, measured: new Date().toISOString().slice(0, 10) };
         // A whole new set of points is for the window it was taken on
-        if (fit) Object.assign(next, { client: { w: fit.client.w, h: fit.client.h }, monitor: { w: fit.monitor.w, h: fit.monitor.h } });
+        if (fit) Object.assign(next, { client: { w: fit.client.w, h: fit.client.h }, monitor: { w: fit.monitor.w, h: fit.monitor.h }, scale: fit.monitor.scale });
         if (enterGame) next.enterGame = clone(enterGame);
         changePresets({ ...data, customPresets: withSaved(data.customPresets, next, false) });
     },

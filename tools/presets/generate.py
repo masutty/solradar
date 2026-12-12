@@ -258,7 +258,9 @@ def main():
     today = datetime.date.today().isoformat()
     lines = []
     for name, size, spots, checks in entries:
-        lines += ["    {", f'        name: "{name}",', f"        client: {{ w: {size[0]}, h: {size[1]} }},", "        spots: {"]
+        # The preset is named after its monitor. The shots were taken at 100% Windows scale.
+        mw, mh = name.split("x")
+        lines += ["    {", f'        name: "{name}",', f"        monitor: {{ w: {mw}, h: {mh} }},", "        scale: 100,", f"        client: {{ w: {size[0]}, h: {size[1]} }},", "        spots: {"]
         lines += [f"            {k}: {spot_ts(v)}," for k, v in spots.items()]
         lines.append("        },")
         if checks:

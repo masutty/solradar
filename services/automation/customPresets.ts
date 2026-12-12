@@ -19,15 +19,18 @@ export interface CustomPreset extends Preset {
 }
 
 type Size = { w: number; h: number; };
+/** A monitor in physical pixels, with its Windows display scale in percent when known. */
+export type Monitor = Size & { scale?: number; };
 
 export const SHARE_PREFIX = "layout-preset-1:";
 const MAX_CODE = 20000;
-const SHARE_KEYS = ["name", "client", "monitor", "spots", "enterGame"];
+const SHARE_KEYS = ["name", "client", "monitor", "scale", "spots", "enterGame"];
 const STORED_KEYS = [...SHARE_KEYS, "id", "created", "inUse", "measured", "setUp"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isPercent = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100;
 const onlyKeys = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(k => keys.includes(k));
+const realScale = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 100 && (v as number) <= 500;
 const realSize = (v: unknown): v is Size => isObject(v) && onlyKeys(v, ["w", "h"]) && Number.isInteger(v.w) && Number.isInteger(v.h) && (v.w as number) >= 640 && (v.w as number) <= 7680 && (v.h as number) >= 360 && (v.h as number) <= 4320;
 
 function cleanSpot(key: LayoutKey, v: unknown): Spot | Area | string {
@@ -55,7 +58,7 @@ function cleanPixelSet(v: unknown): PixelCheck[] | string {
 function cleanShared(raw: unknown, keys: string[]): Omit<Preset, "measured"> | string {
     if (!isObject(raw)) return "it is not a preset";
     if (!onlyKeys(raw, keys)) return "it has unknown fields";
-    const { name, client, monitor, spots, enterGame } = raw;
+    const { name, client, monitor, scale, spots, enterGame } = raw;
     if (typeof name !== "string" || !name.trim() || name.length > 40) return "the name must be 1 to 40 characters";
     if (!isObject(client) || !onlyKeys(client, ["w", "h"])) return "the window size has the wrong shape";
     if (!realSize(client)) return "the window size is not a real size";
@@ -70,6 +73,7 @@ function cleanShared(raw: unknown, keys: string[]): Omit<Preset, "measured"> | s
     }
     const out: Omit<Preset, "measured"> = { name: name.trim(), client: { w, h }, spots: clean };
     if (realSize(monitor)) out.monitor = { w: monitor.w, h: monitor.h };
+    if (realScale(scale)) out.scale = scale;
     if (enterGame !== undefined) {
         if (!isObject(enterGame) || !onlyKeys(enterGame, ["play", "inGame"])) return "the enter game pixels have the wrong shape";
         const play = cleanPixelSet(enterGame.play), inGame = cleanPixelSet(enterGame.inGame);
@@ -102,6 +106,7 @@ export const newPresetId = () => `custom-${Date.now().toString(36)}-${Math.rando
 export function toShareCode(p: Preset): string {
     const body: Omit<Preset, "measured"> = { name: p.name, client: p.client, spots: p.spots };
     if (p.monitor) body.monitor = p.monitor;
+    if (p.scale) body.scale = p.scale;
     if (p.enterGame) body.enterGame = p.enterGame;
     const bytes = new TextEncoder().encode(JSON.stringify(body));
     return SHARE_PREFIX + btoa(String.fromCharCode(...bytes));
@@ -130,8 +135,8 @@ export function inUsePresets(list: CustomPreset[]): CustomPreset[] {
 }
 
 /** A new preset for this size, not set up yet, starting from the points estimated for the size. */
-export function blankPreset(name: string, size: Size, spots: Record<LayoutKey, Spot | Area>, monitor: Size): CustomPreset {
-    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: false, name, client: { w: size.w, h: size.h }, monitor: { w: monitor.w, h: monitor.h }, spots, measured: "" };
+export function blankPreset(name: string, size: Size, spots: Record<LayoutKey, Spot | Area>, monitor: Monitor): CustomPreset {
+    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: false, name, client: { w: size.w, h: size.h }, monitor: { w: monitor.w, h: monitor.h }, ...monitor.scale && { scale: monitor.scale }, spots, measured: "" };
 }
 
 /** The monitor size as a name, "2560x1440", then "2560x1440 (2)" and up when it is taken. */
@@ -152,7 +157,7 @@ export function onMonitor(p: Preset, m: Size): boolean {
 
 /** A copy of `p` to change, not in use. */
 export function copyOf(p: Preset): CustomPreset {
-    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: true, name: `Copy of ${p.name}`.slice(0, 40), client: { ...p.client }, ...p.monitor && { monitor: { ...p.monitor } }, spots: structuredClone(p.spots), enterGame: p.enterGame && structuredClone(p.enterGame), measured: "" };
+    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: true, name: `Copy of ${p.name}`.slice(0, 40), client: { ...p.client }, ...p.monitor && { monitor: { ...p.monitor } }, ...p.scale && { scale: p.scale }, spots: structuredClone(p.spots), enterGame: p.enterGame && structuredClone(p.enterGame), measured: "" };
 }
 
 /** The list with `p` added or replaced. With `use`, it becomes the one in use for its size and the others for that size stop. */
@@ -181,6 +186,7 @@ export function adoptHandPicked(list: CustomPreset[], layout: HandLayout | null,
     const adopt = (size: Size, spots: Record<LayoutKey, Spot | Area>, enter: Preset["enterGame"], shipped: Preset | null) => {
         const p: CustomPreset = { id: newPresetId(), created: Date.now(), inUse: true, setUp: true, name: shipped?.monitor ? `${shipped.monitor.w}x${shipped.monitor.h}` : `${size.w}x${size.h}`, client: { w: size.w, h: size.h }, spots, measured: "" };
         if (shipped?.monitor) p.monitor = { ...shipped.monitor };
+        if (shipped?.scale) p.scale = shipped.scale;
         if (enter) p.enterGame = enter;
         out = { ...out, list: withSaved(out.list, p, true) };
     };
