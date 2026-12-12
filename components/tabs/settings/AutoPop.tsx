@@ -12,10 +12,11 @@ import { Switch } from "@components/Switch";
 import { React, Tooltip } from "@webpack/common";
 
 import { enterGameAnywhere, resolveEnterGame } from "../../../services/automation/enterPixels";
-import { layoutProblem, NO_PRESET, presetFor, type ResolvedLayout, resolveLayout } from "../../../services/automation/layout";
+import { layoutProblem, NO_PRESET, presetFor } from "../../../services/automation/layout";
+import { PRESETS } from "../../../services/automation/presets";
 import { isWaitedFor } from "../../../services/automation/plan";
 import { settings } from "../../../settings";
-import { AutomationStore, EnterGame, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
+import { AutomationStore, EnterGame, GameLayout, Item, Plan, useAutomation } from "../../../stores/AutomationStore";
 import { useRunHistory } from "../../../stores/RunHistoryStore";
 import { Trigger, useTriggers } from "../../../stores/TriggerStore";
 import { Native } from "../../../utils";
@@ -24,7 +25,9 @@ import { openItemEditor } from "../../automation/ItemEditorModal";
 import { ItemIcon } from "../../automation/ItemIcon";
 import { openPlanEditor, openRunsOnMenu } from "../../automation/PlanEditorModal";
 import { planIssue } from "../../automation/planStatus";
-import { RunRow } from "../../automation/RunHistoryList";
+import { OutcomeChip } from "../../automation/RunDetailModal";
+import { formatTimeAgo } from "../recentJoins/components";
+import { madeOn } from "./GamePresets";
 import { Note } from "../../ui/Note";
 import { TriggerPill } from "../../ui/TriggerPill";
 import { TruncatedText } from "../../ui/TruncatedText";
@@ -36,13 +39,6 @@ export type GroupKey = "windows" | "emulator";
 // Made on first use: React from webpack is not there yet when the plugin file loads
 let sectionNav: React.Context<(id: string) => void> | null = null;
 export const sectionNavContext = () => sectionNav ??= React.createContext<(id: string) => void>(() => { });
-
-// What the layout uses at the current window size
-function usedPresetText({ source, preset, pickedAt }: ResolvedLayout): string {
-    if (source === "preset") return `Preset ${preset}`;
-    if (source === "user") return `Points picked by hand for ${pickedAt.w}x${pickedAt.h}`;
-    return NO_PRESET;
-}
 
 const NEEDS_STEP_1 = "Set up the Game page first";
 
@@ -290,106 +286,121 @@ function lowerFirst(text: string): string {
 
 type Step = { page: string; title: string; done: boolean; text: string; };
 
-function useSetupSteps(): Step[] {
-    const { plans, items, layout } = useAutomation();
-    const enter = useEnterStep();
+// What the game uses at the window size routines run on, named by the monitor the preset was made on
+function gameStep(layout: GameLayout | null, enter: EnterGame | undefined, size: { w: number; h: number; }): Omit<Step, "page" | "title"> {
+    const preset = presetFor(size);
+    if (!preset) return { done: false, text: "No preset for your monitor yet" };
+    const bad = layoutProblem(layout, size);
+    if (bad) return { done: false, text: bad };
+    if (!resolveEnterGame(enter, size)) return { done: false, text: "Play colors not set: run the guided setup" };
+    return { done: true, text: `${PRESETS.includes(preset) ? "Built-in" : preset.name} · ${madeOn(preset)}` };
+}
 
-    const size = AutomationStore.currentSize();
-    const layoutBad = layoutProblem(layout, size);
-    const layoutStep = { done: !layoutBad, text: layoutBad ?? usedPresetText(resolveLayout(layout, size)) };
+function useSetupSteps(): Step[] {
+    const { plans, items, layout, enterGame } = useAutomation();
+    const game = gameStep(layout, enterGame, AutomationStore.currentSize());
 
     const badItem = items.map(item => ({ item, note: itemNote(item, isWaitedFor(plans, item.id)) })).find(x => x.note.warn);
     const itemsStep = items.length === 0 ? { done: false, text: "Add an item" }
-        : badItem ? { done: false, text: `${badItem.item.name} ${lowerFirst(badItem.note.text)}` }
-            : { done: true, text: `${items.length} ${items.length === 1 ? "item" : "items"} ready` };
+        : badItem ? { done: false, text: `${badItem.item.name}: ${lowerFirst(badItem.note.text)}` }
+            : { done: true, text: `${items.length} ready` };
 
     const issue = plans.map(plan => ({ plan, issue: planIssue(plan, items) })).find(x => x.issue);
     const unused = plans.find(plan => !plan.disabled && !AutomationStore.triggersUsing("plan", plan.id).length);
-    const on = plans.filter(plan => !plan.disabled);
-    const used = [...new Set(on.flatMap(plan => AutomationStore.triggersUsing("plan", plan.id).map(t => t.name)))];
+    const on = plans.filter(plan => !plan.disabled).length;
     const routinesStep = plans.length === 0 ? { done: false, text: "Make a routine" }
-        : issue ? { done: false, text: `${issue.plan.name}: ${issue.issue!.message}` }
-            : unused ? { done: false, text: `${unused.name} does not run on any trigger` }
-                : !on.length ? { done: false, text: "Every routine is turned off" }
-                    : { done: true, text: `${on.length} ${on.length === 1 ? "routine" : "routines"} on, running on ${used.join(", ")}` };
+        : issue ? { done: false, text: `${issue.plan.name}: ${lowerFirst(issue.issue!.message)}` }
+            : unused ? { done: false, text: `${unused.name} runs on no trigger` }
+                : !on ? { done: false, text: "Every routine is off" }
+                    : { done: true, text: `${on} on` };
 
     return [
-        { page: "game", title: "Enter the game", ...enter },
-        { page: "game", title: "A preset matches your window", ...layoutStep },
+        { page: "game", title: "Game", ...game },
         { page: "items", title: "Items", ...itemsStep },
         { page: "routines", title: "Routines", ...routinesStep },
     ];
 }
 
-// A function, not a constant: JSX at module load needs React, which webpack has not given yet
-function CheckGlyph() {
-    return <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 12 5 5 9-10" /></svg>;
+// Functions, not constants: JSX at module load needs React, which webpack has not given yet
+function StepIcon({ page }: { page: string; }) {
+    const paths = page === "game" ? <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>
+        : page === "items" ? <><path d="M9 3h6M10 3v5L5 18a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5-10V3" /><path d="M7.5 14h9" /></>
+            : <><path d="M17 2l4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></>;
+    return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{paths}</svg>;
 }
 
-function StepRow({ step, go }: { step: Step; go: (page: string) => void; }) {
-    const open = () => go(step.page);
-    if (!step.done) {
-        return (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 10, margin: "2px 0", borderRadius: 6, background: "color-mix(in srgb, var(--status-warning) 10%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--status-warning) 35%, transparent)" }}>
-                <span style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, boxShadow: `inset 0 0 0 2px ${COLORS.warning}` }} />
-                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span style={strong}>{step.title}</span>
-                    <span style={{ ...descriptionText, color: COLORS.warning }}>{step.text}</span>
-                </div>
-                <Button size="small" variant="primary" onClick={open}>Fix</Button>
-            </div>
-        );
-    }
+function Chevron() {
+    return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="m9 6 6 6-6 6" /></svg>;
+}
+
+function StepRow({ step, first, go }: { step: Step; first: boolean; go: (page: string) => void; }) {
+    const tint = step.done ? "var(--brand-500)" : COLORS.warning;
     return (
-        <div
-            role="button"
-            tabIndex={0}
-            className="vc-sora-hovercard"
-            onClick={open}
-            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
-            style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 10px", height: 38, borderRadius: 6 }}
-        >
-            <span style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: COLORS.positive, color: "#fff" }}><CheckGlyph /></span>
-            <span style={{ ...labelText, flexShrink: 0 }}>{step.title}</span>
-            <span style={{ flex: 1 }} />
-            <span style={{ ...descriptionText, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{step.text}</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden style={{ color: COLORS.muted, flexShrink: 0 }}><path d="m9 6 6 6-6 6" /></svg>
+        <button type="button" className="vc-sora-steprow" onClick={() => go(step.page)} style={first ? undefined : { borderTop: "1px solid var(--background-mod-subtle)" }}>
+            <span style={{ width: 30, height: 30, borderRadius: 8, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: tint, background: `color-mix(in srgb, ${tint} 16%, transparent)` }}><StepIcon page={step.page} /></span>
+            <span style={{ ...strong, flex: 1 }}>{step.title}</span>
+            <span style={{ ...descriptionText, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: step.done ? COLORS.muted : COLORS.warning }}>{step.text}</span>
+            <span style={{ display: "flex", color: COLORS.muted, flexShrink: 0 }}><Chevron /></span>
+        </button>
+    );
+}
+
+// One line: ready, or the first thing that stops every routine, with the button that fixes it
+function StatusLine({ steps }: { steps: Step[]; }) {
+    const { inputAutomationEnabled } = settings.use(["inputAutomationEnabled"]);
+    const { status } = useOcrStatus();
+    const waiting = steps.filter(step => !step.done).map(step => step.title);
+
+    let text = "Ready for the next snipe";
+    let fix: { label: string; run: () => void; } | null = null;
+    // No button for the master switch: turning on mouse control stays on the switch itself
+    if (!inputAutomationEnabled) text = "Input automation is off, so nothing runs";
+    else if (status && !status.ready) {
+        text = "Windows cannot read text yet";
+        fix = { label: "Language settings", run: () => void Native.openUri("ms-settings:regionlanguage", "shell") };
+    } else if (waiting.length) text = `${waiting.join(" and ")} ${waiting.length === 1 ? "needs" : "need"} you`;
+    else if (!status) text = "Checking…";
+
+    const good = text === "Ready for the next snipe";
+    const color = good ? COLORS.positive : text === "Checking…" ? COLORS.muted : COLORS.warning;
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 10, background: `color-mix(in srgb, ${color} 10%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${color} 35%, transparent)` }}>
+            <span style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: color, color: "#111", fontWeight: 800, fontSize: 14 }}>{good ? <CheckGlyph /> : "!"}</span>
+            <span style={{ ...strong, flex: 1, fontSize: 16 }}>{text}</span>
+            {fix && <Button size="small" variant="primary" onClick={fix.run}>{fix.label}</Button>}
         </div>
     );
+}
+
+function CheckGlyph() {
+    return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 12 5 5 9-10" /></svg>;
 }
 
 // Read only: what is set up and what still needs something, so the other pages are only for changes
 export function WindowsOverview() {
     const runs = useRunHistory();
-    const triggers = useTriggers();
     const steps = useSetupSteps();
     const go = React.useContext(sectionNavContext());
-    const done = steps.filter(step => step.done).length;
-    const last = [...runs].reverse().slice(0, 3);
+    const last = runs[runs.length - 1];
 
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-            <StatusCard go={go} />
-            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15 }}>Setup</Heading>
-                    <span style={{ ...descriptionText, fontVariantNumeric: "tabular-nums" }}>{done} of {steps.length}</span>
-                    <span style={{ marginLeft: "auto", display: "flex", gap: 4, width: 160 }}>
-                        {steps.map(step => <span key={step.page} style={{ flex: 1, height: 4, borderRadius: 2, background: step.done ? COLORS.positive : "var(--background-mod-strong)" }} />)}
-                    </span>
-                </div>
-                <div style={{ ...card, display: "flex", flexDirection: "column", padding: 4 }}>
-                    {steps.map(step => <StepRow key={step.page} step={step} go={go} />)}
-                </div>
-            </section>
-            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center" }}>
-                    <Heading tag="h3" style={{ ...strong, margin: 0, fontSize: 15, flex: 1 }}>Last runs</Heading>
-                    {runs.length > 0 && <button type="button" className="vc-sora-seeall" onClick={() => go("history")}>See all</button>}
-                </div>
-                {last.map(run => <RunRow key={run.id} run={run} triggers={triggers} />)}
-                {!runs.length && <span style={descriptionText}>No runs yet.</span>}
-            </section>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <StatusLine steps={steps} />
+            <div style={{ ...card, display: "flex", flexDirection: "column", padding: 4 }}>
+                {steps.map((step, i) => <StepRow key={step.page} step={step} first={i === 0} go={go} />)}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 4px" }}>
+                <span style={descriptionText}>Last run</span>
+                {last
+                    ? <>
+                        <span style={{ display: "flex", flexShrink: 0 }}><OutcomeChip run={last} /></span>
+                        <TruncatedText text={last.routineName} style={labelText} />
+                        <span style={{ ...descriptionText, flexShrink: 0 }}>{formatTimeAgo(last.startedAt)}</span>
+                    </>
+                    : <span style={descriptionText}>none yet</span>}
+                <span style={{ flex: 1 }} />
+                {last && <button type="button" className="vc-sora-seeall" onClick={() => go("history")}>Run history</button>}
+            </div>
         </div>
     );
 }

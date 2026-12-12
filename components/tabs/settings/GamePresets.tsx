@@ -32,7 +32,7 @@ import { COLORS, descriptionText } from "../../ui/styles";
 type Size = { w: number; h: number; };
 const sizeText = ({ w, h }: Size) => `${w}x${h}`;
 // The monitor and the Windows scale a preset was made on: the taskbar grows with the scale, so both set the window
-const madeOn = (p: Preset) => `${sizeText(p.monitor ?? p.client)} · ${p.scale ? `${p.scale}%` : "scale unknown"}`;
+export const madeOn = (p: Preset) => `${sizeText(p.monitor ?? p.client)} · ${p.scale ? `${p.scale}%` : "scale unknown"}`;
 const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
 const builtinFor = (size: Size) => PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
 

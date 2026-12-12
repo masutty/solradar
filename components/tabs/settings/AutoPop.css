@@ -58,3 +58,29 @@
     color: var(--text-default);
     background: var(--background-mod-subtle);
 }
+
+/* One page of the overview list: the whole row opens the page */
+.vc-sora-steprow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+.vc-sora-steprow:hover {
+    background: var(--background-mod-subtle);
+}
+
+.vc-sora-steprow:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: -2px;
+}
