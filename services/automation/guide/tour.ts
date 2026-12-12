@@ -18,7 +18,7 @@ import { routineRun } from "../RoutineRunState";
 import { colorSeeds, finalPoints, PART_POINTS, type Parts, partPreview } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
 import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
-import { PART_REFS, REFS } from "./refs";
+import { PART_REFS } from "./refs";
 import type { TourAction, TourPoint, TourStep } from "./tourPage";
 import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
 
@@ -126,7 +126,6 @@ async function openGame(say: (text: string) => void): Promise<string | null> {
         }
         // Roblox resizes its window while it loads, so wait for the same maximized window three reads in a row
         if (!await steadyMaximized(pid)) continue;
-        say("The guided setup is open over Roblox.");
         return null;
     }
     return "Roblox did not open in 3 minutes. Open the game, maximize it, then start the setup again.";
@@ -147,23 +146,41 @@ async function steadyMaximized(pid: number): Promise<boolean> {
     return false;
 }
 
-/** Runs the guided setup on preset `target`. With `open`, it first opens the game, so the setup starts on the main menu. */
-export async function runGuidedSetup(target: { id: string; name: string; }, { open = false, say = () => { }, only }: { open?: boolean; say?: (text: string) => void; only?: "inGame" | "play"; } = {}): Promise<TourResult> {
+/**
+ * Runs the guided setup on preset `target`. Roblox is brought to the front and maximized first, or opened when it is not running,
+ * so the player never has to race to it. With `only`, just that color set is read again.
+ */
+export async function runGuidedSetup(target: { id: string; name: string; }, { say = () => { }, only }: { say?: (text: string) => void; only?: "inGame" | "play"; } = {}): Promise<TourResult> {
     if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
     running = true;
+    const fail = (message: string): TourResult => ({ message, preset: null, shots: {}, size: null });
     try {
-        if (open) {
-            if (routineRun.get().status === "running") return { message: "A routine is running. Start the setup when it is done.", preset: null, shots: {}, size: null };
+        if (routineRun.get().status === "running") return fail("A routine is running. Start the setup when it is done.");
+        const found = await Native.findRobloxProcesses();
+        if (!found.ok) return fail(`Could not list Roblox windows: ${found.error}`);
+        if (found.processes.length > 1) return fail("More than one Roblox is open. Close the others first.");
+        let prep: string[];
+        if (found.processes.length === 1) {
+            // Before the overlay opens: these move the window, which the overlay must not be over
+            const { pid } = found.processes[0];
+            say("Bringing Roblox to the front...");
+            await Native.winInput({ op: "focus", pid, byUser: true });
+            if (!await steadyMaximized(pid)) return fail("Could not maximize Roblox. Maximize it (not full screen), then start again.");
+            prep = ["Roblox in front", "Window maximized"];
+        } else {
+            if (only) return fail("Roblox is not running. Open the game first.");
             const failed = await openGame(say);
-            if (failed) return { message: failed, preset: null, shots: {}, size: null };
+            if (failed) return fail(failed);
+            prep = ["Game opened", "Window maximized"];
         }
-        return await runTour(target, only);
+        say("The guided setup is open over Roblox.");
+        return await runTour(target, only, prep);
     } finally {
         running = false;
     }
 }
 
-async function runTour(target: { id: string; name: string; }, only?: "inGame" | "play"): Promise<TourResult> {
+async function runTour(target: { id: string; name: string; }, only: "inGame" | "play" | undefined, prep: string[]): Promise<TourResult> {
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
     const { rect, monitor } = start;
@@ -194,6 +211,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
     // The window must keep the size it started with: every point is in percent of it.
     // Returns false while Roblox is away, only when `away` allows it.
     const guard = async (): Promise<boolean> => {
+        if (stopped) throw new TourStop("Stopped. Nothing was saved.");
         if (routineRun.get().status === "running") throw new TourStop("A routine started, so the setup stopped. Nothing was saved.");
         let info = await call<Info>({ op: "info", pid }).catch(() => null);
         if (!info?.found && away) {
@@ -241,11 +259,24 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
     };
 
     // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
+    // A progress card stays up while the setup works. Its Stop is seen by guard().
+    let stopped = false;
+    const progressCard = (s: TourScreen, jobs: { text: string; done: boolean; }[], waiting = false) => {
+        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack: false, title: s.progress.title, body: null, jobs, waitText: null, canSkip: waiting, warnings: s.state === "menu" ? s.warnings : [], alert: s.alert ?? null })
+            .then(a => { if (a.action === "stop") stopped = true; }, () => { });
+    };
+
+    // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
+    // The screen the setup starts on waits in the progress card; every other one is the player's turn.
     const waitFor = async (s: TourScreen, canBack: boolean): Promise<"next" | "back"> => {
+        const first = steps[0].t === "wait" && steps[0].s === s;
+        const before = first ? prep.map(text => ({ text, done: true })) : [];
         let answer: TourAction | null = null;
         let failed: unknown = null;
-        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, alert: s.alert ?? null, ref: REFS[s.state] })
-            .then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
+        const card = first || !s.turn
+            ? { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.progress.title, body: null, jobs: [...before, { text: s.progress.waiting, done: false }], waitText: null, canSkip: true, warnings: s.warnings, alert: s.alert ?? null }
+            : { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.turn.title, body: s.turn.body, jobs: null, waitText: s.turn.wait, canSkip: true, warnings: s.warnings, alert: null };
+        void show(card).then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
         let hits = 0;
         away = s.state === "menu";
         for (; ;) {
@@ -261,6 +292,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
             await new Promise(r => setTimeout(r, POLL_MS));
         }
         away = false;
+        progressCard(s, [...before, { text: s.progress.seen, done: true }, { text: s.progress.reading, done: false }]);
         // The game fades its screens in, so a picture taken at once can hold grey where white comes
         await new Promise(r => setTimeout(r, SETTLE_MS));
         await guard();

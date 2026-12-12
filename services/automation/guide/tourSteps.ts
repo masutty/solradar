@@ -30,8 +30,10 @@ export const POINT_LABELS: Record<LayoutKey, string> = {
 export interface TourScreen {
     state: State;
     name: string;
-    title: string;
-    how: string;
+    /** The player's turn to get to this screen: the action as the title. None on the screen the setup starts on. */
+    turn?: { title: string; body: string; wait: string; };
+    /** The card while the setup works on this screen: a fixed title and its jobs, each running then done. */
+    progress: { title: string; waiting: string; seen: string; reading: string; read: string; };
     warnings: string[];
     /** Shown big and red at the top of the waiting card. */
     alert?: string;
@@ -50,24 +52,26 @@ const clip = (a: Area): Area => {
 
 export const SCREENS: TourScreen[] = [
     {
-        state: "menu", name: "Main menu", title: "Wait on the game menu",
+        state: "menu", name: "Main menu",
+        progress: { title: "Getting Roblox ready", waiting: "Waiting for the game menu", seen: "On the game menu", reading: "Reading the Play colors", read: "Play colors saved" },
         alert: "Do not click Play yet. The setup tells you when.",
-        how: "The setup starts here. The Play colors are found by themselves, nothing to mark.",
         warnings: ["Past the menu already? Leave the game and join again. The setup waits."],
         parts: [], checks: [],
         // Menu buttons sit at fixed percents of the client. The white Changelogs text reads better than the colored Play.
         detect: () => ({ area: { x: 2.08, y: 81.5, w: 23.44, h: 15.6 }, word: "changelog" }),
     },
     {
-        state: "inGame", name: "Game screen", title: "Press Play and close every window",
-        how: "Press Play and wait until you are in the game. Close the inventory and any menu, so the Roll button shows.",
+        state: "inGame", name: "Game screen",
+        turn: { title: "Click Play in Roblox", body: "The setup goes on by itself once the game loads. Keep every window closed, so the Roll button shows.", wait: "Waiting for the game" },
+        progress: { title: "Getting the game screen", waiting: "Waiting for the game", seen: "Game loaded", reading: "Reading the game screen", read: "Game screen read" },
         warnings: [],
         parts: ["ROLL_BTN", "INV_BTN"], checks: ["ROLL_AREA", "AUTO_ROLL_AREA", "INVENTORY_BUTTON"],
         detect: parts => ({ area: clip(parts.ROLL_BTN), word: "roll" }),
     },
     {
-        state: "inventory", name: "Inventory", title: "Open the Items tab and pick any item",
-        how: "Open the inventory. It opens on Gear: click the Items tab, then any item, so the amount box and the Use button show. Nothing is used.",
+        state: "inventory", name: "Inventory",
+        turn: { title: "Open the inventory on the Items tab", body: "It opens on Gears: click Items, then any item, so the amount box and the Use button show.", wait: "Waiting for the Items tab" },
+        progress: { title: "Getting the inventory", waiting: "Waiting for the Items tab", seen: "Items tab open", reading: "Reading the inventory", read: "Inventory read" },
         warnings: ["Scroll the item list to the top and leave the search box empty."],
         parts: ["INV_WIN"], checks: ["INVENTORY_TITLE", "ITEMS_TAB", "SEARCH", "SLOT_CLICK", "SLOT_NAME", "SLOT_SECOND", "SELECTED_INFO", "AMOUNT_AREA", "AMOUNT_CLICK", "USE"],
         // The Use button shows only on the Items tab with an item picked, so the Gear tab does not count
@@ -77,8 +81,9 @@ export const SCREENS: TourScreen[] = [
         },
     },
     {
-        state: "buffsClosed", name: "Buff bar, closed", title: "Close the inventory and the buff bar",
-        how: "Close the inventory. If the buff bar is open, close it with its −, so the + shows.",
+        state: "buffsClosed", name: "Buff bar, closed",
+        turn: { title: "Close the inventory", body: "If the buff bar is open, close it with its −, so the + shows.", wait: "Waiting for the buff bar" },
+        progress: { title: "Getting the buff bar", waiting: "Waiting for the buff bar", seen: "Buff bar closed", reading: "Reading the buff bar", read: "Buff bar read" },
         warnings: [`Have at least ${MIN_BUFFS} buffs on, so the + sits where it does with many buffs.`],
         parts: ["BUFF_TILE"], checks: ["BUFF_FIRST", "BUFF_PLUS_AREA"],
         // The "+ N more" text under the +
@@ -88,8 +93,9 @@ export const SCREENS: TourScreen[] = [
         },
     },
     {
-        state: "buffsOpen", name: "Buff bar, open", title: "Open the buff bar",
-        how: "Open the buff bar with its +, so every buff shows.",
+        state: "buffsOpen", name: "Buff bar, open",
+        turn: { title: "Open the buff bar with its +", body: "Every buff shows when it is open.", wait: "Waiting for the open bar" },
+        progress: { title: "Getting the open bar", waiting: "Waiting for the open bar", seen: "Bar open", reading: "Reading the open bar", read: "Open bar read" },
         warnings: [],
         parts: [], checks: ["BUFF_BAR"],
         // The "Total N buffs" text under the − moves with the number of buffs, so the whole row under the bar is read

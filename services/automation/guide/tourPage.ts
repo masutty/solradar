@@ -12,7 +12,7 @@ export type TourPoint = { key: string; label: string; x: number; y: number; w?: 
 type Common = { screen: string; progress: string; canBack: boolean; };
 
 export type TourStep = Common & (
-    | { kind: "wait"; title: string; how: string; warnings: string[]; alert?: string | null; ref: string | null; }
+    | { kind: "wait"; title: string; body: string | null; jobs: { text: string; done: boolean; }[] | null; waitText: string | null; canSkip: boolean; warnings: string[]; alert?: string | null; }
     | { kind: "part"; frame: string; title: string; hint: string; example?: string | null; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
     | { kind: "check"; frame: string; question: string; hint?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
     | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
@@ -30,7 +30,7 @@ export type TourAction =
 
 export function tourPage(): void {
     const w = window as any;
-    const F = "Segoe UI,system-ui,sans-serif";
+    const F = "\"gg sans\",\"Noto Sans\",\"Segoe UI\",system-ui,sans-serif";
     let done: ((a: any) => void) | null = null;
     let cleanup: (() => void) | null = null;
     let card: HTMLElement | null = null;
@@ -71,10 +71,9 @@ export function tourPage(): void {
     }
 
     // The balloon: a dark card with a header, text and buttons
-    function balloon(step: any, title: string, lines: (string | HTMLElement)[], buttons: HTMLElement[]) {
-        const b = mk("div", "position:absolute;width:340px;max-width:44vw;background:#1e1f22;color:#dbdee1;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.55);z-index:20;font:500 13px " + F);
-        b.append(mk("span", "font:700 11px " + F + ";letter-spacing:.05em;text-transform:uppercase;color:#949ba4", step.screen + " · " + step.progress));
-        b.append(mk("span", "font:700 15px " + F + ";color:#f2f3f5;text-wrap:balance", title));
+    function balloon(_step: any, title: string, lines: (string | HTMLElement)[], buttons: HTMLElement[], size = 16) {
+        const b = mk("div", "position:absolute;width:340px;max-width:44vw;background:#1e1f22;color:#dbdee1;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.55);z-index:20;font:500 13px " + F);
+        b.append(mk("span", "font:700 " + size + "px " + F + ";line-height:1.25;color:#f2f3f5;text-wrap:balance", title));
         for (const l of lines) b.append(typeof l === "string" ? mk("span", "line-height:1.4;text-wrap:pretty", l) : l);
         const row = mk("div", "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px");
         row.append(...buttons);
@@ -85,11 +84,26 @@ export function tourPage(): void {
     const note = (t: string, rgb: string, color: string) => mk("span", "display:block;font:500 12px " + F + ";line-height:1.5;padding:8px 12px;border-radius:6px;color:" + color + ";background:rgb(" + rgb + " / 10%);border:1px solid rgb(" + rgb + " / 25%);text-wrap:pretty", t);
     const warn = (t: string) => note(t, "240 177 50", "#f0b232");
     const danger = (t: string) => note(t, "242 63 66", "#fa777c");
+    // Discord's info blue with a spinner for what runs or is awaited, green with a check for a job done in this card
+    const info = (t: string) => {
+        const n = note("", "0 168 252", "#00a8fc");
+        n.style.cssText += ";display:flex;align-items:center;gap:10px;font-weight:600;font-size:13px";
+        n.append(mk("span", "width:14px;height:14px;flex:none;box-sizing:border-box;border-radius:50%;border:2px solid rgb(0 168 252 / 30%);border-top-color:#00a8fc;animation:spin .8s linear infinite"), mk("span", "", t));
+        return n;
+    };
+    const ok = (t: string) => {
+        const n = note("", "87 242 135", "#57f287");
+        n.style.cssText += ";display:flex;align-items:center;gap:10px;font-weight:600;font-size:13px";
+        const tick = mk("span", "width:14px;flex:none;text-align:center;font-weight:800", "✓");
+        n.append(tick, mk("span", "", t));
+        return n;
+    };
     const backBtn = (step: any) => step.canBack ? [btn("Back", "plain", () => finish({ action: "back" }))] : [];
     const stopBtn = () => btn("Stop", "danger", () => finish({ action: "stop" }));
 
     // Places the balloon beside a box in percent, so it covers none of it, and keeps it inside the window
-    function place(b: HTMLElement, avoid: { x: number; y: number; w: number; h: number; } | null) {
+    function place(b: HTMLElement, avoid: { x: number; y: number; w: number; h: number; } | null, aim?: { x: number; y: number; w: number; h: number; }) {
+        b.querySelector("[data-caret]")?.remove();
         root().append(b);
         const W = innerWidth, H = innerHeight, r = b.getBoundingClientRect(), m = 16;
         // Room hidden by the taskbar or off the screen does not count
@@ -97,6 +111,21 @@ export function tourPage(): void {
         const minX = 8 + io.left, minY = 8 + io.top, maxX = W - r.width - 8 - io.right, maxY = H - r.height - 8 - io.bottom;
         if (!avoid) { b.style.left = clamp((W - r.width) / 2, minX, maxX) + "px"; b.style.top = clamp(H * 0.12, minY, maxY) + "px"; return; }
         const ax = avoid.x / 100 * W, ay = avoid.y / 100 * H, aw = avoid.w / 100 * W, ah = avoid.h / 100 * H;
+        // A small target: right above it, or right below, with a caret pointing at it. A big one (a window) keeps the card beside it.
+        if (aim && aw < W * 0.4 && ah < H * 0.3) {
+            const mid = (aim.x + aim.w / 2) / 100 * W;
+            const x = clamp(mid - r.width / 2, minX, maxX);
+            const above = ay - 14 - r.height, below = ay + ah + 14;
+            const side = above >= minY ? "bottom" : below <= maxY ? "top" : null;
+            if (side) {
+                b.style.left = x + "px";
+                b.style.top = (side === "bottom" ? above : below) + "px";
+                const caret = mk("div", "position:absolute;width:12px;height:12px;background:#1e1f22;transform:rotate(45deg);" + side + ":-6px;left:" + clamp(mid - x - 6, 14, r.width - 26) + "px;box-shadow:" + (side === "bottom" ? "1px 1px 0" : "-1px -1px 0") + " rgba(255,255,255,.12)");
+                caret.dataset.caret = "";
+                b.append(caret);
+                return;
+            }
+        }
         const spots = [
             [ax + aw + m, ay + ah / 2 - r.height / 2], [ax - m - r.width, ay + ah / 2 - r.height / 2],
             [ax + aw / 2 - r.width / 2, ay - m - r.height], [ax + aw / 2 - r.width / 2, ay + ah + m],
@@ -107,6 +136,15 @@ export function tourPage(): void {
         const [x, y] = inside.find(([x, y]) => free(x, y)) ?? inside[0];
         b.style.left = x + "px";
         b.style.top = y + "px";
+    }
+
+    // Labels that would leave the window flip inside it: a mark's label to its left, a box's label to its right edge or below it
+    function fitLabels(layer: HTMLElement) {
+        for (const el of layer.querySelectorAll<HTMLElement>("span")) {
+            const r = el.getBoundingClientRect();
+            if (r.right > innerWidth - 4) el.style.transform = el.style.left.startsWith("calc") ? "translateX(" + -(r.width + 26) + "px)" : "translateX(" + -(r.right - innerWidth + 6) + "px)";
+            if (r.top < 2 && !el.style.left.startsWith("calc")) { el.style.bottom = "auto"; el.style.top = "100%"; el.style.marginTop = "3px"; }
+        }
     }
 
     function frameLayer(frame: string) {
@@ -170,21 +208,19 @@ export function tourPage(): void {
         return g;
     }
 
+    // A progress card (a fixed title, its jobs running then done) or a turn card (the action as the title, then what the setup waits for)
     function wait(step: any) {
         const lines: (string | HTMLElement)[] = [];
-        // What the player must not do on this screen, above everything else
+        for (const j of step.jobs ?? []) lines.push(j.done ? ok(j.text) : info(j.text + "..."));
+        if (step.body) lines.push(step.body);
         if (step.alert) lines.push(danger(step.alert));
-        // A short window skips the picture, so the card never scrolls; the text says what to open
-        if (step.ref && innerHeight >= 950) {
-            const img = mk("img", "display:block;margin:0 auto;max-width:100%;height:13vh;aspect-ratio:1920/1009;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
-            img.src = "data:image/jpeg;base64," + step.ref;
-            lines.push(img);
-        }
-        lines.push(step.how, ...step.warnings.map(warn));
-        const live = mk("span", "display:flex;align-items:center;gap:8px;color:#949ba4");
-        live.append(mk("span", "width:8px;height:8px;border-radius:50%;background:#5865f2;animation:pulse 1.2s ease-in-out infinite"), mk("span", "", "Waiting for this screen"));
-        lines.push(live);
-        const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), btn("The screen is right", "plain", () => finish({ action: "screen-right" }))]);
+        lines.push(...step.warnings.map(warn));
+        if (step.waitText) lines.push(info(step.waitText));
+        // A way on when the screen is not read, only after a while, so it does not compete with the action
+        const right = btn("The screen is right", "plain", () => finish({ action: "screen-right" }));
+        right.style.display = "none";
+        if (step.canSkip) setTimeout(() => { right.style.display = ""; }, 15000);
+        const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), right], step.jobs ? 16 : 20);
         // Top center, clear of the spots where the setup checks that Roblox is not covered
         b.style.left = "50%";
         b.style.top = "1.2%";
@@ -216,9 +252,9 @@ export function tourPage(): void {
             }
         }
         draw();
-        place(b, box);
+        place(b, box, box);
         // The picture adds height once it loads, so place the card again then
-        if (example[0]) (example[0] as HTMLImageElement).onload = () => { if (b.isConnected) place(b, box); };
+        if (example[0]) (example[0] as HTMLImageElement).onload = () => { if (b.isConnected) place(b, box, box); };
     }
 
     function check(step: any) {
@@ -255,6 +291,7 @@ export function tourPage(): void {
                 const grab = (k: string) => (e: PointerEvent) => { active = i; d.grab(k)(e); };
                 layer.append(p.w === undefined ? spotEl(p, color, grab, p.label + err(p)) : boxEl(p, color, grab, p.label + err(p), false));
             });
+            fitLabels(layer);
         }
         draw();
         const yes = () => {
@@ -274,7 +311,8 @@ export function tourPage(): void {
             const pad = 8;
             avoid = { x: (x0 - pad) / innerWidth * 100, y: (y0 - pad) / innerHeight * 100, w: (x1 - x0 + 2 * pad) / innerWidth * 100, h: (y1 - y0 + 2 * pad) / innerHeight * 100 };
         }
-        place(b, avoid);
+        const p0 = pts[0];
+        place(b, avoid, single && !step.guide ? (p0.w === undefined ? { x: p0.x, y: p0.y, w: 0, h: 0 } : p0) : undefined);
     }
 
     function pixel(step: any) {
@@ -314,7 +352,7 @@ export function tourPage(): void {
         if (!document.getElementById("tour-css")) {
             const s = mk("style");
             s.id = "tour-css";
-            s.textContent = "@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}";
+            s.textContent = "@keyframes spin{to{transform:rotate(360deg)}}";
             document.head.append(s);
         }
         done = res;

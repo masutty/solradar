@@ -128,8 +128,8 @@ async function checkRoblox(p: CustomPreset): Promise<string> {
     return `Roblox matches ${p.name} and shows ${seen}. Play pixels ${hits("play")} of ${set.play.length}, game pixels ${hits("inGame")} of ${set.inGame.length}.`;
 }
 
-function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: CustomPreset; onStart: (open: boolean) => void; }) {
-    const start = (open: boolean) => { modalProps.onClose(); onStart(open); };
+function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: CustomPreset; onStart: () => void; }) {
+    const start = () => { modalProps.onClose(); onStart(); };
     return (
         <ModalRoot {...modalProps} size={ModalSize.SMALL}>
             <ModalHeader className="vc-sora-modal-header">
@@ -137,23 +137,21 @@ function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: Cu
             </ModalHeader>
             <ModalContent>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 0 16px" }}>
-                    <Paragraph>Roblox closes and opens the game in {setupServer()}, maximized. The setup starts on the game menu and walks you through the game, the inventory and the buff bar, one step at a time.</Paragraph>
-                    <Paragraph>Have at least {MIN_BUFFS} buffs on, and keep Roblox maximized (not full screen) until the end.</Paragraph>
-                    <Paragraph>It only looks at the game. It never clicks or uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
+                    <Paragraph>Roblox opens in {setupServer()}, or comes to the front if it is open, and maximizes itself. The setup then runs over the game, one step at a time.</Paragraph>
+                    <Paragraph>Have at least {MIN_BUFFS} buffs on. It never uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
                 </div>
             </ModalContent>
             <ModalFooter className="vc-sora-modal-footer">
                 <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, width: "100%" }}>
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
-                    <Button size="small" variant="secondary" onClick={() => start(false)}>I'm already at the Play menu</Button>
-                    <Button size="small" variant="primary" onClick={() => start(true)}>Open the game and start</Button>
+                    <Button size="small" variant="primary" onClick={start}>Start</Button>
                 </div>
             </ModalFooter>
         </ModalRoot>
     );
 }
 
-function confirmGuided(p: CustomPreset, onStart: (open: boolean) => void): void {
+function confirmGuided(p: CustomPreset, onStart: () => void): void {
     openModal(props => <GuidedStart modalProps={props} p={p} onStart={onStart} />);
 }
 
@@ -312,8 +310,8 @@ export function GamePresets() {
     };
 
     const actions: Actions = {
-        guided: p => confirmGuided(p, open => void run(async () => {
-            const res = await runGuidedSetup({ id: p.id, name: p.name }, { open, say: setNotice });
+        guided: p => confirmGuided(p, () => void run(async () => {
+            const res = await runGuidedSetup({ id: p.id, name: p.name }, { say: setNotice });
             setPictures(isTester() && Object.keys(res.shots).length > 0);
             if (res.size) setSize(res.size);
             return res.message;
