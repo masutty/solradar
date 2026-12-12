@@ -14,7 +14,7 @@ type Common = { screen: string; progress: string; canBack: boolean; };
 export type TourStep = Common & (
     | { kind: "wait"; title: string; body: string | null; jobs: { text: string; done: boolean; }[] | null; waitText: string | null; canSkip: boolean; forMe?: string | null; warnings: string[]; alert?: string | null; }
     | { kind: "part"; frame: string; title: string; hint: string; example?: string | null; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
-    | { kind: "check"; frame: string; question: string; hint?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
+    | { kind: "check"; frame: string; question: string; hint?: string | null; example?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
     | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
     | { kind: "end"; title: string; body: string; name: string; warnings: string[]; problems: string[]; }
 );
@@ -310,7 +310,10 @@ export function tourPage(): void {
             finish({ action: "yes", moved });
         };
         const single = pts.length === 1;
-        const lines = [...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : "Drag any mark that is off. Boxes also resize from a corner."];
+        // A picture of where the point goes, from a clean 1920 print
+        const example = step.example ? mk("img", "display:block;max-width:100%;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement : null;
+        if (example) example.src = "data:image/jpeg;base64," + step.example;
+        const lines = [...example ? [example] : [], ...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : "Drag any mark that is off. Boxes also resize from a corner."];
         const b = balloon(step, step.question, lines, [...backBtn(step), stopBtn(), btn(single ? "Yes, it is in place" : "Yes, all in place", "primary", yes)]);
         // One point: keep clear of the mark and its label too, as drawn, so the name stays readable
         let avoid = step.avoid;
@@ -322,7 +325,10 @@ export function tourPage(): void {
             avoid = { x: (x0 - pad) / innerWidth * 100, y: (y0 - pad) / innerHeight * 100, w: (x1 - x0 + 2 * pad) / innerWidth * 100, h: (y1 - y0 + 2 * pad) / innerHeight * 100 };
         }
         const p0 = pts[0];
-        place(b, avoid, single && !step.guide ? (p0.w === undefined ? { x: p0.x, y: p0.y, w: 0, h: 0 } : p0) : undefined);
+        const at = () => place(b, avoid, single && !step.guide ? (p0.w === undefined ? { x: p0.x, y: p0.y, w: 0, h: 0 } : p0) : undefined);
+        at();
+        // The picture makes the card taller once it loads
+        if (example) example.onload = () => { if (b.isConnected) at(); };
     }
 
     function pixel(step: any) {

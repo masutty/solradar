@@ -18,7 +18,7 @@ import { routineRun } from "../RoutineRunState";
 import { colorSeeds, finalPoints, PART_POINTS, type Parts, partPreview } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
 import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
-import { PART_REFS } from "./refs";
+import { PART_REFS, POINT_REFS } from "./refs";
 import type { TourAction, TourPoint, TourStep } from "./tourPage";
 import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
 
@@ -438,6 +438,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                     kind: "check", screen: step.s.name, progress: bar ? progressOf(step.s) : `${progressOf(step.s)} · point ${nth} of ${step.s.checks.length}`, canBack, frame: shots[step.s.state]!.png,
                     question: bar ? "Does the box cover the whole open bar, and much more to the left?" : `Is the ${POINT_LABELS[step.keys[0]]} in place?`,
                     hint: bar ? "Make the box much wider than the bar you see now, on purpose. The bar grows to the left as you stack more buffs, and only buffs inside the box are read." : POINT_INFO[step.keys[0]].use + ".",
+                    example: POINT_REFS[step.keys[0]],
                     points: pointsOf(step.keys), truth: truth && Object.fromEntries(step.keys.map(k => [k, truth[k]])),
                     guide: bar ? { x: (all.AUTO_ROLL_AREA as Area).x, note: BAR_NOTE } : null, avoid,
                 });
