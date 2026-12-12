@@ -67,7 +67,8 @@ export function tourPage(): void {
         cleanup?.();
         cleanup = null;
         card = null;
-        root().replaceChildren();
+        // The step stays drawn until the next one replaces it, so the screen does not flash between steps
+        if (a.action === "stop") root().replaceChildren();
         f?.(a);
     }
 
@@ -150,11 +151,16 @@ export function tourPage(): void {
         }
     }
 
+    // The same picture is kept decoded from step to step, and nothing black shows while it decodes: the game under it looks the same
+    let shown: { frame: string; img: HTMLImageElement; } | null = null;
     function frameLayer(frame: string) {
-        const f = mk("div", "position:absolute;inset:0;background:#000");
-        const img = mk("img", "position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none") as HTMLImageElement;
-        img.src = "data:image/png;base64," + frame;
-        f.append(img, mk("div", "position:absolute;inset:0;background:rgba(0,0,0,.25)"));
+        const f = mk("div", "position:absolute;inset:0");
+        if (shown?.frame !== frame) {
+            const img = mk("img", "position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none") as HTMLImageElement;
+            img.src = "data:image/png;base64," + frame;
+            shown = { frame, img };
+        }
+        f.append(shown.img, mk("div", "position:absolute;inset:0;background:rgba(0,0,0,.25)"));
         root().append(f);
         return f;
     }
@@ -368,5 +374,10 @@ export function tourPage(): void {
         const r = card.getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height };
     };
-    w.cancelTour = () => { if (done) finish({ action: "stop" }); };
+    // The setup closed: the last step drawn goes too, so nothing of it shows when the window is used again
+    w.cancelTour = () => {
+        if (done) finish({ action: "stop" });
+        root().replaceChildren();
+        shown = null;
+    };
 }
