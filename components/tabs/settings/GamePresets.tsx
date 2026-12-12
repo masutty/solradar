@@ -279,7 +279,7 @@ function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Pres
                     <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Configure <CHEVRON /></span>
                 </Button>
             )}
-            <button aria-label={`More for ${p.name}`} onClick={e => openMore(e, p, own)} style={{ ...plain, width: 28, height: 28 }}><DOTS /></button>
+            <Button size="small" variant="secondary" aria-label={`More for ${p.name}`} onClick={e => openMore(e, p, own)} style={{ minWidth: 0, width: 32, padding: 0 }}><DOTS /></Button>
         </div>
     );
 }
@@ -357,7 +357,7 @@ export function GamePresets() {
 
     return (
         <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, marginBottom: 8 }}>
                 <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
                 {known && <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>}
                 <span style={{ flex: 1 }} />
