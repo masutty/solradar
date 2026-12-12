@@ -18,14 +18,17 @@ export interface CustomPreset extends Preset {
     setUp: boolean;
 }
 
+type Size = { w: number; h: number; };
+
 export const SHARE_PREFIX = "layout-preset-1:";
 const MAX_CODE = 20000;
-const SHARE_KEYS = ["name", "client", "spots", "enterGame"];
+const SHARE_KEYS = ["name", "client", "monitor", "spots", "enterGame"];
 const STORED_KEYS = [...SHARE_KEYS, "id", "created", "inUse", "measured", "setUp"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isPercent = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100;
 const onlyKeys = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(k => keys.includes(k));
+const realSize = (v: unknown): v is Size => isObject(v) && onlyKeys(v, ["w", "h"]) && Number.isInteger(v.w) && Number.isInteger(v.h) && (v.w as number) >= 640 && (v.w as number) <= 7680 && (v.h as number) >= 360 && (v.h as number) <= 4320;
 
 function cleanSpot(key: LayoutKey, v: unknown): Spot | Area | string {
     const area = LAYOUT_POINTS[key].kind === "area";
@@ -52,11 +55,11 @@ function cleanPixelSet(v: unknown): PixelCheck[] | string {
 function cleanShared(raw: unknown, keys: string[]): Omit<Preset, "measured"> | string {
     if (!isObject(raw)) return "it is not a preset";
     if (!onlyKeys(raw, keys)) return "it has unknown fields";
-    const { name, client, spots, enterGame } = raw;
+    const { name, client, monitor, spots, enterGame } = raw;
     if (typeof name !== "string" || !name.trim() || name.length > 40) return "the name must be 1 to 40 characters";
     if (!isObject(client) || !onlyKeys(client, ["w", "h"])) return "the window size has the wrong shape";
+    if (!realSize(client)) return "the window size is not a real size";
     const { w, h } = client;
-    if (typeof w !== "number" || typeof h !== "number" || !Number.isInteger(w) || !Number.isInteger(h) || w < 640 || w > 7680 || h < 360 || h > 4320) return "the window size is not a real size";
     if (!isObject(spots) || !onlyKeys(spots, LAYOUT_KEYS)) return "the points have unknown fields";
     const clean = {} as Record<LayoutKey, Spot | Area>;
     for (const key of LAYOUT_KEYS) {
@@ -66,6 +69,7 @@ function cleanShared(raw: unknown, keys: string[]): Omit<Preset, "measured"> | s
         clean[key] = v;
     }
     const out: Omit<Preset, "measured"> = { name: name.trim(), client: { w, h }, spots: clean };
+    if (realSize(monitor)) out.monitor = { w: monitor.w, h: monitor.h };
     if (enterGame !== undefined) {
         if (!isObject(enterGame) || !onlyKeys(enterGame, ["play", "inGame"])) return "the enter game pixels have the wrong shape";
         const play = cleanPixelSet(enterGame.play), inGame = cleanPixelSet(enterGame.inGame);
@@ -97,6 +101,7 @@ export const newPresetId = () => `custom-${Date.now().toString(36)}-${Math.rando
 /** A code another player can paste into Import. */
 export function toShareCode(p: Preset): string {
     const body: Omit<Preset, "measured"> = { name: p.name, client: p.client, spots: p.spots };
+    if (p.monitor) body.monitor = p.monitor;
     if (p.enterGame) body.enterGame = p.enterGame;
     const bytes = new TextEncoder().encode(JSON.stringify(body));
     return SHARE_PREFIX + btoa(String.fromCharCode(...bytes));
@@ -125,18 +130,29 @@ export function inUsePresets(list: CustomPreset[]): CustomPreset[] {
 }
 
 /** A new preset for this size, not set up yet, starting from the points estimated for the size. */
-export function blankPreset(name: string, size: { w: number; h: number; }, spots: Record<LayoutKey, Spot | Area>): CustomPreset {
-    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: false, name, client: { w: size.w, h: size.h }, spots, measured: "" };
+export function blankPreset(name: string, size: Size, spots: Record<LayoutKey, Spot | Area>, monitor: Size): CustomPreset {
+    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: false, name, client: { w: size.w, h: size.h }, monitor: { w: monitor.w, h: monitor.h }, spots, measured: "" };
 }
 
-/** The next free "New preset N" name. */
-export function nextBlankName(list: { name: string; }[]): string {
-    for (let n = 1; ; n++) if (!list.some(p => p.name === `New preset ${n}`)) return `New preset ${n}`;
+/** The monitor size as a name, "2560x1440", then "2560x1440 (2)" and up when it is taken. */
+export function nextBlankName(list: { name: string; }[], monitor: Size): string {
+    const base = `${monitor.w}x${monitor.h}`;
+    if (!list.some(p => p.name === base)) return base;
+    for (let n = 2; ; n++) if (!list.some(p => p.name === `${base} (${n})`)) return `${base} (${n})`;
+}
+
+/**
+ * Whether `p` is for the monitor `m`. Roblox is maximized before a routine, so the window size now does not count.
+ * An old preset without a monitor goes with a monitor as wide as its window and at least as tall.
+ */
+export function onMonitor(p: Preset, m: Size): boolean {
+    if (p.monitor) return !sizeMismatch(p.monitor, m);
+    return Math.abs(p.client.w - m.w) <= 2 && p.client.h <= m.h;
 }
 
 /** A copy of `p` to change, not in use. */
 export function copyOf(p: Preset): CustomPreset {
-    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: true, name: `Copy of ${p.name}`.slice(0, 40), client: { ...p.client }, spots: structuredClone(p.spots), enterGame: p.enterGame && structuredClone(p.enterGame), measured: "" };
+    return { id: newPresetId(), created: Date.now(), inUse: false, setUp: true, name: `Copy of ${p.name}`.slice(0, 40), client: { ...p.client }, ...p.monitor && { monitor: { ...p.monitor } }, spots: structuredClone(p.spots), enterGame: p.enterGame && structuredClone(p.enterGame), measured: "" };
 }
 
 /** The list with `p` added or replaced. With `use`, it becomes the one in use for its size and the others for that size stop. */
@@ -151,7 +167,6 @@ export function withoutPreset(list: CustomPreset[], id: string): CustomPreset[] 
     return list.filter(p => p.id !== id);
 }
 
-type Size = { w: number; h: number; };
 type HandLayout = { pickedAt: Size; spots: Partial<Record<LayoutKey, Spot | Area>>; };
 type HandEnter = { play: PixelCheck[]; inGame: PixelCheck[]; pickedAt: Size; };
 
@@ -162,8 +177,10 @@ type HandEnter = { play: PixelCheck[]; inGame: PixelCheck[]; pickedAt: Size; };
 export function adoptHandPicked(list: CustomPreset[], layout: HandLayout | null, enterGame: HandEnter | undefined, presetFor: (size: Size) => Preset | null): { list: CustomPreset[]; layout: HandLayout | null; enterGame: HandEnter | undefined; } {
     let out = { list, layout, enterGame };
     const enterAt = enterGame && enterGame.play.length && enterGame.inGame.length ? (enterGame.pickedAt.w && enterGame.pickedAt.h ? enterGame.pickedAt : { w: 1920, h: 1009 }) : null;
-    const adopt = (size: Size, spots: Record<LayoutKey, Spot | Area>, enter: Preset["enterGame"]) => {
-        const p: CustomPreset = { id: newPresetId(), created: Date.now(), inUse: true, setUp: true, name: `My ${size.w}x${size.h}`, client: { w: size.w, h: size.h }, spots, measured: "" };
+    // Named after the monitor when a shipped preset tells it
+    const adopt = (size: Size, spots: Record<LayoutKey, Spot | Area>, enter: Preset["enterGame"], shipped: Preset | null) => {
+        const p: CustomPreset = { id: newPresetId(), created: Date.now(), inUse: true, setUp: true, name: shipped?.monitor ? `${shipped.monitor.w}x${shipped.monitor.h}` : `${size.w}x${size.h}`, client: { w: size.w, h: size.h }, spots, measured: "" };
+        if (shipped?.monitor) p.monitor = { ...shipped.monitor };
         if (enter) p.enterGame = enter;
         out = { ...out, list: withSaved(out.list, p, true) };
     };
@@ -173,14 +190,14 @@ export function adoptHandPicked(list: CustomPreset[], layout: HandLayout | null,
         const shipped = presetFor(layout.pickedAt);
         if (LAYOUT_KEYS.every(k => layout.spots[k] || shipped)) {
             const enter = ownEnter(layout.pickedAt);
-            adopt(layout.pickedAt, { ...shipped?.spots, ...layout.spots } as Record<LayoutKey, Spot | Area>, enter ?? shipped?.enterGame);
+            adopt(layout.pickedAt, { ...shipped?.spots, ...layout.spots } as Record<LayoutKey, Spot | Area>, enter ?? shipped?.enterGame, shipped);
             out = { ...out, layout: null, enterGame: enter ? undefined : out.enterGame };
         }
     }
     if (out.enterGame && enterAt) {
         const shipped = presetFor(enterAt);
         if (shipped) {
-            adopt(enterAt, structuredClone(shipped.spots), ownEnter(enterAt)!);
+            adopt(enterAt, structuredClone(shipped.spots), ownEnter(enterAt)!, shipped);
             out = { ...out, enterGame: undefined };
         }
     }

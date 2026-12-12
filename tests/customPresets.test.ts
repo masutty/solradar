@@ -100,7 +100,7 @@ test("a stored preset without setUp counts as set up", () => {
 });
 
 test("a blank preset is never in use, even when stored as in use", () => {
-    const blank = more.blankPreset("New preset 1", QHD, structuredClone(base.spots));
+    const blank = more.blankPreset("New preset 1", QHD, structuredClone(base.spots), { w: 2560, h: 1440 });
     assert.equal(blank.setUp, false);
     const stored = cleanCustomPreset({ ...blank, inUse: true });
     assert.equal(stored.setUp, false);
@@ -109,8 +109,31 @@ test("a blank preset is never in use, even when stored as in use", () => {
 });
 
 test("blank names count up past the ones taken", () => {
-    assert.equal(more.nextBlankName([]), "New preset 1");
-    assert.equal(more.nextBlankName([{ name: "New preset 1" }, { name: "New preset 3" }]), "New preset 2");
+    const qhd = { w: 2560, h: 1440 };
+    assert.equal(more.nextBlankName([], qhd), "2560x1440");
+    assert.equal(more.nextBlankName([{ name: "2560x1440" }, { name: "2560x1440 (3)" }], qhd), "2560x1440 (2)");
+});
+
+test("a preset belongs to the monitor it was made on, whatever the window size is now", () => {
+    const qhd = { w: 2560, h: 1440 };
+    const blank = more.blankPreset("x", { w: 1200, h: 700 }, structuredClone(base.spots), qhd);
+    assert.equal(more.onMonitor(blank, qhd), true);
+    assert.equal(more.onMonitor(blank, { w: 1920, h: 1080 }), false);
+    assert.equal(more.onMonitor(base, { w: 1920, h: 1080 }), true);
+    assert.equal(more.onMonitor(base, { w: 1920, h: 1200 }), false);
+});
+
+test("an old preset without a monitor goes with the monitor its maximized width fits", () => {
+    const old = custom({ client: { w: 1920, h: 1009 } });
+    assert.equal(more.onMonitor(old, { w: 1920, h: 1080 }), true);
+    assert.equal(more.onMonitor(old, { w: 2560, h: 1440 }), false);
+});
+
+test("the monitor is kept when stored and shared, and a bad one is dropped", () => {
+    const qhd = { w: 2560, h: 1440 };
+    assert.deepEqual(cleanCustomPreset(custom({ monitor: qhd })).monitor, qhd);
+    assert.equal(cleanCustomPreset(custom({ monitor: { w: "big" } })).monitor, undefined);
+    assert.deepEqual(fromShareCode(toShareCode(custom({ monitor: qhd }))).monitor, qhd);
 });
 
 test("a copy is set up, not in use, and shares no objects", () => {
@@ -131,7 +154,8 @@ test("points picked by hand become an own preset in use", () => {
     assert.equal(out.enterGame, undefined);
     assert.equal(out.list.length, 1);
     const p = out.list[0];
-    assert.equal(p.name, `My ${at.w}x${at.h}`);
+    assert.equal(p.name, "1920x1080");
+    assert.deepEqual(p.monitor, { w: 1920, h: 1080 });
     assert.equal(p.inUse, true);
     assert.equal(p.setUp, true);
     assert.deepEqual(p.spots.USE, { x: 50, y: 50 });

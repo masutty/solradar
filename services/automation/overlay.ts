@@ -130,14 +130,18 @@ export async function editPointsOnScreen(presetId: string, single?: LayoutKey): 
     if (!found.ok || !found.processes.length) return "Roblox is not running.";
     const info = await Native.winInput({ op: "info", pid: found.processes[0].pid });
     if (!info.ok || !info.found) return "Could not find the Roblox window.";
-    if (info.minimized) return "Roblox is minimized. Restore it first.";
+    if (info.minimized) return "Roblox is minimized. Restore it and maximize it first.";
+    // Routines run on the maximized window, so the points are only right for that size
+    const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
+    if (info.w >= monitor.w && info.h >= monitor.h) return "Roblox is in full screen. Press F11 to leave it, then maximize the window.";
+    if (!info.maximized) return "Maximize Roblox first (not full screen). The points are for the maximized window.";
 
     const size = { w: info.w, h: info.h };
     AutomationStore.noteSize(size);
-    AutomationStore.fitBlank(presetId, size);
+    AutomationStore.fitBlank(presetId, size, monitor);
     const preset = AutomationStore.get().customPresets.find(p => p.id === presetId);
     if (!preset) return "That preset is gone.";
-    if (sizeMismatch(preset.client, size)) return `${preset.name} is for ${preset.client.w}x${preset.client.h}, but Roblox is ${size.w}x${size.h}. Maximize Roblox, or make a preset for this size.`;
+    if (sizeMismatch(preset.client, size)) return `${preset.name} is for ${preset.client.w}x${preset.client.h}, but Roblox is ${size.w}x${size.h}. Make a preset for this size instead.`;
     const points = LAYOUT_KEYS.map(key => ({ key, label: LAYOUT_POINTS[key].label, guessed: false, ...POINT_INFO[key], ...preset.spots[key] }));
 
     editing = true;

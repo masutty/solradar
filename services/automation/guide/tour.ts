@@ -69,7 +69,7 @@ function buildSteps(): Step[] {
 }
 
 /** Why the guided setup cannot start, or the window to run it on. Only looks. */
-async function startChecks(): Promise<{ pid: number; rect: Rect; } | string> {
+async function startChecks(): Promise<{ pid: number; rect: Rect; monitor: Size; } | string> {
     if (routineRun.get().status === "running") return "A routine is running. Start the setup when it is done.";
     const found = await Native.findRobloxProcesses();
     if (!found.ok) return `Could not list Roblox windows: ${found.error}`;
@@ -82,7 +82,7 @@ async function startChecks(): Promise<{ pid: number; rect: Rect; } | string> {
     const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
     if (info.w >= monitor.w && info.h >= monitor.h) return "Roblox is in full screen. Press F11 to leave it, then maximize the window.";
     if (!info.maximized) return "Maximize Roblox first (not full screen). The setup reads the size of the maximized window.";
-    return { pid, rect: { x: info.x, y: info.y, w: info.w, h: info.h } };
+    return { pid, rect: { x: info.x, y: info.y, w: info.w, h: info.h }, monitor };
 }
 
 /** Runs the guided setup over the game and saves into the preset `target`. Resolves with a message for the page. */
@@ -99,8 +99,8 @@ export async function runGuidedSetup(target: { id: string; name: string; }): Pro
 async function runTour(target: { id: string; name: string; }): Promise<TourResult> {
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
-    const { pid, rect } = start;
-    AutomationStore.fitBlank(target.id, rect);
+    const { pid, rect, monitor } = start;
+    AutomationStore.fitBlank(target.id, rect, monitor);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
     if (chosen && sizeMismatch(chosen.client, rect)) return { message: `${chosen.name} is for ${chosen.client.w}x${chosen.client.h}, but Roblox is ${rect.w}x${rect.h}. Make a preset for this size instead.`, preset: null, shots: {}, size: null };
     await Native.overlayTourStart();
@@ -273,7 +273,7 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
                 await guard();
                 const own = AutomationStore.get().customPresets.find(p => p.id === target.id);
                 // The preset was deleted while the setup ran: keep the work as a new one
-                const id = own ? target.id : AutomationStore.createBlankPreset(size);
+                const id = own ? target.id : AutomationStore.createBlankPreset(size, monitor);
                 AutomationStore.savePresetPoints(id, spots, enterGame);
                 AutomationStore.renamePreset(id, a.name);
                 AutomationStore.useCustomPreset(id);

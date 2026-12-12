@@ -336,16 +336,18 @@ export const AutomationStore = {
         if (p) changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, inUse: false } : x) });
     },
     /** Adds a blank preset for this size, not set up yet. Returns its id. */
-    createBlankPreset(size: { w: number; h: number; }): string {
-        const p = blankPreset(nextBlankName(data.customPresets), size, estimatedPoints(size));
+    /** A preset not set up yet for the monitor `monitor`, named after it. Returns its id. */
+    createBlankPreset(size: { w: number; h: number; }, monitor: { w: number; h: number; }): string {
+        const p = blankPreset(nextBlankName(data.customPresets, monitor), size, estimatedPoints(size), monitor);
         changePresets({ ...data, customPresets: [...data.customPresets, p] });
         return p.id;
     },
-    /** A preset not set up yet follows the window size: it takes this size and the points estimated for it. */
-    fitBlank(id: string, size: { w: number; h: number; }) {
+    /** A preset not set up yet follows the maximized window: it takes this size, the points estimated for it and the monitor. */
+    fitBlank(id: string, size: { w: number; h: number; }, monitor?: { w: number; h: number; }) {
         const p = data.customPresets.find(x => x.id === id);
-        if (!p || p.setUp || !sizeMismatch(p.client, size)) return;
-        changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, client: { w: size.w, h: size.h }, spots: estimatedPoints(size) } : x) });
+        if (!p || p.setUp || !sizeMismatch(p.client, size) && (!monitor || p.monitor && !sizeMismatch(p.monitor, monitor))) return;
+        const fit = { client: { w: size.w, h: size.h }, spots: estimatedPoints(size), ...monitor && { monitor: { w: monitor.w, h: monitor.h } } };
+        changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, ...fit } : x) });
     },
     renamePreset(id: string, name: string) {
         const clean = name.trim().slice(0, 40);
