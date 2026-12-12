@@ -249,7 +249,7 @@ function openMore(e: React.MouseEvent, p: Preset, own: CustomPreset | null) {
     ));
 }
 
-function openNewMenu(e: React.MouseEvent, size: Size, monitor: Size) {
+function openNewMenu(e: React.MouseEvent, size: Size, monitor: Monitor) {
     ContextMenuApi.openContextMenu(e, () => (
         <Menu.Menu navId="vc-sora-preset-new" onClose={ContextMenuApi.closeContextMenu} aria-label="New preset">
             <Menu.MenuItem id="vc-sora-preset-blank" label="Blank preset" action={() => { AutomationStore.createBlankPreset(size, monitor); }} />
@@ -353,10 +353,10 @@ export function GamePresets() {
                 <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
                 <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>
                 <span style={{ flex: 1 }} />
-                <div style={{ display: "flex", gap: 1 }}>
-                    <Button size="small" disabled={busy} style={{ borderRadius: "8px 0 0 8px" }} onClick={() => { AutomationStore.createBlankPreset(size, shown); }}>New preset</Button>
-                    <Button size="small" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", padding: "0 8px" }} onClick={e => openNewMenu(e, size, shown)}><CHEVRON /></Button>
-                </div>
+                {/* The same button as Configure, in the primary color */}
+                <Button size="small" variant="primary" disabled={busy} onClick={e => openNewMenu(e, size, shown)}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>New preset <CHEVRON /></span>
+                </Button>
             </div>
             {!builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
             {builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />}
