@@ -31,7 +31,7 @@ export interface TourScreen {
     state: State;
     name: string;
     /** The player's turn to get to this screen: the action as the title. None on the screen the setup starts on. */
-    turn?: { title: string; body: string; wait: string; };
+    turn?: { title: string; body: string; wait: string; forMe?: { label: string; clicks: ("PLAY" | LayoutKey)[]; }; };
     /** The card while the setup works on this screen: a fixed title and its jobs, each running then done. */
     progress: { title: string; waiting: string; seen: string; reading: string; read: string; };
     warnings: string[];
@@ -62,7 +62,7 @@ export const SCREENS: TourScreen[] = [
     },
     {
         state: "inGame", name: "Game screen",
-        turn: { title: "Click Play in Roblox", body: "The setup goes on by itself once the game loads. Keep every window closed, so the Roll button shows.", wait: "Waiting for the game" },
+        turn: { title: "Click Play in Roblox", body: "The setup goes on by itself once the game loads. Keep every window closed, so the Roll button shows.", wait: "Waiting for the game", forMe: { label: "Click Play for me", clicks: ["PLAY"] } },
         progress: { title: "Getting the game screen", waiting: "Waiting for the game", seen: "Game loaded", reading: "Reading the game screen", read: "Game screen read" },
         warnings: [],
         parts: ["ROLL_BTN", "INV_BTN"], checks: ["ROLL_AREA", "AUTO_ROLL_AREA", "INVENTORY_BUTTON"],
@@ -70,7 +70,7 @@ export const SCREENS: TourScreen[] = [
     },
     {
         state: "inventory", name: "Inventory",
-        turn: { title: "Open the inventory on the Items tab", body: "It opens on Gears: click Items, then any item, so the amount box and the Use button show.", wait: "Waiting for the Items tab" },
+        turn: { title: "Open the inventory on the Items tab", body: "It opens on Gears: click Items, then any item, so the amount box and the Use button show.", wait: "Waiting for the Items tab", forMe: { label: "Open it for me", clicks: ["INVENTORY_BUTTON", "ITEMS_TAB"] } },
         progress: { title: "Getting the inventory", waiting: "Waiting for the Items tab", seen: "Items tab open", reading: "Reading the inventory", read: "Inventory read" },
         warnings: ["Scroll the item list to the top and leave the search box empty."],
         parts: ["INV_WIN"], checks: ["INVENTORY_TITLE", "ITEMS_TAB", "SEARCH", "SLOT_CLICK", "SLOT_NAME", "SLOT_SECOND", "SELECTED_INFO", "AMOUNT_AREA", "AMOUNT_CLICK", "USE"],
@@ -94,7 +94,7 @@ export const SCREENS: TourScreen[] = [
     },
     {
         state: "buffsOpen", name: "Buff bar, open",
-        turn: { title: "Open the buff bar with its +", body: "Every buff shows when it is open.", wait: "Waiting for the open bar" },
+        turn: { title: "Open the buff bar with its +", body: "Every buff shows when it is open.", wait: "Waiting for the open bar", forMe: { label: "Open it for me", clicks: ["BUFF_PLUS_AREA"] } },
         progress: { title: "Getting the open bar", waiting: "Waiting for the open bar", seen: "Bar open", reading: "Reading the open bar", read: "Open bar read" },
         warnings: [],
         parts: [], checks: ["BUFF_BAR"],

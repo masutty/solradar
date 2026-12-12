@@ -924,7 +924,7 @@ export type WinInputCommand =
     | { op: "reset" | "arm" | "disarm" | "idleInfo"; }
     // byUser: the player started this themselves (the guided setup), so a mouse they moved earlier does not refuse it
     | { op: "info" | "focus" | "maximize"; pid: number; runId?: number; byUser?: true; }
-    | { op: "click"; pid: number; fx: number; fy: number; runId?: number; }
+    | { op: "click"; pid: number; fx: number; fy: number; runId?: number; byUser?: true; }
     | { op: "capture"; pid: number; timeoutMs: number; }
     | { op: "key"; pid: number; vk: number; runId?: number; }
     | { op: "type"; pid: number; text: string; clear: boolean; enter: boolean; runId?: number; }
@@ -1450,6 +1450,18 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
     } catch {
         return { action: "stop" };
     }
+}
+
+/** Brings Discord back to the front, so the player sees how the guided setup ended. Windows may only flash it in the taskbar. */
+export async function focusDiscord(event: IpcMainInvokeEvent): Promise<void> {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    // Windows lets a background app take the front only this way
+    win.setAlwaysOnTop(true);
+    win.focus();
+    win.setAlwaysOnTop(false);
 }
 
 /** Opens the guided setup for steps. Without it, or after anything touched the game, steps are refused. */
@@ -2794,7 +2806,7 @@ function Handle($c) {
     return @{ ok = $true; shown = $p.shown; text = $p.text; detail = $p.detail; ms = $sw.ElapsedMilliseconds }
   }
   $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
-  $byUser = ($c.byUser -eq $true) -and ($c.op -eq 'maximize' -or $c.op -eq 'focus')
+  $byUser = ($c.byUser -eq $true) -and ($c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'click')
   if (-not $look -and -not $byUser -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
   # Next to the UserBack refusal, so no op that sends input to the game can skip it
   if (-not $look -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type')) {

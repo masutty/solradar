@@ -153,31 +153,42 @@ async function steadyMaximized(pid: number): Promise<boolean> {
 export async function runGuidedSetup(target: { id: string; name: string; }, { say = () => { }, only }: { say?: (text: string) => void; only?: "inGame" | "play"; } = {}): Promise<TourResult> {
     if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
     running = true;
-    const fail = (message: string): TourResult => ({ message, preset: null, shots: {}, size: null });
     try {
-        if (routineRun.get().status === "running") return fail("A routine is running. Start the setup when it is done.");
-        const found = await Native.findRobloxProcesses();
-        if (!found.ok) return fail(`Could not list Roblox windows: ${found.error}`);
-        if (found.processes.length > 1) return fail("More than one Roblox is open. Close the others first.");
-        let prep: string[];
-        if (found.processes.length === 1) {
-            // Before the overlay opens: these move the window, which the overlay must not be over
-            const { pid } = found.processes[0];
-            say("Bringing Roblox to the front...");
-            await Native.winInput({ op: "focus", pid, byUser: true });
-            if (!await steadyMaximized(pid)) return fail("Could not maximize Roblox. Maximize it (not full screen), then start again.");
-            prep = ["Roblox in front", "Window maximized"];
-        } else {
-            if (only) return fail("Roblox is not running. Open the game first.");
-            const failed = await openGame(say);
-            if (failed) return fail(failed);
-            prep = ["Game opened", "Window maximized"];
-        }
-        say("The guided setup is open over Roblox.");
-        return await runTour(target, only, prep);
+        return await prepareAndRun(target, say, only);
     } finally {
         running = false;
+        // Roblox was in front for the whole setup, so on one monitor the page with the result is behind it
+        await Native.focusDiscord().catch(() => { });
     }
+}
+
+async function prepareAndRun(target: { id: string; name: string; }, say: (text: string) => void, only: "inGame" | "play" | undefined): Promise<TourResult> {
+    const fail = (message: string): TourResult => ({ message, preset: null, shots: {}, size: null });
+    if (routineRun.get().status === "running") return fail("A routine is running. Start the setup when it is done.");
+    const found = await Native.findRobloxProcesses();
+    if (!found.ok) return fail(`Could not list Roblox windows: ${found.error}`);
+    if (found.processes.length > 1) return fail("More than one Roblox is open. Close the others first.");
+    let prep: string[];
+    if (found.processes.length === 1) {
+        // Before the overlay opens: these move the window, which the overlay must not be over
+        const { pid } = found.processes[0];
+        const info = await Native.winInput({ op: "info", pid });
+        if (info.ok && info.found && !info.minimized) {
+            const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
+            if (info.w >= monitor.w && info.h >= monitor.h) return fail("Roblox is in full screen. Press F11 in Roblox to leave it, then start the setup again.");
+        }
+        say("Bringing Roblox to the front...");
+        await Native.winInput({ op: "focus", pid, byUser: true });
+        if (!await steadyMaximized(pid)) return fail("Could not maximize Roblox. Maximize it (not full screen), then start again.");
+        prep = ["Roblox in front", "Window maximized"];
+    } else {
+        if (only) return fail("Roblox is not running. Open the game first.");
+        const failed = await openGame(say);
+        if (failed) return fail(failed);
+        prep = ["Game opened", "Window maximized"];
+    }
+    say("The guided setup is open over Roblox.");
+    return await runTour(target, only, prep);
 }
 
 async function runTour(target: { id: string; name: string; }, only: "inGame" | "play" | undefined, prep: string[]): Promise<TourResult> {
@@ -259,10 +270,25 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     };
 
     // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
+    // The clicks of a "for me" button. Play is where its color was just found; the others are points of this preset.
+    // The inventory one never clicks a slot: the Use button sits next to it and the points are still estimates.
+    const clickFor = async (keys: ("PLAY" | LayoutKey)[]) => {
+        const all = finalPoints(parts, moved);
+        for (const key of keys) {
+            await guard();
+            const p: Spot | Area = key === "PLAY" ? colors.play[0]?.at ?? { x: 13.9, y: 92.4 } : all[key];
+            const box = p as Area;
+            const at = typeof box.w === "number" ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: p.x, y: p.y };
+            const res = await Native.winInput({ op: "click", pid, fx: at.x, fy: at.y, byUser: true });
+            if (res.purchase) throw new TourStop("A purchase window is open in Roblox, so the setup stopped. Close it with its X. Nothing was saved.");
+            await new Promise(r => setTimeout(r, 900));
+        }
+    };
+
     // A progress card stays up while the setup works. Its Stop is seen by guard().
     let stopped = false;
     const progressCard = (s: TourScreen, jobs: { text: string; done: boolean; }[], waiting = false) => {
-        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack: false, title: s.progress.title, body: null, jobs, waitText: null, canSkip: waiting, warnings: s.state === "menu" ? s.warnings : [], alert: s.alert ?? null })
+        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack: false, title: s.progress.title, body: null, jobs, waitText: null, canSkip: waiting, warnings: [], alert: s.alert ?? null })
             .then(a => { if (a.action === "stop") stopped = true; }, () => { });
     };
 
@@ -275,8 +301,14 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
         let failed: unknown = null;
         const card = first || !s.turn
             ? { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.progress.title, body: null, jobs: [...before, { text: s.progress.waiting, done: false }], waitText: null, canSkip: true, warnings: s.warnings, alert: s.alert ?? null }
-            : { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.turn.title, body: s.turn.body, jobs: null, waitText: s.turn.wait, canSkip: true, warnings: s.warnings, alert: null };
-        void show(card).then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
+            : { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.turn.title, body: s.turn.body, jobs: null, waitText: s.turn.wait, canSkip: true, warnings: s.warnings, alert: null,
+                // Only a player who turned on input automation wants the setup to click for them
+                forMe: settings.store.inputAutomationEnabled ? s.turn.forMe?.label ?? null : null };
+        const ask = () => {
+            answer = null;
+            void show(card).then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
+        };
+        ask();
         let hits = 0;
         away = s.state === "menu";
         for (; ;) {
@@ -286,6 +318,13 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") return "back";
                 if (a.action === "screen-right") break;
+                if (a.action === "forMe" && s.turn?.forMe) {
+                    await clickFor(s.turn.forMe.clicks);
+                    // A click closes the setup to the game for safety, so open it again for the next card
+                    await Native.overlayTourStart();
+                    ask();
+                    continue;
+                }
             }
             hits = await guard() && await sees(s) ? hits + 1 : 0;
             if (hits >= 2) break;

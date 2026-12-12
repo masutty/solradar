@@ -12,7 +12,7 @@ export type TourPoint = { key: string; label: string; x: number; y: number; w?: 
 type Common = { screen: string; progress: string; canBack: boolean; };
 
 export type TourStep = Common & (
-    | { kind: "wait"; title: string; body: string | null; jobs: { text: string; done: boolean; }[] | null; waitText: string | null; canSkip: boolean; warnings: string[]; alert?: string | null; }
+    | { kind: "wait"; title: string; body: string | null; jobs: { text: string; done: boolean; }[] | null; waitText: string | null; canSkip: boolean; forMe?: string | null; warnings: string[]; alert?: string | null; }
     | { kind: "part"; frame: string; title: string; hint: string; example?: string | null; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
     | { kind: "check"; frame: string; question: string; hint?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
     | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
@@ -26,6 +26,7 @@ export type TourAction =
     | { action: "back"; }
     | { action: "stop"; }
     | { action: "screen-right"; }
+    | { action: "forMe"; }
     | { action: "superseded"; };
 
 export function tourPage(): void {
@@ -72,7 +73,7 @@ export function tourPage(): void {
 
     // The balloon: a dark card with a header, text and buttons
     function balloon(_step: any, title: string, lines: (string | HTMLElement)[], buttons: HTMLElement[], size = 16) {
-        const b = mk("div", "position:absolute;width:340px;max-width:44vw;background:#1e1f22;color:#dbdee1;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.55);z-index:20;font:500 13px " + F);
+        const b = mk("div", "position:absolute;width:340px;max-width:44vw;background:#1e1f22;color:#dbdee1;border-radius:10px;padding:" + (tight() ? 10 : 14) + "px;display:flex;flex-direction:column;gap:" + (tight() ? 6 : 10) + "px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.55);z-index:20;font:500 13px " + F);
         b.append(mk("span", "font:700 " + size + "px " + F + ";line-height:1.25;color:#f2f3f5;text-wrap:balance", title));
         for (const l of lines) b.append(typeof l === "string" ? mk("span", "line-height:1.4;text-wrap:pretty", l) : l);
         const row = mk("div", "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px");
@@ -80,8 +81,10 @@ export function tourPage(): void {
         b.append(row);
         return b;
     }
+    // A short window gets tighter cards, so the tallest one still fits above the middle without a scroll bar
+    const tight = () => innerHeight < 760;
     // The plugin's Note boxes: Discord's warning and danger colors on a faint fill with a faint border
-    const note = (t: string, rgb: string, color: string) => mk("span", "display:block;font:500 12px " + F + ";line-height:1.5;padding:8px 12px;border-radius:6px;color:" + color + ";background:rgb(" + rgb + " / 10%);border:1px solid rgb(" + rgb + " / 25%);text-wrap:pretty", t);
+    const note = (t: string, rgb: string, color: string) => mk("span", "display:block;font:500 12px " + F + ";line-height:1.5;padding:" + (tight() ? "4px 10px" : "8px 12px") + ";border-radius:6px;color:" + color + ";background:rgb(" + rgb + " / 10%);border:1px solid rgb(" + rgb + " / 25%);text-wrap:pretty", t);
     const warn = (t: string) => note(t, "240 177 50", "#f0b232");
     const danger = (t: string) => note(t, "242 63 66", "#fa777c");
     // Discord's info blue with a spinner for what runs or is awaited, green with a check for a job done in this card
@@ -220,7 +223,8 @@ export function tourPage(): void {
         const right = btn("The screen is right", "plain", () => finish({ action: "screen-right" }));
         right.style.display = "none";
         if (step.canSkip) setTimeout(() => { right.style.display = ""; }, 15000);
-        const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), right], step.jobs ? 16 : 20);
+        const forMe = step.forMe ? [btn(step.forMe, "plain", () => finish({ action: "forMe" }))] : [];
+        const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), right, ...forMe], step.jobs ? 16 : 20);
         // Top center, clear of the spots where the setup checks that Roblox is not covered
         b.style.left = "50%";
         b.style.top = "1.2%";
