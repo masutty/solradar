@@ -1405,10 +1405,11 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
     };
     if (step.kind === "wait") {
         // The card takes clicks without taking the focus from Roblox. Outside the card the window does not exist for the mouse.
-        const card = await win.webContents.executeJavaScript("window.tourCardRect()", true).catch(() => null) as { x: number; y: number; w: number; h: number; } | null;
+        const card = await win.webContents.executeJavaScript("(r => r && { ...r, dpr: window.devicePixelRatio })(window.tourCardRect())", true).catch(() => null) as { x: number; y: number; w: number; h: number; dpr: number; } | null;
         const stale = gone();
         if (stale) return stale;
-        const zoom = win.webContents.zoomFactor || 1;
+        // The page zoom from the page itself: this Electron has no getZoomFactor, and the zoomFactor property calls it
+        const zoom = card && card.dpr > 0 ? card.dpr / screen.getDisplayMatching(win.getBounds()).scaleFactor : 1;
         win.setFocusable(false);
         if (card) {
             overlayShaped = true;
