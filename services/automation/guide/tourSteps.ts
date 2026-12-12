@@ -35,6 +35,8 @@ export interface TourScreen {
     /** The card while the setup works on this screen: a fixed title and its jobs, each running then done. */
     progress: { title: string; waiting: string; seen: string; reading: string; read: string; };
     warnings: string[];
+    /** Plain text under the title of the first card, when the game was not opened again for the setup. */
+    note?: string;
     /** Shown big and red at the top of the waiting card. */
     alert?: string;
     /** Marked in this order, each with its box already estimated. */
@@ -55,7 +57,8 @@ export const SCREENS: TourScreen[] = [
         state: "menu", name: "Main menu",
         progress: { title: "Getting Roblox ready", waiting: "Waiting for the game menu", seen: "On the game menu", reading: "Reading the Play colors", read: "Play colors saved" },
         alert: "Do not click Play yet. The setup tells you when.",
-        warnings: ["Past the menu already? Leave the game and join again. The setup waits."],
+        warnings: [],
+        note: "Already in the game? Leave it and join again. The setup waits for this menu.",
         parts: [], checks: [],
         // Menu buttons sit at fixed percents of the client. The white Changelogs text reads better than the colored Play.
         detect: () => ({ area: { x: 2.08, y: 81.5, w: 23.44, h: 15.6 }, word: "changelog" }),

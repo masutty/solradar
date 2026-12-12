@@ -324,7 +324,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
         let answer: TourAction | null = null;
         let failed: unknown = null;
         const card = first || !s.turn
-            ? { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.progress.title, body: null, jobs: [...before, { text: s.progress.waiting, done: false }], waitText: null, canSkip: true, warnings: s.warnings, alert: s.alert ?? null }
+            ? { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.progress.title, body: only ? s.note ?? null : null, jobs: [...before, { text: s.progress.waiting, done: false }], waitText: null, canSkip: true, warnings: s.warnings, alert: s.alert ?? null }
             : { kind: "wait" as const, screen: s.name, progress: progressOf(s), canBack, title: s.turn.title, body: s.turn.body, jobs: null, waitText: s.turn.wait, canSkip: true, warnings: s.warnings, alert: null,
                 // Only a player who turned on input automation wants the setup to click for them
                 forMe: settings.store.inputAutomationEnabled ? s.turn.forMe?.label ?? null : null };
