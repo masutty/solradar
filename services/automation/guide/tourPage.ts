@@ -257,7 +257,16 @@ export function tourPage(): void {
         const single = pts.length === 1;
         const lines = [...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : "Drag any mark that is off. Boxes also resize from a corner."];
         const b = balloon(step, step.question, lines, [...backBtn(step), stopBtn(), btn(single ? "Yes, it is in place" : "Yes, all in place", "primary", yes)]);
-        place(b, step.avoid);
+        // One point: keep clear of the mark and its label too, as drawn, so the name stays readable
+        let avoid = step.avoid;
+        if (single && layer.children.length) {
+            const boxes = [...layer.querySelectorAll("*")].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
+            const x0 = Math.min(...boxes.map(r => r.left)), y0 = Math.min(...boxes.map(r => r.top));
+            const x1 = Math.max(...boxes.map(r => r.right)), y1 = Math.max(...boxes.map(r => r.bottom));
+            const pad = 8;
+            avoid = { x: (x0 - pad) / innerWidth * 100, y: (y0 - pad) / innerHeight * 100, w: (x1 - x0 + 2 * pad) / innerWidth * 100, h: (y1 - y0 + 2 * pad) / innerHeight * 100 };
+        }
+        place(b, avoid);
     }
 
     function pixel(step: any) {
