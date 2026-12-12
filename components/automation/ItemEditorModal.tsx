@@ -189,7 +189,7 @@ function ItemEditor({ modalProps, item }: { modalProps: ModalProps; item?: Item;
                                 <span>Advanced: different search text</span>
                             </div>
                             {advanced && (
-                                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginLeft: 9, padding: "12px 14px", borderLeft: "2px solid var(--background-mod-strong)", borderRadius: 4, background: "var(--background-mod-normal)" }}>
+                                <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", borderRadius: 8, background: "var(--background-mod-subtle)", boxShadow: "inset 0 0 0 1px var(--background-mod-strong)" }}>
                                     <span style={descriptionText}>Search text: typed in the inventory search box to find the item. Empty uses the name.</span>
                                     <TextInput value={search} placeholder={shownName || "Heavenly"} onChange={setSearch} />
                                     <span style={descriptionText}>Name to read: the whole name the game shows for the selected item. It must match, or nothing is used. Empty uses the name.</span>

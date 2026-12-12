@@ -20,6 +20,8 @@ import { AutomationStore } from "../../stores/AutomationStore";
 import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
 import { COLORS, descriptionText } from "../ui/styles";
 
+const RETAKE = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
 interface Cell { index: number; view: string; strip: string; }
 type Picked = { png: string; tilePx: number; };
 
@@ -88,13 +90,10 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
             <ModalContent>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 0 16px" }}>
                     <span style={{ ...descriptionText, fontSize: 13 }}>{HINT}</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 32 }}>
-                        <Button size="small" variant="secondary" disabled={!!busy} onClick={take}>Take again</Button>
-                        <span style={{ ...descriptionText, fontSize: 13 }}>{busy ?? "Click the buff you want."}</span>
-                    </div>
+                    <span style={{ ...descriptionText, fontSize: 13, color: COLORS.label, fontWeight: 600 }}>{busy ?? "Click the buff you want."}</span>
                     <div style={{ height: 36, overflowY: "auto", color: COLORS.danger, fontSize: 13 }}>{error}</div>
 
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignContent: "flex-start", height: 350, overflowY: "auto" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignContent: "flex-start", height: 350, overflowY: "auto", padding: 5, margin: -5 }}>
                         {cells.map(c => (
                             <img
                                 key={c.index}
@@ -124,7 +123,11 @@ function BuffPickerModal({ modalProps, done }: { modalProps: ModalProps; done: (
             </ModalContent>
 
             <ModalFooter className="vc-sora-modal-footer">
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, width: "100%" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+                    <Button size="small" variant="secondary" disabled={!!busy} onClick={take}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}><RETAKE />Take again</span>
+                    </Button>
+                    <span style={{ flex: 1 }} />
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
                     <Button
                         size="small"
