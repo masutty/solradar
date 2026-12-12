@@ -130,6 +130,10 @@ async function checkRoblox(p: CustomPreset): Promise<string> {
 
 function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: CustomPreset; onStart: () => void; }) {
     const start = () => { modalProps.onClose(); onStart(); };
+    const [open, setOpen] = React.useState<boolean | null>(null);
+    React.useEffect(() => {
+        void Native.findRobloxProcesses().then(r => setOpen(r.ok && r.processes.length > 0), () => setOpen(false));
+    }, []);
     return (
         <ModalRoot {...modalProps} size={ModalSize.SMALL}>
             <ModalHeader className="vc-sora-modal-header">
@@ -137,14 +141,16 @@ function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: Cu
             </ModalHeader>
             <ModalContent>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 0 16px" }}>
-                    <Paragraph>Roblox opens in {setupServer()}, or comes to the front if it is open, and maximizes itself. The setup then runs over the game, one step at a time.</Paragraph>
+                    <Paragraph>{open
+                        ? `Roblox is open, so your game closes and opens again in ${setupServer()}.`
+                        : `Roblox opens in ${setupServer()}.`} The window maximizes itself and the setup starts on the Play menu, then guides you one step at a time.</Paragraph>
                     <Paragraph>Have at least {MIN_BUFFS} buffs on. It never uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
                 </div>
             </ModalContent>
             <ModalFooter className="vc-sora-modal-footer">
                 <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, width: "100%" }}>
                     <Button size="small" variant="secondary" onClick={modalProps.onClose}>Cancel</Button>
-                    <Button size="small" variant="primary" onClick={start}>Start</Button>
+                    <Button size="small" variant="primary" disabled={open === null} onClick={start}>{open ? "Reopen and start" : "Start"}</Button>
                 </div>
             </ModalFooter>
         </ModalRoot>

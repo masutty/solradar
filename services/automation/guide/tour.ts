@@ -106,8 +106,16 @@ const OPEN_WAIT_MS = 180_000;
 async function openGame(say: (text: string) => void): Promise<string | null> {
     const before = await Native.findRobloxProcesses().catch(() => null);
     const old = new Set(before?.ok ? before.processes.map(p => p.pid) : []);
+    if (old.size) {
+        say("Closing your game...");
+        await closeGame({ graceful: true });
+        // A second Roblox next to the old one fails the start checks, so the old one must be gone first
+        if (!await gone(old, 10_000)) {
+            await closeGame();
+            if (!await gone(old, 5000)) return "Could not close Roblox. Close it, then start the setup again.";
+        }
+    }
     say(`Opening the game in ${setupServer()}...`);
-    await closeGame({ graceful: true });
     const link = settings.store.privateServerLink?.trim();
     if (link) await joinLink(link);
     else await joinSolsPublicServer();
@@ -120,6 +128,8 @@ async function openGame(say: (text: string) => void): Promise<string | null> {
         const pid = fresh[0].pid;
         const info = await Native.winInput({ op: "info", pid });
         if (!info.ok || !info.found || info.minimized) continue;
+        const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
+        if (!info.maximized && info.w >= monitor.w && info.h >= monitor.h) return "Roblox opened in full screen. Press F11 in Roblox to leave it, then start the setup again.";
         if (!info.maximized) {
             say("Maximizing Roblox...");
             await Native.winInput({ op: "maximize", pid, byUser: true });
@@ -129,6 +139,15 @@ async function openGame(say: (text: string) => void): Promise<string | null> {
         return null;
     }
     return "Roblox did not open in 3 minutes. Open the game, maximize it, then start the setup again.";
+}
+
+async function gone(pids: Set<number>, ms: number): Promise<boolean> {
+    for (const until = Date.now() + ms; Date.now() < until;) {
+        const found = await Native.findRobloxProcesses().catch(() => null);
+        if (found?.ok && !found.processes.some(p => pids.has(p.pid))) return true;
+        await new Promise(r => setTimeout(r, 1000));
+    }
+    return false;
 }
 
 async function steadyMaximized(pid: number): Promise<boolean> {
@@ -147,8 +166,8 @@ async function steadyMaximized(pid: number): Promise<boolean> {
 }
 
 /**
- * Runs the guided setup on preset `target`. Roblox is brought to the front and maximized first, or opened when it is not running,
- * so the player never has to race to it. With `only`, just that color set is read again.
+ * Runs the guided setup on preset `target`. The game is opened (again, when it is open) and maximized first, so it starts on
+ * the Play menu and the player never has to race to it. With `only`, just that color set is read again on the open game.
  */
 export async function runGuidedSetup(target: { id: string; name: string; }, { say = () => { }, only }: { say?: (text: string) => void; only?: "inGame" | "play"; } = {}): Promise<TourResult> {
     if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
@@ -168,24 +187,28 @@ async function prepareAndRun(target: { id: string; name: string; }, say: (text: 
     const found = await Native.findRobloxProcesses();
     if (!found.ok) return fail(`Could not list Roblox windows: ${found.error}`);
     if (found.processes.length > 1) return fail("More than one Roblox is open. Close the others first.");
-    let prep: string[];
-    if (found.processes.length === 1) {
-        // Before the overlay opens: these move the window, which the overlay must not be over
-        const { pid } = found.processes[0];
+    const pid = found.processes[0]?.pid;
+    if (pid !== undefined) {
+        // Roblox keeps full screen when it opens again, so refuse before closing anything
         const info = await Native.winInput({ op: "info", pid });
-        if (info.ok && info.found && !info.minimized) {
+        if (info.ok && info.found && !info.minimized && !info.maximized) {
             const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
             if (info.w >= monitor.w && info.h >= monitor.h) return fail("Roblox is in full screen. Press F11 in Roblox to leave it, then start the setup again.");
         }
+    }
+    let prep: string[];
+    if (!only) {
+        // The setup starts on the Play menu, and a game that is open may be past it, so it always opens the game again
+        const failed = await openGame(say);
+        if (failed) return fail(failed);
+        prep = [pid !== undefined ? "Game opened again" : "Game opened", "Window maximized"];
+    } else {
+        if (pid === undefined) return fail("Roblox is not running. Open the game first.");
+        // Before the overlay opens: these move the window, which the overlay must not be over
         say("Bringing Roblox to the front...");
         await Native.winInput({ op: "focus", pid, byUser: true });
         if (!await steadyMaximized(pid)) return fail("Could not maximize Roblox. Maximize it (not full screen), then start again.");
         prep = ["Roblox in front", "Window maximized"];
-    } else {
-        if (only) return fail("Roblox is not running. Open the game first.");
-        const failed = await openGame(say);
-        if (failed) return fail(failed);
-        prep = ["Game opened", "Window maximized"];
     }
     say("The guided setup is open over Roblox.");
     return await runTour(target, only, prep);
