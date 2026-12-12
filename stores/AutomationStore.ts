@@ -341,6 +341,12 @@ export const AutomationStore = {
         changePresets({ ...data, customPresets: [...data.customPresets, p] });
         return p.id;
     },
+    /** A preset not set up yet follows the window size: it takes this size and the points estimated for it. */
+    fitBlank(id: string, size: { w: number; h: number; }) {
+        const p = data.customPresets.find(x => x.id === id);
+        if (!p || p.setUp || !sizeMismatch(p.client, size)) return;
+        changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, client: { w: size.w, h: size.h }, spots: estimatedPoints(size) } : x) });
+    },
     renamePreset(id: string, name: string) {
         const clean = name.trim().slice(0, 40);
         if (!clean) return;

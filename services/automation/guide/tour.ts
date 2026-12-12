@@ -100,6 +100,7 @@ async function runTour(target: { id: string; name: string; }): Promise<TourResul
     const start = await startChecks();
     if (typeof start === "string") return { message: start, preset: null, shots: {}, size: null };
     const { pid, rect } = start;
+    AutomationStore.fitBlank(target.id, rect);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
     if (chosen && sizeMismatch(chosen.client, rect)) return { message: `${chosen.name} is for ${chosen.client.w}x${chosen.client.h}, but Roblox is ${rect.w}x${rect.h}. Make a preset for this size instead.`, preset: null, shots: {}, size: null };
     await Native.overlayTourStart();

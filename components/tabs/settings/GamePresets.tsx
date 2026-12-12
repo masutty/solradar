@@ -143,7 +143,7 @@ const CHEVRON = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidde
 const DOTS = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" /><circle cx="19" cy="12" r="2" fill="currentColor" /></svg>;
 const PENCIL = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" strokeWidth="2" fill="none" strokeLinejoin="round" /></svg>;
 
-const plain: React.CSSProperties = { background: "transparent", border: 0, padding: 0, cursor: "pointer", color: "var(--interactive-normal)", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4 };
+const plain: React.CSSProperties = { background: "transparent", border: 0, padding: 0, cursor: "pointer", color: "var(--text-muted)", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4 };
 
 function Radio({ on, disabled, label, onClick }: { on: boolean; disabled?: boolean; label: string; onClick: () => void; }) {
     return (
@@ -153,15 +153,17 @@ function Radio({ on, disabled, label, onClick }: { on: boolean; disabled?: boole
             aria-label={label}
             disabled={disabled}
             onClick={onClick}
-            style={{ ...plain, flexShrink: 0, width: 20, height: 20, borderRadius: "50%", boxSizing: "border-box", border: `2px solid ${on ? "var(--brand-500)" : "var(--interactive-normal)"}`, boxShadow: on ? "inset 0 0 0 3px var(--background-base-low, #313338), inset 0 0 0 10px var(--brand-500)" : "none", opacity: disabled ? 0.4 : 1, cursor: disabled ? "not-allowed" : "pointer" }}
-        />
+            style={{ ...plain, flexShrink: 0, width: 20, height: 20, borderRadius: "50%", boxSizing: "border-box", border: `2px solid ${on ? "var(--brand-500)" : "var(--text-muted)"}`, opacity: disabled ? 0.4 : 1, cursor: disabled ? "not-allowed" : "pointer" }}
+        >
+            {on && <span style={{ width: 10, height: 10, borderRadius: "50%", background: "var(--brand-500)" }} />}
+        </button>
     );
 }
 
 function Name({ p }: { p: Preset & { id?: string; }; }) {
     const [editing, setEditing] = React.useState(false);
     const [hover, setHover] = React.useState(false);
-    const text: React.CSSProperties = { color: "var(--header-primary)", fontSize: 15, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+    const text: React.CSSProperties = { color: "var(--text-default)", fontSize: 15, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
     if (!p.id) return <span style={text}>{p.name}</span>;
     if (editing) {
         const done = (v: string) => { AutomationStore.renamePreset(p.id!, v); setEditing(false); };
@@ -173,14 +175,14 @@ function Name({ p }: { p: Preset & { id?: string; }; }) {
                 aria-label="Preset name"
                 onBlur={e => done(e.currentTarget.value)}
                 onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setEditing(false); }}
-                style={{ height: 28, width: 260, padding: "0 8px", borderRadius: 4, border: 0, outline: "2px solid var(--text-link)", background: "var(--input-background, #1e1f22)", color: "var(--text-normal)", fontSize: 15 }}
+                style={{ height: 28, width: 260, padding: "0 8px", borderRadius: 4, border: 0, outline: "2px solid var(--text-link)", background: "var(--background-mod-strong)", color: "var(--text-default)", fontSize: 15 }}
             />
         );
     }
     return (
         <button onClick={() => setEditing(true)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} title="Rename" style={{ ...plain, justifyContent: "flex-start", gap: 6, maxWidth: "100%", minWidth: 0 }}>
             <span style={text}>{p.name}</span>
-            <span style={{ color: "var(--interactive-normal)", opacity: hover ? 1 : 0, display: "flex" }}><PENCIL /></span>
+            <span style={{ color: "var(--text-muted)", opacity: hover ? 1 : 0, display: "flex" }}><PENCIL /></span>
         </button>
     );
 }
@@ -303,15 +305,17 @@ export function GamePresets() {
     };
 
     const builtin = builtinFor(size);
-    const here = customPresets.filter(p => !sizeMismatch(p.client, size));
-    const elsewhere = customPresets.filter(p => sizeMismatch(p.client, size));
+    // A preset not set up yet takes the window size when it is configured, so it shows with this size
+    const fits = (p: CustomPreset) => !p.setUp || !sizeMismatch(p.client, size);
+    const here = customPresets.filter(fits);
+    const elsewhere = customPresets.filter(p => !fits(p));
     const usedOwn = here.find(p => p.inUse && p.setUp) ?? null;
 
     return (
         <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ color: "var(--header-secondary)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
-                <span title="Your Roblox window size" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-normal)", fontVariantNumeric: "tabular-nums" }}>{sizeText(size)}</span>
+                <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
+                <span title="Your Roblox window size" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(size)}</span>
                 <span style={{ flex: 1 }} />
                 <div style={{ display: "flex", gap: 1 }}>
                     <Button size="small" disabled={busy} style={{ borderRadius: "8px 0 0 8px" }} onClick={() => { AutomationStore.createBlankPreset(size); }}>New preset</Button>
@@ -327,7 +331,7 @@ export function GamePresets() {
                 </button>
             )}
             {others && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} showRadio={false} />)}
-            {notice && <span style={{ ...descriptionText, fontSize: 13, marginTop: 12, color: "var(--text-normal)" }}>{notice}</span>}
+            {notice && <span style={{ ...descriptionText, fontSize: 13, marginTop: 12, color: "var(--text-default)" }}>{notice}</span>}
             {pictures && lastTour() && (
                 <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
                     <span style={{ ...descriptionText, flex: 1 }}>Saves the 5 screens of this setup and the preset into a folder in Downloads, so the next version can ship this preset.</span>

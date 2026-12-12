@@ -125,8 +125,7 @@ async function tick() {
  */
 export async function editPointsOnScreen(presetId: string, single?: LayoutKey): Promise<string> {
     if (routineRun.get().status === "running") return "A routine is running. Edit the points when it is done.";
-    const preset = AutomationStore.get().customPresets.find(p => p.id === presetId);
-    if (!preset) return "That preset is gone.";
+    if (!AutomationStore.get().customPresets.some(p => p.id === presetId)) return "That preset is gone.";
     const found = await Native.findRobloxProcesses();
     if (!found.ok || !found.processes.length) return "Roblox is not running.";
     const info = await Native.winInput({ op: "info", pid: found.processes[0].pid });
@@ -135,6 +134,9 @@ export async function editPointsOnScreen(presetId: string, single?: LayoutKey): 
 
     const size = { w: info.w, h: info.h };
     AutomationStore.noteSize(size);
+    AutomationStore.fitBlank(presetId, size);
+    const preset = AutomationStore.get().customPresets.find(p => p.id === presetId);
+    if (!preset) return "That preset is gone.";
     if (sizeMismatch(preset.client, size)) return `${preset.name} is for ${preset.client.w}x${preset.client.h}, but Roblox is ${size.w}x${size.h}. Maximize Roblox, or make a preset for this size.`;
     const points = LAYOUT_KEYS.map(key => ({ key, label: LAYOUT_POINTS[key].label, guessed: false, ...POINT_INFO[key], ...preset.spots[key] }));
 
