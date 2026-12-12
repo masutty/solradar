@@ -354,7 +354,7 @@ export const AutomationStore = {
         if (!clean) return;
         changePresets({ ...data, customPresets: data.customPresets.map(p => p.id === id ? { ...p, name: clean } : p) });
     },
-    /** Saves new points into a preset. A preset set up for the first time is used for its size. */
+    /** Saves new points into a preset. It stays in use, or not in use, as it was: the player picks the preset to use. */
     savePresetPoints(id: string, spots: CustomPreset["spots"], enterGame?: CustomPreset["enterGame"], fit?: { client: { w: number; h: number; }; monitor: { w: number; h: number; }; }) {
         const p = data.customPresets.find(x => x.id === id);
         if (!p) return;
@@ -362,7 +362,7 @@ export const AutomationStore = {
         // A whole new set of points is for the window it was taken on
         if (fit) Object.assign(next, { client: { w: fit.client.w, h: fit.client.h }, monitor: { w: fit.monitor.w, h: fit.monitor.h } });
         if (enterGame) next.enterGame = clone(enterGame);
-        changePresets({ ...data, customPresets: withSaved(data.customPresets, next, !p.setUp || p.inUse) });
+        changePresets({ ...data, customPresets: withSaved(data.customPresets, next, false) });
     },
     /** A copy of any preset, not in use. Returns its id. */
     duplicatePreset(p: Preset): string {

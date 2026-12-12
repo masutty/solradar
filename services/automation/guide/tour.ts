@@ -471,7 +471,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                     await findColors(SCREENS.find(x => x.state === (bad === "play" ? "menu" : "inGame"))!, bad, false);
                     continue;
                 }
-                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for your ${monitor.w}x${monitor.h} monitor is set. Save to keep them in this preset and use it now.${takesOver(size, target.id)}`, name: target.name, warnings: saveWarnings(target.id), problems });
+                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for your ${monitor.w}x${monitor.h} monitor is set. Save to keep them in this preset.`, name: target.name, warnings: saveWarnings(target.id), problems });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
                 if (a.action !== "save") continue;
@@ -481,9 +481,8 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                 const id = own ? target.id : AutomationStore.createBlankPreset(size, monitor);
                 AutomationStore.savePresetPoints(id, spots, enterGame, { client: size, monitor });
                 AutomationStore.renamePreset(id, a.name);
-                AutomationStore.useCustomPreset(id);
                 preset = AutomationStore.get().customPresets.find(p => p.id === id) ?? null;
-                message = `Saved ${a.name.trim() || target.name} for your ${monitor.w}x${monitor.h} monitor and it is in use.`;
+                message = `Saved ${preset?.name ?? target.name} for your ${monitor.w}x${monitor.h} monitor.${preset?.inUse ? "" : " Select it in the list to use it."}`;
                 i++;
             }
         }
@@ -506,12 +505,6 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
 function saveWarnings(targetId: string): string[] {
     const own = AutomationStore.get().customPresets.find(p => p.id === targetId);
     return own?.setUp ? [`Replaces every point saved in ${own.name}.`] : [];
-}
-
-// The preset this one takes over from, said as plain text
-function takesOver(size: Size, targetId: string): string {
-    const current = AutomationStore.customPresetFor(size);
-    return current && current.id !== targetId ? ` ${current.name} stays in your presets, not in use.` : "";
 }
 
 /** Saves the pictures and the preset of the last guided setup into Downloads, laid out for tools/presets. */

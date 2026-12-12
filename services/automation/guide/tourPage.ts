@@ -352,7 +352,7 @@ export function tourPage(): void {
         const lines: (string | HTMLElement)[] = [step.body, mk("span", "font:700 11px " + F + ";color:#949ba4;text-transform:uppercase;letter-spacing:.05em", "Preset name"), input];
         lines.push(...step.warnings.map(warn));
         for (const p of step.problems) lines.push(mk("span", "line-height:1.4;color:#f87171", "✕ " + p));
-        const save = btn("Save and use it", "primary", () => { if (input.value.trim()) finish({ action: "save", name: input.value.trim() }); });
+        const save = btn("Save", "primary", () => { if (input.value.trim()) finish({ action: "save", name: input.value.trim() }); });
         if (step.problems.length) { save.disabled = true; save.style.opacity = ".5"; save.style.cursor = "not-allowed"; }
         input.oninput = () => { save.disabled = !input.value.trim() || step.problems.length > 0; };
         const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), save]);

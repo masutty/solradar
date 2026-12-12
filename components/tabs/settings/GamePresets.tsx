@@ -319,6 +319,7 @@ export function GamePresets() {
         guided: p => confirmGuided(p, () => void run(async () => {
             const res = await runGuidedSetup({ id: p.id, name: p.name }, { say: setNotice });
             setPictures(isTester() && Object.keys(res.shots).length > 0);
+            if (res.preset) showToast({ text: res.preset.inUse ? `Saved ${res.preset.name}.` : `Saved ${res.preset.name}. Select it to use it.`, variant: "success" });
             if (res.size) setSize(res.size);
             return res.message;
         })),
