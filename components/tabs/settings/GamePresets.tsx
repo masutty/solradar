@@ -353,10 +353,11 @@ export function GamePresets() {
                 <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
                 <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>
                 <span style={{ flex: 1 }} />
-                {/* The same button as Configure, in the primary color */}
-                <Button size="small" variant="primary" disabled={busy} onClick={e => openNewMenu(e, size, shown)}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>New preset <CHEVRON /></span>
-                </Button>
+                {/* Two buttons joined, sized like Configure. The chevron drops the small button's 60px minimum width. */}
+                <div style={{ display: "flex", gap: 1 }}>
+                    <Button size="small" variant="primary" disabled={busy} style={{ borderRadius: "8px 0 0 8px" }} onClick={() => { AutomationStore.createBlankPreset(size, shown); }}>New preset</Button>
+                    <Button size="small" variant="primary" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", minWidth: 0, padding: "3px 8px" }} onClick={e => openNewMenu(e, size, shown)}><CHEVRON /></Button>
+                </div>
             </div>
             {!builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
             {builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />}
