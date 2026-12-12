@@ -261,7 +261,7 @@ export function tourPage(): void {
         f.style.cursor = "crosshair";
         f.onpointerdown = e => { at = { x: r2(e.clientX / innerWidth * 100), y: r2(e.clientY / innerHeight * 100) }; draw(); };
         draw();
-        const b = balloon(step, step.title, [step.hint, "Click the spot on the picture, then Use this spot."], [...backBtn(step), stopBtn(), btn("Use this spot", "primary", () => finish({ action: "pixel", at }))]);
+        const b = balloon(step, step.title, [step.hint, "This is a still picture of the game. Click the spot on it, then Use this spot."], [...backBtn(step), stopBtn(), btn("Use this spot", "primary", () => finish({ action: "pixel", at }))]);
         place(b, { x: at.x - 3, y: at.y - 3, w: 6, h: 6 });
     }
 

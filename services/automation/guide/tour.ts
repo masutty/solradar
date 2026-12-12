@@ -25,6 +25,7 @@ import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourSc
 const logger = new Logger("SolRadar:Guide");
 
 const POLL_MS = 700;
+const SETTLE_MS = 1200;
 const ROLL_SEEDS = { inGame: ["the potion of the inventory button", "the first l of Roll"], play: ["the thick stroke of the P of Play", "the black inside of the Play button"] };
 
 type Rect = { x: number; y: number; w: number; h: number; };
@@ -241,6 +242,8 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
             await new Promise(r => setTimeout(r, POLL_MS));
         }
         away = false;
+        // The game fades its screens in, so a picture taken at once can hold grey where white comes
+        await new Promise(r => setTimeout(r, SETTLE_MS));
         await guard();
         shots[s.state] = await capture();
         return "next";
@@ -255,12 +258,19 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
     // A set that also matched another screen is picked by hand the next time
     const byHand = { inGame: false, play: false };
     const findColors = async (s: TourScreen, set: "inGame" | "play", canBack: boolean): Promise<"next" | "back"> => {
-        const shot = shots[s.state]!;
+        let shot = shots[s.state]!;
         const seeds = saved?.[set].length === 2 ? saved[set].map(c => c.at) : colorSeeds(parts)[set];
         const near = (p: Spot, d: number): Area => ({ x: p.x - d, y: p.y - d, w: 2 * d, h: 2 * d });
         const within = set === "inGame" ? [parts.INV_BTN, parts.ROLL_BTN] : [near(seeds[0], 2), near(seeds[1], 2)];
         const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_TEXT, BLACK];
-        const found: (PixelCheck | null)[] = seeds.map((seed, i) => byHand[set] ? null : findSteadyPixel(shot.frame, seed, within[i], wants[i]));
+        const search = () => seeds.map((seed, i) => byHand[set] ? null : findSteadyPixel(shot.frame, seed, within[i], wants[i]));
+        let found: (PixelCheck | null)[] = search();
+        // Not found on the picture: the screen was maybe still fading in, so look at the game again once before asking
+        if (!byHand[set] && found.some(f => !f)) {
+            await guard();
+            shot = shots[s.state] = await capture();
+            found = search();
+        }
         for (let i = 0; i < found.length; i++) {
             const base = `Click ${ROLL_SEEDS[set][i]}. Pick the middle of a thick stroke, where the color does not change.`;
             let hint = byHand[set] ? "The colors found also show on another screen. " + base : base;
@@ -269,7 +279,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") return "back";
                 if (a.action !== "pixel") continue;
-                found[i] = findSteadyPixel(shot.frame, a.at, near(a.at, 0.4), wants[i]);
+                found[i] = findSteadyPixel(shot.frame, a.at, near(a.at, 0.8), wants[i]);
                 hint = "That spot is not the right color, or its color changes around it. " + base;
             }
         }
