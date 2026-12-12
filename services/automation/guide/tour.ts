@@ -18,7 +18,7 @@ import { routineRun } from "../RoutineRunState";
 import { colorSeeds, finalPoints, PART_POINTS, type Parts, partPreview } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
 import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
-import { REFS } from "./refs";
+import { PART_REFS, REFS } from "./refs";
 import type { TourAction, TourPoint, TourStep } from "./tourPage";
 import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
 
@@ -304,7 +304,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
                 i = await waitFor(step.s, canBack) === "back" ? backFrom(i) : i + 1;
             } else if (step.t === "part") {
                 const t = PART_TEXT[step.part];
-                const a = await show({ kind: "part", screen: step.s.name, progress: progressOf(step.s), canBack, frame: shots[step.s.state]!.png, title: t.title, hint: t.hint, box: parts[step.part], preview: partPreview(step.part) });
+                const a = await show({ kind: "part", screen: step.s.name, progress: progressOf(step.s), canBack, frame: shots[step.s.state]!.png, title: t.title, hint: t.hint, example: PART_REFS[step.part], box: parts[step.part], preview: partPreview(step.part) });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
                 if (a.action !== "yes") continue;

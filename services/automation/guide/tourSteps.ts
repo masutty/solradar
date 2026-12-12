@@ -15,7 +15,7 @@ export const MIN_BUFFS = 8;
 export const PART_TEXT: Record<PartKey, { title: string; hint: string; }> = {
     ROLL_BTN: { title: "Box the Roll button", hint: "Edge to edge on its frame, the corner marks included. Not the counter under it." },
     INV_BTN: { title: "Box the inventory button", hint: "The button with the potion icon on the left, edge to edge on its frame." },
-    INV_WIN: { title: "Box the inventory window", hint: "On its outer frame, from the top-left corner mark to the bottom-right one. Everything inside comes from this box." },
+    INV_WIN: { title: "Box the inventory window", hint: "From the line under the Inventory title to the bottom-right corner. Leave the title bar out. Everything inside comes from this box." },
     BUFF_TILE: { title: "Box the rightmost buff", hint: "Edge to edge on the last buff at the bottom right. Its size sets the spacing of the buffs and where the + sits." },
 };
 
@@ -24,7 +24,7 @@ export const POINT_LABELS: Record<LayoutKey, string> = {
     ROLL_AREA: "Roll text", AUTO_ROLL_AREA: "Auto roll button", INVENTORY_BUTTON: "Inventory click",
     INVENTORY_TITLE: "Title", ITEMS_TAB: "Items tab", SEARCH: "Search", SLOT_CLICK: "First slot", SLOT_NAME: "Slot name",
     SLOT_SECOND: "Second slot", SELECTED_INFO: "Item description, first line", AMOUNT_AREA: "Amount box", AMOUNT_CLICK: "Amount click",
-    USE: "Use (never clicked)", BUFF_FIRST: "Rightmost buff", BUFF_PLUS_AREA: "+ button", BUFF_BAR: "Open buff bar",
+    USE: "Use button", BUFF_FIRST: "Rightmost buff", BUFF_PLUS_AREA: "+ button", BUFF_BAR: "Open buff bar",
 };
 
 export interface TourScreen {

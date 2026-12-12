@@ -13,7 +13,7 @@ type Common = { screen: string; progress: string; canBack: boolean; };
 
 export type TourStep = Common & (
     | { kind: "wait"; title: string; how: string; warnings: string[]; alert?: string | null; ref: string | null; }
-    | { kind: "part"; frame: string; title: string; hint: string; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
+    | { kind: "part"; frame: string; title: string; hint: string; example?: string | null; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
     | { kind: "check"; frame: string; question: string; hint?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
     | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
     | { kind: "end"; title: string; body: string; name: string; warnings: string[]; problems: string[]; }
@@ -201,7 +201,9 @@ export function tourPage(): void {
         root().append(layer);
         const d = dragger((dx, dy, kind) => { moveBox(box, dx, dy, kind); draw(); });
         cleanup = d.stop;
-        const b = balloon(step, step.title, [step.hint, "Drag the box or pull a corner. The small marks follow it."], [...backBtn(step), stopBtn(), btn("Yes, it is boxed", "primary", () => finish({ action: "yes", box: { x: r2(box.x), y: r2(box.y), w: r2(box.w), h: r2(box.h) } }))]);
+        const example = step.example ? [mk("img", "display:block;max-width:100%;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement] : [];
+        if (example[0]) (example[0] as HTMLImageElement).src = "data:image/jpeg;base64," + step.example;
+        const b = balloon(step, step.title, [...example, step.hint, "Drag the box or pull a corner. The small marks follow it."], [...backBtn(step), stopBtn(), btn("Yes, it is boxed", "primary", () => finish({ action: "yes", box: { x: r2(box.x), y: r2(box.y), w: r2(box.w), h: r2(box.h) } }))]);
         function draw() {
             layer.replaceChildren(boxEl(box, "#ffffff", d.grab, null, true));
             for (const p of step.preview) {
