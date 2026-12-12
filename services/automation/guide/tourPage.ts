@@ -34,6 +34,7 @@ export function tourPage(): void {
     let done: ((a: any) => void) | null = null;
     let cleanup: (() => void) | null = null;
     let card: HTMLElement | null = null;
+    let inset: { top: number; left: number; bottom: number; right: number; } | null = null;
 
     const mk = (tag: string, css?: string, text?: string) => {
         const e = document.createElement(tag);
@@ -91,14 +92,17 @@ export function tourPage(): void {
     function place(b: HTMLElement, avoid: { x: number; y: number; w: number; h: number; } | null) {
         root().append(b);
         const W = innerWidth, H = innerHeight, r = b.getBoundingClientRect(), m = 16;
-        if (!avoid) { b.style.left = (W - r.width) / 2 + "px"; b.style.top = H * 0.12 + "px"; return; }
+        // Room hidden by the taskbar or off the screen does not count
+        const io = inset ?? { top: 0, left: 0, bottom: 0, right: 0 };
+        const minX = 8 + io.left, minY = 8 + io.top, maxX = W - r.width - 8 - io.right, maxY = H - r.height - 8 - io.bottom;
+        if (!avoid) { b.style.left = clamp((W - r.width) / 2, minX, maxX) + "px"; b.style.top = clamp(H * 0.12, minY, maxY) + "px"; return; }
         const ax = avoid.x / 100 * W, ay = avoid.y / 100 * H, aw = avoid.w / 100 * W, ah = avoid.h / 100 * H;
         const spots = [
             [ax + aw + m, ay + ah / 2 - r.height / 2], [ax - m - r.width, ay + ah / 2 - r.height / 2],
             [ax + aw / 2 - r.width / 2, ay - m - r.height], [ax + aw / 2 - r.width / 2, ay + ah + m],
         ];
         // Each side, pushed inside the window. The first that still leaves the box free wins, so a box in a corner keeps the card beside it
-        const inside = spots.map(([x, y]) => [clamp(x, 8, W - r.width - 8), clamp(y, 8, H - r.height - 8)]);
+        const inside = spots.map(([x, y]) => [clamp(x, minX, maxX), clamp(y, minY, maxY)]);
         const free = (x: number, y: number) => x + r.width <= ax - 4 || x >= ax + aw + 4 || y + r.height <= ay - 4 || y >= ay + ah + 4;
         const [x, y] = inside.find(([x, y]) => free(x, y)) ?? inside[0];
         b.style.left = x + "px";
@@ -213,6 +217,8 @@ export function tourPage(): void {
         }
         draw();
         place(b, box);
+        // The picture adds height once it loads, so place the card again then
+        if (example[0]) (example[0] as HTMLImageElement).onload = () => { if (b.isConnected) place(b, box); };
     }
 
     function check(step: any) {
@@ -300,6 +306,8 @@ export function tourPage(): void {
         setTimeout(() => input.focus(), 50);
     }
 
+    // Escape always stops, even when a card ends up where it cannot be clicked
+    addEventListener("keydown", e => { if (e.key === "Escape" && done) finish({ action: "stop" }); });
     w.tour = (step: any) => new Promise(res => {
         if (done) finish({ action: "superseded" });
         root().replaceChildren();
@@ -310,6 +318,7 @@ export function tourPage(): void {
             document.head.append(s);
         }
         done = res;
+        inset = step.inset ?? null;
         ({ wait, part, check, pixel, end } as any)[step.kind](step);
     });
     w.tourCardRect = () => {

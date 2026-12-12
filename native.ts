@@ -1398,7 +1398,13 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
     if (win.isDestroyed()) return { action: "stop" };
     overlayTouring = true;
     const hwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString();
-    const result = win.webContents.executeJavaScript(`window.tour(${JSON.stringify(step)})`, true) as Promise<TourAction>;
+    // The part of the window under the taskbar or off the screen, so the page keeps its card out of it
+    const bounds = win.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
+    const inset = {
+        top: Math.max(0, area.y - bounds.y), left: Math.max(0, area.x - bounds.x),
+        bottom: Math.max(0, bounds.y + bounds.height - (area.y + area.height)), right: Math.max(0, bounds.x + bounds.width - (area.x + area.width)),
+    };
+    const result = win.webContents.executeJavaScript(`window.tour(${JSON.stringify({ ...step, inset })})`, true) as Promise<TourAction>;
     const catches = async () => {
         const res = await queueInput({ op: "overlayCatch", hwnd }, true);
         return res.ok && typeof res.exStyle === "number" && (res.exStyle & 0x80020) === 0;
