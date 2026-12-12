@@ -304,6 +304,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             const at = typeof box.w === "number" ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: p.x, y: p.y };
             const res = await Native.winInput({ op: "click", pid, fx: at.x, fy: at.y, byUser: true });
             if (res.purchase) throw new TourStop("A purchase window is open in Roblox, so the setup stopped. Close it with its X. Nothing was saved.");
+            if (!res.ok || res.userBack || res.userMoved) throw new TourStop(`Could not click in Roblox${res.error ? `: ${res.error}` : ""}. Nothing was saved.`);
             await new Promise(r => setTimeout(r, 900));
         }
     };

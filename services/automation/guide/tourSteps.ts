@@ -62,8 +62,8 @@ export const SCREENS: TourScreen[] = [
     },
     {
         state: "inGame", name: "Game screen",
-        turn: { title: "Click Play in Roblox", body: "The setup goes on by itself once the game loads. Keep every window closed, so the Roll button shows.", wait: "Waiting for the game", forMe: { label: "Click Play for me", clicks: ["PLAY"] } },
-        progress: { title: "Getting the game screen", waiting: "Waiting for the game", seen: "Game loaded", reading: "Reading the game screen", read: "Game screen read" },
+        turn: { title: "Click Play in Roblox", body: "The setup goes on by itself once the game loads. Keep every window closed, so the Roll button shows.", wait: "Waiting until you load into the game", forMe: { label: "Click Play for me", clicks: ["PLAY"] } },
+        progress: { title: "Getting the game screen", waiting: "Waiting until you load into the game", seen: "Game loaded", reading: "Reading the game screen", read: "Game screen read" },
         warnings: [],
         parts: ["ROLL_BTN", "INV_BTN"], checks: ["ROLL_AREA", "AUTO_ROLL_AREA", "INVENTORY_BUTTON"],
         detect: parts => ({ area: clip(parts.ROLL_BTN), word: "roll" }),

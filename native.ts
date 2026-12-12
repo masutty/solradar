@@ -2815,7 +2815,7 @@ function Handle($c) {
   }
   # A snapshot only focuses and parks the cursor, so it runs no purchase check, but once a purchase window was seen it is refused like any input
   if (-not $look -and $c.op -eq 'snapshot' -and [W]::PurchaseSeen) { return @{ ok = $true; purchase = $true; detail = 'a purchase window was seen earlier in this run' } }
-  if (-not $look -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
+  if (-not $look -and -not $byUser -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
   if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
   return $res
