@@ -922,7 +922,8 @@ export type OcrVariant = { prep: "none" | "invert" | "stretch"; scale: number; }
 
 export type WinInputCommand =
     | { op: "reset" | "arm" | "disarm" | "idleInfo"; }
-    | { op: "info" | "focus" | "maximize"; pid: number; runId?: number; }
+    // byUser: the player started this themselves (the guided setup), so a mouse they moved earlier does not refuse it
+    | { op: "info" | "focus" | "maximize"; pid: number; runId?: number; byUser?: true; }
     | { op: "click"; pid: number; fx: number; fy: number; runId?: number; }
     | { op: "capture"; pid: number; timeoutMs: number; }
     | { op: "key"; pid: number; vk: number; runId?: number; }
@@ -2793,7 +2794,8 @@ function Handle($c) {
     return @{ ok = $true; shown = $p.shown; text = $p.text; detail = $p.detail; ms = $sw.ElapsedMilliseconds }
   }
   $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
-  if (-not $look -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
+  $byUser = ($c.byUser -eq $true) -and ($c.op -eq 'maximize' -or $c.op -eq 'focus')
+  if (-not $look -and -not $byUser -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
   # Next to the UserBack refusal, so no op that sends input to the game can skip it
   if (-not $look -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type')) {
     $g = PurchaseGuard $c.pid

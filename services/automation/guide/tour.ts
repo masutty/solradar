@@ -117,16 +117,34 @@ async function openGame(say: (text: string) => void): Promise<string | null> {
         const found = await Native.findRobloxProcesses().catch(() => null);
         const fresh = found?.ok ? found.processes.filter(p => !old.has(p.pid)) : [];
         if (fresh.length !== 1) continue;
-        const info = await Native.winInput({ op: "info", pid: fresh[0].pid });
+        const pid = fresh[0].pid;
+        const info = await Native.winInput({ op: "info", pid });
         if (!info.ok || !info.found || info.minimized) continue;
         if (!info.maximized) {
             say("Maximizing Roblox...");
-            await Native.winInput({ op: "maximize", pid: fresh[0].pid });
+            await Native.winInput({ op: "maximize", pid, byUser: true });
         }
+        // Roblox resizes its window while it loads, so wait for the same maximized window three reads in a row
+        if (!await steadyMaximized(pid)) continue;
         say("The guided setup is open over Roblox.");
         return null;
     }
     return "Roblox did not open in 3 minutes. Open the game, maximize it, then start the setup again.";
+}
+
+async function steadyMaximized(pid: number): Promise<boolean> {
+    let last = "";
+    for (let same = 0, tries = 0; tries < 20; tries++) {
+        const info = await Native.winInput({ op: "info", pid });
+        if (!info.ok || !info.found || info.minimized) return false;
+        if (!info.maximized) await Native.winInput({ op: "maximize", pid, byUser: true });
+        const now = info.maximized ? `${info.x},${info.y},${info.w},${info.h}` : "";
+        same = now && now === last ? same + 1 : 0;
+        last = now;
+        if (same >= 2) return true;
+        await new Promise(r => setTimeout(r, 500));
+    }
+    return false;
 }
 
 /** Runs the guided setup on preset `target`. With `open`, it first opens the game, so the setup starts on the main menu. */

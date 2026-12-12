@@ -267,7 +267,7 @@ export function tourPage(): void {
         const b = balloon(step, step.question, lines, [...backBtn(step), stopBtn(), btn(single ? "Yes, it is in place" : "Yes, all in place", "primary", yes)]);
         // One point: keep clear of the mark and its label too, as drawn, so the name stays readable
         let avoid = step.avoid;
-        if (single && layer.children.length) {
+        if (single && !step.guide && layer.children.length) {
             const boxes = [...layer.querySelectorAll("*")].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height && r.width < innerWidth * 0.9);
             const x0 = Math.min(...boxes.map(r => r.left)), y0 = Math.min(...boxes.map(r => r.top));
             const x1 = Math.max(...boxes.map(r => r.right)), y1 = Math.max(...boxes.map(r => r.bottom));
