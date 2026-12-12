@@ -51,7 +51,7 @@ function usedName(size: Size): string {
 function confirmUse(p: CustomPreset | null, size: Size): void {
     const current = usedName(size);
     const name = p?.name ?? builtinFor(size)?.name ?? "the built-in preset";
-    confirm("Use preset", `Routines at ${sizeText(size)} use ${name} instead of ${current}. ${current} stays in the list.`, "Use", () => {
+    confirm("Use preset", `Routines on this monitor use ${name} instead of ${current}. ${current} stays in the list.`, "Use", () => {
         if (p) AutomationStore.useCustomPreset(p.id);
         else AutomationStore.useBuiltin(size);
     });
@@ -60,7 +60,7 @@ function confirmUse(p: CustomPreset | null, size: Size): void {
 function confirmDelete(p: CustomPreset): void {
     const fallback = builtinFor(p.client)?.name ?? "No preset";
     const body = p.inUse
-        ? `Delete ${p.name}? ${fallback} is used for ${sizeText(p.client)} instead. Its share code stops working only if nobody saved it.`
+        ? `Delete ${p.name}? ${fallback} is used instead. Its share code stops working only if nobody saved it.`
         : `Delete ${p.name}? It is not in use, so nothing else changes.`;
     confirm("Delete preset", body, "Delete", () => AutomationStore.deleteCustomPreset(p.id));
 }
@@ -72,7 +72,7 @@ function copyCode(p: Preset): void {
 
 function saveCode(p: Preset): void {
     const safe = p.name.replace(/[^\w.-]+/g, "-").slice(0, 40) || "preset";
-    saveFile(new File([toShareCode(p)], `${safe}-${sizeText(p.client)}.txt`, { type: "text/plain" }));
+    saveFile(new File([toShareCode(p)], `${safe}-${sizeText(p.monitor ?? p.client)}.txt`, { type: "text/plain" }));
 }
 
 function addImported(text: string): string | null {
@@ -113,11 +113,12 @@ async function importFile(): Promise<void> {
 async function checkRoblox(p: CustomPreset): Promise<string> {
     const pid = await findRobloxWindow("", { logInfo() { }, logWarn() { } });
     if (pid === null) return "Roblox is not running.";
-    const info = await call<{ minimized?: boolean; w: number; h: number; }>({ op: "info", pid });
+    const info = await call<{ minimized?: boolean; maximized?: boolean; w: number; h: number; }>({ op: "info", pid });
     if (info.minimized) return "Roblox is minimized. Restore it first.";
+    if (!info.maximized) return "Maximize Roblox first. Routines run on the maximized window.";
     AutomationStore.noteSize(info);
-    if (sizeMismatch(info, p.client)) return `Roblox is ${sizeText(info)}, but ${p.name} is for ${sizeText(p.client)}.`;
-    if (!p.enterGame) return `Roblox is ${sizeText(info)} and matches ${p.name}. It has no Play pixels to check.`;
+    if (sizeMismatch(info, p.client)) return `The Roblox window is not the size ${p.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`;
+    if (!p.enterGame) return `Roblox matches ${p.name}. It has no Play pixels to check.`;
     const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
     if (!look.visible) return COVERED;
     const set = { ...p.enterGame, pickedAt: p.client };

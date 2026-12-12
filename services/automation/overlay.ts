@@ -141,7 +141,7 @@ export async function editPointsOnScreen(presetId: string, single?: LayoutKey): 
     AutomationStore.fitBlank(presetId, size, monitor);
     const preset = AutomationStore.get().customPresets.find(p => p.id === presetId);
     if (!preset) return "That preset is gone.";
-    if (sizeMismatch(preset.client, size)) return `${preset.name} is for ${preset.client.w}x${preset.client.h}, but Roblox is ${size.w}x${size.h}. Make a preset for this size instead.`;
+    if (sizeMismatch(preset.client, size)) return `The Roblox window is not the size ${preset.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`;
     const points = LAYOUT_KEYS.map(key => ({ key, label: LAYOUT_POINTS[key].label, guessed: false, ...POINT_INFO[key], ...preset.spots[key] }));
 
     editing = true;

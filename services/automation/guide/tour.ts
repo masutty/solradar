@@ -153,7 +153,8 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
     AutomationStore.fitBlank(target.id, rect, monitor);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
     if (only && !chosen?.setUp) return { message: "Set the preset up first with the guided setup.", preset: null, shots: {}, size: null };
-    if (chosen && sizeMismatch(chosen.client, rect)) return { message: `${chosen.name} is for ${chosen.client.w}x${chosen.client.h}, but Roblox is ${rect.w}x${rect.h}. Make a preset for this size instead.`, preset: null, shots: {}, size: null };
+    // A full setup makes every point again, so it fits the window now. Only the colors need the old window size.
+    if (only && chosen && sizeMismatch(chosen.client, rect)) return { message: `The Roblox window is not the size ${chosen.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`, preset: null, shots: {}, size: null };
     await Native.overlayTourStart();
     const size: Size = { w: rect.w, h: rect.h };
     AutomationStore.noteSize(size);
@@ -186,7 +187,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
         const fault = !info?.found ? "Roblox closed, so the setup stopped. Nothing was saved."
             : info.minimized ? "Roblox was minimized, so the setup stopped. Nothing was saved."
                 : !info.maximized ? `Roblox is no longer maximized, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`
-                    : sizeMismatch(info, size, 0) || info.x !== rect.x || info.y !== rect.y ? `The Roblox window changed from ${size.w}x${size.h}, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`
+                    : sizeMismatch(info, size, 0) || info.x !== rect.x || info.y !== rect.y ? `The Roblox window changed size, so the setup stopped. Nothing was saved. ${KEEP_MAXIMIZED}`
                         : null;
         if (fault && away) return false;
         if (fault) throw new TourStop(fault);
@@ -356,7 +357,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
                     await findColors(SCREENS.find(x => x.state === (bad === "play" ? "menu" : "inGame"))!, bad, false);
                     continue;
                 }
-                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for ${size.w}x${size.h} is set. Save to keep them in this preset and use it now.`, name: target.name, warnings: saveWarnings(size, target.id), problems });
+                const a = await show({ kind: "end", screen: "Done", progress: `${screens} of ${screens}`, canBack: true, title: "Save the preset", body: `Every point for your ${monitor.w}x${monitor.h} monitor is set. Save to keep them in this preset and use it now.${takesOver(size, target.id)}`, name: target.name, warnings: saveWarnings(target.id), problems });
                 if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
                 if (a.action === "back") { i = backFrom(i); continue; }
                 if (a.action !== "save") continue;
@@ -364,11 +365,11 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
                 const own = AutomationStore.get().customPresets.find(p => p.id === target.id);
                 // The preset was deleted while the setup ran: keep the work as a new one
                 const id = own ? target.id : AutomationStore.createBlankPreset(size, monitor);
-                AutomationStore.savePresetPoints(id, spots, enterGame);
+                AutomationStore.savePresetPoints(id, spots, enterGame, { client: size, monitor });
                 AutomationStore.renamePreset(id, a.name);
                 AutomationStore.useCustomPreset(id);
                 preset = AutomationStore.get().customPresets.find(p => p.id === id) ?? null;
-                message = `Saved ${a.name.trim() || target.name} for ${size.w}x${size.h} and it is in use.`;
+                message = `Saved ${a.name.trim() || target.name} for your ${monitor.w}x${monitor.h} monitor and it is in use.`;
                 i++;
             }
         }
@@ -387,14 +388,16 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
 }
 
 // What saving replaces, said before it happens
-function saveWarnings(size: Size, targetId: string): string[] {
-    const out: string[] = [];
+// Only what saving loses is a warning
+function saveWarnings(targetId: string): string[] {
     const own = AutomationStore.get().customPresets.find(p => p.id === targetId);
-    if (own?.setUp) out.push(`Replaces every point saved in ${own.name}.`);
+    return own?.setUp ? [`Replaces every point saved in ${own.name}.`] : [];
+}
+
+// The preset this one takes over from, said as plain text
+function takesOver(size: Size, targetId: string): string {
     const current = AutomationStore.customPresetFor(size);
-    if (current && current.id !== targetId) out.push(`${current.name} stops being used for ${size.w}x${size.h}. It stays in your presets.`);
-    out.push("Other presets do not change.");
-    return out;
+    return current && current.id !== targetId ? ` ${current.name} stays in your presets, not in use.` : "";
 }
 
 /** Saves the pictures and the preset of the last guided setup into Downloads, laid out for tools/presets. */
