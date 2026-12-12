@@ -12,7 +12,7 @@ export type TourPoint = { key: string; label: string; x: number; y: number; w?: 
 type Common = { screen: string; progress: string; canBack: boolean; };
 
 export type TourStep = Common & (
-    | { kind: "wait"; title: string; how: string; warnings: string[]; ref: string | null; }
+    | { kind: "wait"; title: string; how: string; warnings: string[]; alert?: string | null; ref: string | null; }
     | { kind: "part"; frame: string; title: string; hint: string; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
     | { kind: "check"; frame: string; question: string; hint?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
     | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
@@ -165,6 +165,8 @@ export function tourPage(): void {
 
     function wait(step: any) {
         const lines: (string | HTMLElement)[] = [];
+        // What the player must not do on this screen, above everything else
+        if (step.alert) lines.push(mk("span", "display:block;padding:10px 12px;border-radius:8px;background:#da373c;color:#fff;font:800 15px " + F + ";letter-spacing:.02em;text-align:center;text-wrap:balance", "⛔ " + step.alert));
         if (step.ref) {
             const img = mk("img", "width:100%;aspect-ratio:1920/1009;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement;
             img.src = "data:image/jpeg;base64," + step.ref;

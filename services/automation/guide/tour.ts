@@ -224,7 +224,7 @@ async function runTour(target: { id: string; name: string; }, only?: "inGame" | 
     const waitFor = async (s: TourScreen, canBack: boolean): Promise<"next" | "back"> => {
         let answer: TourAction | null = null;
         let failed: unknown = null;
-        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, ref: REFS[s.state] })
+        void show({ kind: "wait", screen: s.name, progress: progressOf(s), canBack, title: s.title, how: s.how, warnings: s.warnings, alert: s.alert ?? null, ref: REFS[s.state] })
             .then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
         let hits = 0;
         away = s.state === "menu";
