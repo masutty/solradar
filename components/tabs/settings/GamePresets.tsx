@@ -12,7 +12,7 @@ import { Alerts, ContextMenuApi, Menu, React, TextInput, Tooltip } from "@webpac
 
 import { type CustomPreset, fromShareCode, onMonitor, toShareCode } from "../../../services/automation/customPresets";
 import { readEnterGame, seesPixels } from "../../../services/automation/enterGame";
-import { lastTour, runGuidedSetup, saveTourPictures } from "../../../services/automation/guide/tour";
+import { lastTour, runGuidedSetup, saveTourPictures, setupServer } from "../../../services/automation/guide/tour";
 import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
 import { call, isStop } from "../../../services/automation/helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO } from "../../../services/automation/layout";
@@ -123,19 +123,21 @@ async function checkRoblox(p: CustomPreset): Promise<string> {
     return `Roblox matches ${p.name} and shows ${seen}. Play pixels ${hits("play")} of ${set.play.length}, game pixels ${hits("inGame")} of ${set.inGame.length}.`;
 }
 
-function confirmGuided(p: CustomPreset, onStart: () => void): void {
+function confirmGuided(p: CustomPreset, onStart: (open: boolean) => void): void {
     Alerts.show({
         title: `Guided setup for ${p.name}`,
         body: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <Paragraph>It draws over Roblox and asks you to box 4 parts of the game, one screen at a time: the game, the inventory, the buff bar closed and open, and the main menu.</Paragraph>
-                <Paragraph>Before you start: join the game, maximize Roblox (not full screen) and keep it so until the end. Have at least {MIN_BUFFS} buffs on.</Paragraph>
+                <Paragraph>Roblox closes and opens the game in {setupServer()}, maximized. The setup starts on the game menu and walks you through the game, the inventory and the buff bar, one step at a time.</Paragraph>
+                <Paragraph>Have at least {MIN_BUFFS} buffs on, and keep Roblox maximized (not full screen) until the end.</Paragraph>
                 <Paragraph>It only looks at the game. It never clicks or uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
             </div>
         ),
-        confirmText: "Start",
+        confirmText: "Open the game and start",
         cancelText: "Cancel",
-        onConfirm: onStart,
+        secondaryConfirmText: "Start on the open game",
+        onConfirm: () => onStart(true),
+        onConfirmSecondary: () => onStart(false),
     });
 }
 
@@ -193,7 +195,7 @@ function openConfigure(e: React.MouseEvent, p: CustomPreset, a: Actions) {
     const groups = [...new Set(LAYOUT_KEYS.map(k => POINT_INFO[k].group))];
     ContextMenuApi.openContextMenu(e, () => (
         <Menu.Menu navId="vc-sora-preset-configure" onClose={ContextMenuApi.closeContextMenu} aria-label={`Configure ${p.name}`}>
-            <Menu.MenuItem id="vc-sora-preset-guided" label="Guided setup" subtext="Box 4 parts, about 2 minutes" action={() => a.guided(p)} />
+            <Menu.MenuItem id="vc-sora-preset-guided" label="Guided setup" subtext="Opens the game and walks you through it" action={() => a.guided(p)} />
             <Menu.MenuItem id="vc-sora-preset-adjust" label="Adjust on screen" subtext="Drag every point" action={() => a.adjust(p)} />
             <Menu.MenuSeparator />
             <Menu.MenuItem id="vc-sora-preset-one" label="Fix one point">
@@ -290,8 +292,8 @@ export function GamePresets() {
     };
 
     const actions: Actions = {
-        guided: p => confirmGuided(p, () => void run(async () => {
-            const res = await runGuidedSetup({ id: p.id, name: p.name });
+        guided: p => confirmGuided(p, open => void run(async () => {
+            const res = await runGuidedSetup({ id: p.id, name: p.name }, { open, say: setNotice });
             setPictures(isTester() && Object.keys(res.shots).length > 0);
             if (res.size) setSize(res.size);
             return res.message;

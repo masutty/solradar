@@ -48,9 +48,17 @@ const clip = (a: Area): Area => {
 
 export const SCREENS: TourScreen[] = [
     {
-        state: "inGame", name: "Game screen", title: "Close every window",
-        how: "Close the inventory and any menu, so the Roll button shows.",
-        warnings: [KEEP_MAXIMIZED],
+        state: "menu", name: "Main menu", title: "Wait on the game menu",
+        how: "The setup starts on the game menu, with the Play button. Do not press Play yet. Nothing to mark here: the Play colors are found by themselves.",
+        warnings: [KEEP_MAXIMIZED, "Past the menu already? Leave the game and join again. The setup waits, even while Roblox is on its home page."],
+        parts: [], checks: [],
+        // Menu buttons sit at fixed percents of the client
+        detect: () => ({ area: { x: 2.08, y: 87.71, w: 23.44, h: 9.42 }, word: "play" }),
+    },
+    {
+        state: "inGame", name: "Game screen", title: "Press Play and close every window",
+        how: "Press Play and wait until you are in the game. Close the inventory and any menu, so the Roll button shows.",
+        warnings: [],
         parts: ["ROLL_BTN", "INV_BTN"], checks: ["ROLL_AREA", "AUTO_ROLL_AREA", "INVENTORY_BUTTON"],
         detect: parts => ({ area: clip(parts.ROLL_BTN), word: "roll" }),
     },
@@ -86,14 +94,6 @@ export const SCREENS: TourScreen[] = [
             const t = parts.BUFF_TILE, x = (points.AUTO_ROLL_AREA as Area).x;
             return { area: clip({ x, y: t.y + t.h * 0.78, w: t.x - x, h: t.h * 0.4 }), word: "buffs" };
         },
-    },
-    {
-        state: "menu", name: "Main menu", title: "Open the main menu",
-        how: "Go to the game menu with the Play button. Nothing to mark here: the Play colors are found by themselves.",
-        warnings: ["Past the menu already? Leave the game and join again. The setup waits, even while Roblox is on its home page. Keep Roblox maximized."],
-        parts: [], checks: [],
-        // Menu buttons sit at fixed percents of the client
-        detect: () => ({ area: { x: 2.08, y: 87.71, w: 23.44, h: 9.42 }, word: "play" }),
     },
 ];
 

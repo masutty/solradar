@@ -182,7 +182,7 @@ export const PRESETS: Preset[] = [
             BUFF_PLUS_AREA: { x: 75.52, y: 95.28, w: 1.97, h: 2.98 },
         },
         enterGame: {
-            play: [{ at: { x: 11.51, y: 92.65 }, rgb: "#5f7dff" }, { at: { x: 5.49, y: 92.2 }, rgb: "#000000" }],
+            play: [{ at: { x: 11.61, y: 92.47 }, rgb: "#5e7cff" }, { at: { x: 5.49, y: 92.2 }, rgb: "#000000" }],
             inGame: [{ at: { x: 2.29, y: 48.04 }, rgb: "#ffffff" }, { at: { x: 50.92, y: 91.55 }, rgb: "#ffffff" }],
         },
         measured: "2026-12-08",

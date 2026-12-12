@@ -6,6 +6,8 @@
 
 import { Logger } from "../../../logger";
 import { type Area, AutomationStore, type LayoutKey, type PixelCheck, type Spot } from "../../../stores/AutomationStore";
+import { closeGame, joinLink, joinSolsPublicServer } from "../../RobloxService";
+import { settings } from "../../../settings";
 import { isDeveloper, Native } from "../../../utils";
 import type { CustomPreset } from "../customPresets";
 import { pickedSize } from "../enterPixels";
@@ -87,11 +89,48 @@ async function startChecks(): Promise<{ pid: number; rect: Rect; monitor: Size; 
     return { pid, rect: { x: info.x, y: info.y, w: info.w, h: info.h }, monitor };
 }
 
-/** Runs the guided setup over the game and saves into the preset `target`. Resolves with a message for the page. */
-export async function runGuidedSetup(target: { id: string; name: string; }): Promise<TourResult> {
+/** The game the guided setup opens: the private server when its link is set, else a public server. */
+export const setupServer = () => settings.store.privateServerLink?.trim() ? "your private server" : "a public server";
+
+const OPEN_WAIT_MS = 180_000;
+
+// Closes Roblox, opens the game and waits for its window, then maximizes it. Returns why it failed, or null.
+async function openGame(say: (text: string) => void): Promise<string | null> {
+    const before = await Native.findRobloxProcesses().catch(() => null);
+    const old = new Set(before?.ok ? before.processes.map(p => p.pid) : []);
+    say(`Opening the game in ${setupServer()}...`);
+    await closeGame({ graceful: true });
+    const link = settings.store.privateServerLink?.trim();
+    if (link) await joinLink(link);
+    else await joinSolsPublicServer();
+    const until = Date.now() + OPEN_WAIT_MS;
+    while (Date.now() < until) {
+        await new Promise(r => setTimeout(r, 2000));
+        const found = await Native.findRobloxProcesses().catch(() => null);
+        const fresh = found?.ok ? found.processes.filter(p => !old.has(p.pid)) : [];
+        if (fresh.length !== 1) continue;
+        const info = await Native.winInput({ op: "info", pid: fresh[0].pid });
+        if (!info.ok || !info.found || info.minimized) continue;
+        if (!info.maximized) {
+            say("Maximizing Roblox...");
+            await Native.winInput({ op: "maximize", pid: fresh[0].pid });
+        }
+        say("The guided setup is open over Roblox.");
+        return null;
+    }
+    return "Roblox did not open in 3 minutes. Open the game, maximize it, then start the setup again.";
+}
+
+/** Runs the guided setup on preset `target`. With `open`, it first opens the game, so the setup starts on the main menu. */
+export async function runGuidedSetup(target: { id: string; name: string; }, { open = false, say = () => { } }: { open?: boolean; say?: (text: string) => void; } = {}): Promise<TourResult> {
     if (running) return { message: "The guided setup is already open.", preset: null, shots: {}, size: null };
     running = true;
     try {
+        if (open) {
+            if (routineRun.get().status === "running") return { message: "A routine is running. Start the setup when it is done.", preset: null, shots: {}, size: null };
+            const failed = await openGame(say);
+            if (failed) return { message: failed, preset: null, shots: {}, size: null };
+        }
         return await runTour(target);
     } finally {
         running = false;
