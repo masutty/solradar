@@ -56,10 +56,14 @@ export const SCREENS: TourScreen[] = [
     },
     {
         state: "inventory", name: "Inventory", title: "Open the Items tab and pick any item",
-        how: "Open the inventory on the Items tab and click any item, so its description shows. Nothing is used.",
+        how: "Open the inventory. It opens on Gear: click the Items tab, then any item, so the amount box and the Use button show. Nothing is used.",
         warnings: ["Scroll the item list to the top and leave the search box empty."],
         parts: ["INV_WIN"], checks: ["INVENTORY_TITLE", "ITEMS_TAB", "SEARCH", "SLOT_CLICK", "SLOT_NAME", "SLOT_SECOND", "SELECTED_INFO", "AMOUNT_AREA", "AMOUNT_CLICK", "USE"],
-        detect: (_, points) => ({ area: clip(points.INVENTORY_TITLE as Area), word: "inventory" }),
+        // The Use button shows only on the Items tab with an item picked, so the Gear tab does not count
+        detect: (_, points) => {
+            const use = points.USE as { x: number; y: number; }, amount = points.AMOUNT_AREA as Area;
+            return { area: clip({ x: use.x - amount.w * 0.7, y: amount.y, w: amount.w * 1.4, h: amount.h }), word: "use" };
+        },
     },
     {
         state: "buffsClosed", name: "Buff bar, closed", title: "Close the inventory and the buff bar",

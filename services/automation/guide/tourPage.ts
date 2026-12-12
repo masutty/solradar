@@ -94,10 +94,12 @@ export function tourPage(): void {
             [ax + aw + m, ay + ah / 2 - r.height / 2], [ax - m - r.width, ay + ah / 2 - r.height / 2],
             [ax + aw / 2 - r.width / 2, ay - m - r.height], [ax + aw / 2 - r.width / 2, ay + ah + m],
         ];
-        const fits = (x: number, y: number) => x >= 8 && y >= 8 && x + r.width <= W - 8 && y + r.height <= H - 8;
-        const [x, y] = spots.find(([x, y]) => fits(x, y)) ?? [W - r.width - 8, 8];
-        b.style.left = clamp(x, 8, W - r.width - 8) + "px";
-        b.style.top = clamp(y, 8, H - r.height - 8) + "px";
+        // Each side, pushed inside the window. The first that still leaves the box free wins, so a box in a corner keeps the card beside it
+        const inside = spots.map(([x, y]) => [clamp(x, 8, W - r.width - 8), clamp(y, 8, H - r.height - 8)]);
+        const free = (x: number, y: number) => x + r.width <= ax - 4 || x >= ax + aw + 4 || y + r.height <= ay - 4 || y >= ay + ah + 4;
+        const [x, y] = inside.find(([x, y]) => free(x, y)) ?? inside[0];
+        b.style.left = x + "px";
+        b.style.top = y + "px";
     }
 
     function frameLayer(frame: string) {
