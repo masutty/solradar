@@ -990,8 +990,10 @@ function ensureInputHost(): Promise<void> {
         let buffer = "";
         let stderr = "";
         host.stderr.on("data", (d: Buffer) => { stderr += d.toString(); });
-        host.stdout.on("data", (chunk: Buffer) => {
-            buffer += chunk.toString();
+        // A character can be split across two chunks, so the stream decodes them
+        host.stdout.setEncoding("utf8");
+        host.stdout.on("data", (chunk: string) => {
+            buffer += chunk;
             const lines = buffer.split(/\r?\n/);
             buffer = lines.pop() ?? "";
             for (const line of lines) {
@@ -1991,6 +1993,9 @@ export async function restoreFromRestorePoint(_: IpcMainInvokeEvent, index: numb
 // Runs once and answers one JSON line per command. Compiling the Win32 helper takes about a second, so it stays alive between clicks.
 const INPUT_HOST_SCRIPT = `
 $ErrorActionPreference = 'Stop'
+# UTF-8 both ways. The default code page turns symbols the OCR reads, like the play triangle, into control characters that break the JSON.
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Collections.Generic;
