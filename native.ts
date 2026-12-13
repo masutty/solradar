@@ -18,8 +18,8 @@
 
 import { DATA_DIR } from "@main/utils/constants";
 import { Logger } from "@utils/Logger";
-import { createHash } from "crypto";
 import { ChildProcessWithoutNullStreams, exec as execCb, execFile as execFileCb, spawn } from "child_process";
+import { createHash } from "crypto";
 import { app, BrowserWindow, dialog, IpcMainInvokeEvent, screen, shell } from "electron";
 import * as fs from "fs";
 import * as os from "os";
@@ -1851,16 +1851,6 @@ export async function getChannelInfo(_: IpcMainInvokeEvent, fetch = false): Prom
     } catch (e) {
         logger.error("git failed:", e);
         return null;
-    }
-}
-
-/** A longer history for the changelog preview. Empty when git is not available. */
-export async function getGitLog(_: IpcMainInvokeEvent, limit = 300): Promise<GitCommit[]> {
-    const dir = findPluginRepo();
-    if (!dir) return [];
-    try { return await gitLog(dir, [`-n${limit}`]); } catch (e) {
-        logger.error("git log failed:", e);
-        return [];
     }
 }
 

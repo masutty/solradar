@@ -12,8 +12,6 @@ import type { GitCommit, GitInfo } from "../../../native";
 import { Pill } from "../../ui/Pill";
 import { card, COLORS, descriptionText } from "../../ui/styles";
 import { formatTimeAgo } from "../recentJoins/components";
-import { ReleaseList } from "../updates";
-import { commitsToReleases, UNRELEASED } from "./gitChangelog";
 
 const Native = VencordNative.pluginHelpers.SolRadar as PluginNative<typeof import("../../../native")>;
 
@@ -88,31 +86,3 @@ export function GitPanel() {
     );
 }
 
-/** The changelog the Updates tab would show if it came from git: feat, fix and friends, grouped by version tag. */
-export function GitChangelog() {
-    const [commits, setCommits] = useState<GitCommit[] | null>(null);
-    const [internal, setInternal] = useState(false);
-    useEffect(() => { Native.getGitLog().then(setCommits).catch(() => setCommits([])); }, []);
-
-    if (!commits) return <div style={{ ...card, ...descriptionText }}>Reading git…</div>;
-    if (!commits.length) return <div style={{ ...card, ...descriptionText }}>No git history to build a changelog from.</div>;
-
-    const releases = commitsToReleases(commits, internal);
-    const hasTags = commits.some(c => c.tags.length);
-
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ ...card, display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ ...descriptionText, flex: 1 }}>
-                    {hasTags
-                        ? "Each version tag starts a release. Commits after the newest tag are Unreleased."
-                        : <>No version tags yet, so everything is Unreleased. Tag a release with <code>git tag v1.4.4</code>.</>}
-                </span>
-                <Button size="min" variant="secondary" onClick={() => setInternal(v => !v)}>
-                    {internal ? "Hide internal commits" : "Show internal commits"}
-                </Button>
-            </div>
-            <ReleaseList releases={releases} newVersion={null} current={releases[0]?.version ?? UNRELEASED} />
-        </div>
-    );
-}

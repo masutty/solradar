@@ -5,7 +5,7 @@
  */
 
 import { card, COLORS, descriptionText, sectionTitle, tabColumn } from "../../ui/styles";
-import { GitChangelog } from "../developer/GitPanel";
+import { GitPanel } from "../developer/GitPanel";
 
 export function TesterTab() {
     return (
@@ -16,8 +16,8 @@ export function TesterTab() {
                 <span style={{ fontSize: 18, marginTop: 4 }}>🧪🐛🔧</span>
             </div>
 
-            <p style={sectionTitle}>Changelog from git</p>
-            <GitChangelog />
+            <p style={sectionTitle}>Git</p>
+            <GitPanel />
         </div>
     );
 }
