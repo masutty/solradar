@@ -12,11 +12,12 @@ import { React } from "@webpack/common";
 import { useChannel } from "../stores/ChannelStore";
 import { runTourAction, TourStore, useTourAction } from "../stores/TourStore";
 import { UIState } from "../stores/UIStateStore";
-import { hasUpdate, isDeveloper } from "../utils";
+import { hasUpdate, isDeveloper, isTester } from "../utils";
 import { DeveloperTab } from "./tabs/developer";
 import { RecentJoinsTab } from "./tabs/recentJoins";
 import { SettingsTab } from "./tabs/settings";
 import { StatsTab } from "./tabs/stats";
+import { TesterTab } from "./tabs/tester";
 import { TriggersTab } from "./tabs/triggers";
 import { UpdatesTab } from "./tabs/updates";
 import { UtilsTab } from "./tabs/utils";
@@ -26,13 +27,14 @@ import { ModalContent, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal 
 
 // --- Tabs ---
 
-type TabId = "recentJoins" | "triggers" | "settings" | "about" | "dev" | "stats" | "utilities" | "updates" | "testtab2" | "testtab3";
+type TabId = "recentJoins" | "triggers" | "settings" | "about" | "dev" | "stats" | "utilities" | "updates" | "tester" | "testtab2" | "testtab3";
 
 interface Tab {
     id: TabId;
     label: string;
     component: React.ComponentType;
     devOnly?: boolean;
+    testerOnly?: boolean;
 }
 
 const TABS: Tab[] = [
@@ -43,13 +45,14 @@ const TABS: Tab[] = [
     { id: "utilities", label: "Utilities", component: UtilsTab },
     // { id: "about", label: "About", component: AboutTab },
     { id: "updates", label: "Updates", component: UpdatesTab },
+    { id: "tester", label: "Tester", component: TesterTab, testerOnly: true },
     { id: "dev", label: "Developer", component: DeveloperTab, devOnly: true },
 ];
 
 const FALLBACK_TAB: TabId = "recentJoins";
 
 function getVisibleTabs(): Tab[] {
-    return TABS.filter(tab => !tab.devOnly || isDeveloper());
+    return TABS.filter(tab => (!tab.devOnly || isDeveloper()) && (!tab.testerOnly || isTester()));
 }
 
 function resolveTab(tab: TabId): TabId {

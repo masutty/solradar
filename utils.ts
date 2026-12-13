@@ -4,15 +4,15 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { showNotification } from "./services/heldNotifications";
 import { classNameFactory } from "@utils/css";
 import { PluginNative } from "@utils/types";
 import { AuthenticationStore, showToast as defaultShowToast } from "@webpack/common";
 
 import { Logger } from "./logger";
+import type { ChannelInfo } from "./native";
+import { showNotification } from "./services/heldNotifications";
 import { MACRO_PRESETS, settings } from "./settings";
 import { refreshChannel } from "./stores/ChannelStore";
-import type { ChannelInfo } from "./native";
 import { ChangelogEntry, ChangelogVersion, VersionManifest } from "./types";
 import versionManifest from "./version.json";
 export const cl = classNameFactory("vc-sora-");
@@ -84,6 +84,13 @@ export function isDeveloper(): boolean {
         "188851299255713792",
     ];
     return (SORA_DEVELOPERS.includes(id));
+}
+
+/** Discord ids of the testers: gloomy, auric. They see the Tester tab. */
+const TESTER_IDS = ["320502924830834689", "1454842493328953559"];
+
+export function isTester(): boolean {
+    return isDeveloper() || TESTER_IDS.includes(AuthenticationStore.getId());
 }
 
 

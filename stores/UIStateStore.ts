@@ -12,7 +12,7 @@ const STORAGE_KEY = "vc-sora-ui-state";
 
 // --- Types ---
 
-export type ModalTab = "recentJoins" | "triggers" | "settings" | "about" | "dev" | "stats" | "utilities" | "updates" | "testtab2" | "testtab3";
+export type ModalTab = "recentJoins" | "triggers" | "settings" | "about" | "dev" | "stats" | "utilities" | "updates" | "tester" | "testtab2" | "testtab3";
 export type TriggerFilter = "all" | "RARE_BIOME" | "EVENT_BIOME" | "BIOME" | "WEATHER" | "MERCHANT" | "CUSTOM";
 export type JoinFilter = SnipeTag | "all" | "favorites";
 

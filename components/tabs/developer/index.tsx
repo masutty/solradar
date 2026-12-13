@@ -10,9 +10,9 @@ import { PluginNative } from "@utils/types";
 import { React, RunningGameStore, showToast, TextInput, Tooltip } from "@webpack/common";
 
 import { Logger } from "../../../logger";
-import { getRobloxProcess, joinUri, prepareAdb, rejoinUntilBiome, RejoinUntilBiomeHandle } from "../../../services/RobloxService";
 import { stopRoutineRun } from "../../../services/automation/AutomationRunner";
 import { armDisengage, PURCHASE_OPEN } from "../../../services/automation/disengage";
+import { getRobloxProcess, joinUri, prepareAdb, rejoinUntilBiome, RejoinUntilBiomeHandle } from "../../../services/RobloxService";
 import { startWindowsAutoPlay } from "../../../services/WindowsAutoPlay";
 import { settings } from "../../../settings";
 import { clearFakeDefaultChanges, fakeDefaultChanges } from "../../../stores/defaultTriggers";
@@ -28,7 +28,7 @@ import { Pill } from "../../ui/Pill";
 import { card, COLORS, descriptionText, labelText, rowCard, sectionTitle, tabColumn } from "../../ui/styles";
 import { Block } from "../settings/Block";
 import { AutomationDebug } from "./AutomationDebug";
-import { GitChangelog, GitPanel } from "./GitPanel";
+import { GitPanel } from "./GitPanel";
 import { JoinSpeedStats } from "./JoinSpeedStats";
 
 const logger = new Logger("SolRadar.Developer");
@@ -180,6 +180,9 @@ export function DeveloperTab() {
                 stores/TriggerStore.ts and stores/defaultTriggers.ts.
             </Note>
 
+            <p style={sectionTitle}>Git</p>
+            <GitPanel />
+
             <p style={sectionTitle}>Join speed</p>
             <Block title="Join speed stats" subtitle="Every join phase, grouped by launch method, Discord focus or Roblox open/closed" open={!!open.joinSpeed} onToggle={() => toggle("joinSpeed")}>
                 <JoinSpeedStats />
@@ -317,11 +320,6 @@ export function DeveloperTab() {
                 </div>
             </Block>
 
-            <p style={sectionTitle}>Changelog from git</p>
-            <GitChangelog />
-
-            <p style={sectionTitle}>Git</p>
-            <GitPanel />
         </div>
     );
 }
