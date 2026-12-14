@@ -5,17 +5,16 @@
  */
 
 import { Logger } from "../../../logger";
-import { type Area, AutomationStore, type LayoutKey, type PixelCheck, type Spot } from "../../../stores/AutomationStore";
-import { closeGame, joinLink, joinSolsPublicServer } from "../../RobloxService";
 import { settings } from "../../../settings";
+import { type Area, AutomationStore, type LayoutKey, type PixelCheck, type Spot } from "../../../stores/AutomationStore";
 import { isDeveloper, Native } from "../../../utils";
+import { closeGame, joinLink, joinSolsPublicServer } from "../../RobloxService";
 import type { CustomPreset } from "../customPresets";
-import { pickedSize } from "../enterPixels";
 import { call, isStop } from "../helper";
 import { POINT_INFO, presetFor } from "../layout";
 import { NAME_VARIANTS, sizeMismatch } from "../match";
 import { routineRun } from "../RoutineRunState";
-import { colorSeeds, finalPoints, PART_POINTS, type Parts, partPreview } from "./derive";
+import { colorSeeds, finalPoints, PART_POINTS, partPreview,type Parts } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
 import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
 import { PART_REFS, POINT_REFS } from "./refs";
@@ -123,7 +122,7 @@ async function openGame(say: (text: string) => void): Promise<string | null> {
         const found = await Native.findRobloxProcesses().catch(() => null);
         const fresh = found?.ok ? found.processes.filter(p => !old.has(p.pid)) : [];
         if (fresh.length !== 1) continue;
-        const pid = fresh[0].pid;
+        const { pid } = fresh[0];
         const info = await Native.winInput({ op: "info", pid });
         if (!info.ok || !info.found || info.minimized) continue;
         const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
@@ -220,8 +219,6 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     AutomationStore.fitBlank(target.id, rect, monitor);
     const chosen = AutomationStore.get().customPresets.find(p => p.id === target.id);
     if (only && !chosen?.setUp) return { message: "Set the preset up first with the guided setup.", preset: null, size: null };
-    // A full setup makes every point again, so it fits the window now. Only the colors need the old window size.
-    if (only && chosen && sizeMismatch(chosen.client, rect)) return { message: `The Roblox window is not the size ${chosen.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`, preset: null, size: null };
     await Native.overlayTourStart();
     const size: Size = { w: rect.w, h: rect.h };
     AutomationStore.noteSize(size);

@@ -1,8 +1,14 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 // @ts-nocheck
 // Run by `node --test`. The modules import each other without an extension, so a small hook adds .ts.
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
+import { test } from "node:test";
 
 register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
     try { return await next(s, c); } catch (e) { if (s.startsWith(".")) return next(s + ".ts", c); throw e; }
@@ -337,4 +343,38 @@ test("a custom preset fills a size with no shipped preset", () => {
     assert.ok(resolveEnter(undefined, { w: 2560, h: 1369 }));
     setCustomPresets([]);
     assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "none");
+});
+
+const { windowDrift } = await import("../services/automation/presetRegistry.ts");
+
+// The tester's case: set up at 2560x1369, the taskbar changed and the maximized window is now 2560x1377
+const qhdMine = () => ({ ...presetFor({ w: 1920, h: 1009 }), name: "2560x1440", monitor: { w: 2560, h: 1440 }, client: { w: 2560, h: 1369 } });
+
+test("the preset of the monitor still applies when the taskbar changed the window a little", () => {
+    setCustomPresets([qhdMine()]);
+    assert.equal(presetFor({ w: 2560, h: 1377 })?.name, "2560x1440");
+    assert.equal(resolveLayout(null, { w: 2560, h: 1377 }).source, "preset");
+    assert.ok(resolveEnter(undefined, { w: 2560, h: 1377 }));
+    // A side taskbar takes the width instead
+    assert.equal(presetFor({ w: 2500, h: 1440 })?.name, "2560x1440");
+    setCustomPresets([]);
+});
+
+test("a window that is not maximized on that monitor gets no preset", () => {
+    setCustomPresets([qhdMine()]);
+    assert.equal(presetFor({ w: 2560, h: 1009 }), null);
+    assert.equal(presetFor({ w: 1800, h: 1369 }), null);
+    setCustomPresets([]);
+});
+
+test("the own preset wins over a built-in one that fits the window exactly", () => {
+    const fhd = presetFor({ w: 1920, h: 1009 });
+    setCustomPresets([{ ...fhd, name: "mine", client: { w: 1920, h: 1001 }, spots: { ...fhd.spots, USE: { x: 1, y: 2 } } }]);
+    assert.equal(presetFor({ w: 1920, h: 1009 }).name, "mine");
+    setCustomPresets([]);
+});
+
+test("windowDrift tells how the window differs from where the preset was set up", () => {
+    assert.equal(windowDrift(qhdMine(), { w: 2560, h: 1370 }), null);
+    assert.deepEqual(windowDrift(qhdMine(), { w: 2560, h: 1377 }), { w: 2560, h: 1369 });
 });

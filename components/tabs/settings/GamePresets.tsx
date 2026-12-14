@@ -19,8 +19,9 @@ import { runGuidedSetup, setupServer } from "../../../services/automation/guide/
 import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
 import { call, isStop } from "../../../services/automation/helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO } from "../../../services/automation/layout";
-import { colorNear, PIXEL_TOLERANCE, sizeMismatch } from "../../../services/automation/match";
+import { colorNear, PIXEL_TOLERANCE } from "../../../services/automation/match";
 import { editPointsOnScreen } from "../../../services/automation/overlay";
+import { driftNote, presetForWindow, windowDrift } from "../../../services/automation/presetRegistry";
 import { type Preset, PRESETS } from "../../../services/automation/presets";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
@@ -34,7 +35,7 @@ const sizeText = ({ w, h }: Size) => `${w}x${h}`;
 // The monitor and the Windows scale a preset was made on: the taskbar grows with the scale, so both set the window
 export const madeOn = (p: Preset) => `${sizeText(p.monitor ?? p.client)} · ${p.scale ? `${p.scale}%` : "scale unknown"}`;
 const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
-const builtinFor = (size: Size) => PRESETS.find(p => !sizeMismatch(size, p.client)) ?? null;
+const builtinFor = (size: Size) => presetForWindow(PRESETS, size);
 
 /** The small line under the page title. */
 export function GameIntro() {
@@ -119,7 +120,12 @@ async function checkRoblox(p: CustomPreset): Promise<string> {
     if (info.minimized) return "Roblox is minimized. Restore it first.";
     if (!info.maximized) return "Maximize Roblox first. Routines run on the maximized window.";
     AutomationStore.noteSize(info);
-    if (sizeMismatch(info, p.client)) return `The Roblox window is not the size ${p.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`;
+    const note = driftNote(p, info);
+    const result = await checkPixels(p, pid);
+    return note ? `${note} ${result}` : result;
+}
+
+async function checkPixels(p: CustomPreset, pid: number): Promise<string> {
     if (!p.enterGame) return `Roblox matches ${p.name}. It has no Play pixels to check.`;
     const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
     if (!look.visible) return COVERED;
@@ -262,8 +268,9 @@ function openNewMenu(e: React.MouseEvent, size: Size, monitor: Monitor) {
 function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; scale?: number; }) {
     const shown = own ?? p;
     const otherScale = showRadio && !!shown.scale && !!scale && shown.scale !== scale;
+    const drifted = inUse && !!own?.setUp && !!windowDrift(own, size);
     const sub = own && !own.setUp ? "Not set up yet"
-        : `${!own ? "Built-in" : showRadio ? "Your preset" : "For"} · ${madeOn(shown)}${otherScale ? `, yours is ${scale}%` : ""}`;
+        : `${!own ? "Built-in" : showRadio ? "Your preset" : "For"} · ${madeOn(shown)}${otherScale ? `, yours is ${scale}%` : ""}${drifted ? " · Window changed, set it up again for exact clicks" : ""}`;
     const radio = <Radio on={inUse} disabled={busy || !!own && !own.setUp} label={`Use ${p.name}`} onClick={() => { if (!inUse) confirmUse(own, size); }} />;
     return (
         <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, borderBottom: "1px solid var(--background-mod-normal)" }}>
@@ -272,7 +279,7 @@ function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Pres
                 : radio)}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
                 <Name p={own ?? p} />
-                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale ? COLORS.warning : COLORS.muted }}>{sub}</span>
+                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale || drifted ? COLORS.warning : COLORS.muted }}>{sub}</span>
             </div>
             {own && (
                 <Button size="small" variant="secondary" disabled={busy} onClick={e => openConfigure(e, own, actions)}>

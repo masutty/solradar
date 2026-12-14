@@ -7,7 +7,7 @@
 import type { EnterGame } from "../../stores/AutomationStore";
 import { DEFAULT_SIZE, NO_PRESET } from "./layout";
 import { sizeMismatch } from "./match";
-import { allPresets } from "./presetRegistry";
+import { allPresets, presetForWindow } from "./presetRegistry";
 
 type Size = { w: number; h: number; };
 
@@ -26,7 +26,7 @@ export function pickedSize(e: EnterGame): Size {
 /** The pixels for this window size: the user's when picked at it (an old save with no size counts as 1920x1009), else the preset's, else null. */
 export function resolveEnterGame(user: EnterGame | undefined, size: Size, presets = allPresets()): (EnterGame & { source: "user" | "preset"; }) | null {
     if (hasEnterGame(user) && !sizeMismatch(pickedSize(user), size)) return { ...user, source: "user" };
-    const preset = presets.find(p => p.enterGame && !sizeMismatch(size, p.client));
+    const preset = presetForWindow(presets.filter(p => p.enterGame), size);
     return preset?.enterGame ? { ...preset.enterGame, pickedAt: preset.client, source: "preset" } : null;
 }
 

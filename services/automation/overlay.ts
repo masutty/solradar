@@ -4,14 +4,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { Logger } from "../../logger";
 import type { WinInputCommand } from "../../native";
 import { settings } from "../../settings";
 import { AutomationStore, type LayoutKey } from "../../stores/AutomationStore";
-import { Logger } from "../../logger";
 import { Native } from "../../utils";
 import { resolveEnterGame } from "./enterPixels";
 import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO, presetFor, resolveLayout } from "./layout";
-import { sizeMismatch } from "./match";
 import { buildScene, SceneInput, seenOf } from "./overlayScene";
 import { routineRun } from "./RoutineRunState";
 
@@ -141,7 +140,6 @@ export async function editPointsOnScreen(presetId: string, single?: LayoutKey): 
     AutomationStore.fitBlank(presetId, size, monitor);
     const preset = AutomationStore.get().customPresets.find(p => p.id === presetId);
     if (!preset) return "That preset is gone.";
-    if (sizeMismatch(preset.client, size)) return `The Roblox window is not the size ${preset.name} was set up on, maybe because the taskbar changed. Run the guided setup on it again.`;
     const points = LAYOUT_KEYS.map(key => ({ key, label: LAYOUT_POINTS[key].label, guessed: false, ...POINT_INFO[key], ...preset.spots[key] }));
 
     editing = true;
