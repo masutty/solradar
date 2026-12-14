@@ -25,7 +25,10 @@ const logger = new Logger("SolRadar:Guide");
 
 const POLL_MS = 700;
 const SETTLE_MS = 1200;
-const ROLL_SEEDS = { inGame: ["the potion of the inventory button", "the first l of Roll"], play: ["the thick stroke of the P of Play", "the black inside of the Play button"] };
+// The two marks of each color check, in the order the colors are saved
+const COLOR_LABELS = { inGame: ["Inventory potion", "First l of Roll"], play: ["P of Play", "Black inside Play"] };
+const COLOR_KEYS = ["first", "second"];
+const STEADY = "Each mark goes on the middle of a thick stroke, where the color does not change.";
 
 type Rect = { x: number; y: number; w: number; h: number; };
 type Shot = { png: string; frame: Frame; };
@@ -279,12 +282,15 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
         return { png: shot.png, frame: await decode(shot.png) };
     };
 
-    const sees = async (s: TourScreen): Promise<boolean> => {
-        const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
-        if (look.visible === false) return false;
+    // What the screen shows where it is read: the text with the word when one read has it, else the longest read. Null text when Roblox is covered.
+    const sees = async (s: TourScreen): Promise<{ area: Area; word: string; text: string | null; match: boolean; }> => {
         const { area, word } = s.detect(parts, finalPoints(parts, moved));
+        const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+        if (look.visible === false) return { area, word, text: null, match: false };
         const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [area], variants: NAME_VARIANTS });
-        return (texts[0] ?? []).some(t => fold(t).includes(word));
+        const reads = (texts[0] ?? []).map(t => t.trim()).filter(Boolean);
+        const hit = reads.find(t => fold(t).includes(word));
+        return { area, word, text: hit ?? reads.reduce((a, b) => b.length > a.length ? b : a, ""), match: !!hit };
     };
 
     // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
@@ -345,7 +351,9 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                     continue;
                 }
             }
-            hits = await guard() && await sees(s) ? hits + 1 : 0;
+            const read = await guard() ? await sees(s) : null;
+            hits = read?.match ? hits + 1 : 0;
+            if (read) void Native.overlayTourRead({ area: read.area, word: read.word, text: read.text, hits, need: 2 }).catch(() => { });
             if (hits >= 2) break;
             await new Promise(r => setTimeout(r, POLL_MS));
         }
@@ -380,17 +388,28 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             shot = shots[s.state] = await capture();
             found = search();
         }
-        for (let i = 0; i < found.length; i++) {
-            const base = `Click ${ROLL_SEEDS[set][i]}. Pick the middle of a thick stroke, where the color does not change.`;
-            let hint = byHand[set] ? "The colors found also show on another screen. " + base : base;
-            while (!found[i]) {
-                const a = await show({ kind: "pixel", screen: s.name, progress: progressOf(s), canBack, frame: shot.png, title: byHand[set] ? "Pick this color by hand" : "No steady pixel found", hint, seed: seeds[i] });
-                if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
-                if (a.action === "back") return "back";
-                if (a.action !== "pixel") continue;
-                found[i] = findSteadyPixel(shot.frame, a.at, near(a.at, 0.8), wants[i]);
-                hint = "That spot is not the right color, or its color changes around it. " + base;
-            }
+        // The player sees where the colors are and moves a mark that is off, like every other point
+        let at = found.map((f, i) => f?.at ?? seeds[i]);
+        let hint = byHand[set] ? "These colors also show on another screen, so they cannot tell the screens apart. Move both marks."
+            : found.every(Boolean) ? null : "The setup did not find them by itself. Move each mark onto its spot.";
+        for (; ;) {
+            const x0 = Math.min(...at.map(p => p.x)), y0 = Math.min(...at.map(p => p.y));
+            const avoid = { x: x0 - 3, y: y0 - 3, w: Math.max(...at.map(p => p.x)) - x0 + 6, h: Math.max(...at.map(p => p.y)) - y0 + 6 };
+            const a = await show({
+                kind: "check", screen: s.name, progress: progressOf(s), canBack, frame: shot.png,
+                question: set === "play" ? "Are both marks on the Play button?" : "Are both marks in place?",
+                hint: hint ? `${hint} ${STEADY}` : STEADY, example: null, truth: null, guide: null, avoid,
+                points: at.map((p, i) => ({ key: COLOR_KEYS[i], label: COLOR_LABELS[set][i], x: p.x, y: p.y })),
+            });
+            if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
+            if (a.action === "back") return "back";
+            if (a.action !== "yes") continue;
+            const moves = a.moved ?? {};
+            at = at.map((p, i) => moves[COLOR_KEYS[i]] ?? p);
+            // A mark left on a color found by itself keeps it. A moved one is read again where it is.
+            found = at.map((p, i) => found[i] && !moves[COLOR_KEYS[i]] && !byHand[set] ? found[i] : findSteadyPixel(shot.frame, p, near(p, 0.8), wants[i]));
+            if (found.every(Boolean)) break;
+            hint = "A mark is not on the right color, or its color changes around it.";
         }
         colors[set] = found;
         return "next";

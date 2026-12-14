@@ -9,19 +9,19 @@
 
 export type TourRect = { x: number; y: number; w: number; h: number; };
 export type TourPoint = { key: string; label: string; x: number; y: number; w?: number; h?: number; };
+/** What the waiting card read last: where, for which word, the text (null when Roblox was covered) and the reads in a row that had the word. */
+export type TourRead = { area: TourRect; word: string; text: string | null; hits: number; need: number; };
 type Common = { screen: string; progress: string; canBack: boolean; };
 
 export type TourStep = Common & (
     | { kind: "wait"; title: string; body: string | null; jobs: { text: string; done: boolean; }[] | null; waitText: string | null; canSkip: boolean; forMe?: string | null; warnings: string[]; alert?: string | null; }
     | { kind: "part"; frame: string; title: string; hint: string; example?: string | null; box: TourRect; preview: { label: string; fx: number; fy: number; fw?: number; fh?: number; }[]; }
     | { kind: "check"; frame: string; question: string; hint?: string | null; example?: string | null; points: TourPoint[]; truth: Record<string, TourRect | { x: number; y: number; }> | null; guide: { x: number; note: string; } | null; avoid: TourRect | null; }
-    | { kind: "pixel"; frame: string; title: string; hint: string; seed: { x: number; y: number; }; }
     | { kind: "end"; title: string; body: string; name: string; warnings: string[]; problems: string[]; }
 );
 
 export type TourAction =
     | { action: "yes"; box?: TourRect; moved?: Record<string, { x: number; y: number; w?: number; h?: number; }>; }
-    | { action: "pixel"; at: { x: number; y: number; }; }
     | { action: "save"; name: string; }
     | { action: "back"; }
     | { action: "stop"; }
@@ -36,6 +36,8 @@ export function tourPage(): void {
     let cleanup: (() => void) | null = null;
     let card: HTMLElement | null = null;
     let inset: { top: number; left: number; bottom: number; right: number; } | null = null;
+    // The waiting card shows what the setup reads: a line in its waiting note and a box on the game
+    let reading: { line: HTMLElement; layer: HTMLElement; box: boolean; } | null = null;
 
     const mk = (tag: string, css?: string, text?: string) => {
         const e = document.createElement(tag);
@@ -67,6 +69,7 @@ export function tourPage(): void {
         cleanup?.();
         cleanup = null;
         card = null;
+        reading = null;
         // The step stays drawn until the next one replaces it, so the screen does not flash between steps
         if (a.action === "stop") root().replaceChildren();
         f?.(a);
@@ -89,10 +92,12 @@ export function tourPage(): void {
     const warn = (t: string) => note(t, "240 177 50", "#f0b232");
     const danger = (t: string) => note(t, "242 63 66", "#fa777c");
     // Discord's info blue with a spinner for what runs or is awaited, green with a check for a job done in this card
-    const info = (t: string) => {
+    const info = (t: string, under?: HTMLElement) => {
         const n = note("", "0 168 252", "#00a8fc");
         n.style.cssText += ";display:flex;align-items:center;gap:10px;font-weight:600;font-size:13px";
-        n.append(mk("span", "width:14px;height:14px;flex:none;box-sizing:border-box;border-radius:50%;border:2px solid rgb(0 168 252 / 30%);border-top-color:#00a8fc;animation:spin .8s linear infinite"), mk("span", "", t));
+        const text = mk("span", "display:flex;flex-direction:column;gap:2px;min-width:0", t);
+        if (under) { text.textContent = ""; text.append(mk("span", "", t), under); }
+        n.append(mk("span", "width:14px;height:14px;flex:none;box-sizing:border-box;border-radius:50%;border:2px solid rgb(0 168 252 / 30%);border-top-color:#00a8fc;animation:spin .8s linear infinite"), text);
         return n;
     };
     const ok = (t: string) => {
@@ -220,11 +225,18 @@ export function tourPage(): void {
     // A progress card (a fixed title, its jobs running then done) or a turn card (the action as the title, then what the setup waits for)
     function wait(step: any) {
         const lines: (string | HTMLElement)[] = [];
-        for (const j of step.jobs ?? []) lines.push(j.done ? ok(j.text) : info(j.text + "..."));
+        // Empty until the first read comes, under the line of what the setup waits for
+        const line = mk("span", "display:none;font:500 12px " + F + ";color:#dbdee1;opacity:.85;overflow-wrap:anywhere");
+        const waiting = step.waitText ? null : (step.jobs ?? []).find((j: any) => !j.done);
+        for (const j of step.jobs ?? []) lines.push(j.done ? ok(j.text) : info(j.text + "...", j === waiting ? line : undefined));
         if (step.body) lines.push(step.body);
         if (step.alert) lines.push(danger(step.alert));
         lines.push(...step.warnings.map(warn));
-        if (step.waitText) lines.push(info(step.waitText));
+        if (step.waitText) lines.push(info(step.waitText, line));
+        const layer = mk("div", "position:absolute;inset:0;pointer-events:none");
+        root().append(layer);
+        // Only a card that waits for the screen. While the player clicks in the game (a turn card), the box would take their clicks, so only the line shows.
+        if (step.canSkip && (step.waitText || waiting)) reading = { line, layer, box: !step.waitText };
         // A way on when the screen is not read, only after a while, so it does not compete with the action
         const right = btn("The screen is right", "plain", () => finish({ action: "screen-right" }));
         right.style.display = "none";
@@ -316,7 +328,7 @@ export function tourPage(): void {
         const lines = [...example ? [example] : [], ...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : "Drag any mark that is off. Boxes also resize from a corner."];
         const b = balloon(step, step.question, lines, [...backBtn(step), stopBtn(), btn(single ? "Yes, it is in place" : "Yes, all in place", "primary", yes)]);
         // One point: keep clear of the mark and its label too, as drawn, so the name stays readable
-        let avoid = step.avoid;
+        let { avoid } = step;
         if (single && !step.guide && layer.children.length) {
             const boxes = [...layer.querySelectorAll("*")].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height && r.width < innerWidth * 0.9);
             const x0 = Math.min(...boxes.map(r => r.left)), y0 = Math.min(...boxes.map(r => r.top));
@@ -331,18 +343,6 @@ export function tourPage(): void {
         if (example) example.onload = () => { if (b.isConnected) at(); };
     }
 
-    function pixel(step: any) {
-        const f = frameLayer(step.frame);
-        let at = { ...step.seed };
-        const mark = mk("div", "position:absolute;inset:0;pointer-events:none");
-        root().append(mark);
-        const draw = () => mark.replaceChildren(spotEl(at, "#fbbf24", null, "Here"));
-        f.style.cursor = "crosshair";
-        f.onpointerdown = e => { at = { x: r2(e.clientX / innerWidth * 100), y: r2(e.clientY / innerHeight * 100) }; draw(); };
-        draw();
-        const b = balloon(step, step.title, [step.hint, "This is a still picture of the game. Click the spot on it, then Use this spot."], [...backBtn(step), stopBtn(), btn("Use this spot", "primary", () => finish({ action: "pixel", at }))]);
-        place(b, { x: at.x - 3, y: at.y - 3, w: 6, h: 6 });
-    }
 
     function end(step: any) {
         root().append(mk("div", "position:absolute;inset:0;background:rgba(0,0,0,.55)"));
@@ -373,8 +373,29 @@ export function tourPage(): void {
         }
         done = res;
         inset = step.inset ?? null;
-        ({ wait, part, check, pixel, end } as any)[step.kind](step);
+        ({ wait, part, check, end } as any)[step.kind](step);
     });
+    // Shows the last read on the waiting card. Returns the parts of the window that must take paint, in CSS pixels:
+    // the card, and the edges and label of the box. An edge over a spot where the setup checks that Roblox is not covered is left out.
+    w.tourRead = (r: TourRead) => {
+        if (!done || !card || !reading) return null;
+        const rect = (e: Element) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
+        const cut = (t: string) => t.length > 40 ? t.slice(0, 39) + "…" : t;
+        const color = !r.text ? "#fa777c" : r.hits ? "#57f287" : "#f0b232";
+        reading.line.style.display = "block";
+        reading.line.textContent = r.text === null ? "Roblox is covered, so nothing was read"
+            : !r.text ? "Read: nothing"
+                : "Read: \u201c" + cut(r.text) + "\u201d · " + (r.hits ? r.hits + " of " + r.need + " reads" : "no " + r.word + " yet");
+        if (!reading.box) return [rect(card)];
+        const box = boxEl(r.area, color, null, "Reading here for \u201c" + r.word + "\u201d", false);
+        reading.layer.replaceChildren(box);
+        fitLabels(reading.layer);
+        const b = rect(box), t = 3;
+        const parts = [rect(box.querySelector("span")!), { x: b.x, y: b.y, w: b.w, h: t }, { x: b.x, y: b.y + b.h - t, w: b.w, h: t }, { x: b.x, y: b.y, w: t, h: b.h }, { x: b.x + b.w - t, y: b.y, w: t, h: b.h }];
+        const checks = [[10, 10], [90, 10], [10, 90], [90, 90], [50, 50]].map(([x, y]) => [x / 100 * innerWidth, y / 100 * innerHeight]);
+        const clear = (p: TourRect) => !checks.some(([x, y]) => x >= p.x - 2 && x <= p.x + p.w + 2 && y >= p.y - 2 && y <= p.y + p.h + 2);
+        return [rect(card), ...parts.filter(clear)];
+    };
     w.tourCardRect = () => {
         if (!card) return null;
         const r = card.getBoundingClientRect();

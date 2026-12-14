@@ -26,7 +26,7 @@ import * as os from "os";
 import * as path from "path";
 import { promisify } from "util";
 
-import { type TourAction, tourPage, type TourStep } from "./services/automation/guide/tourPage";
+import { type TourAction, tourPage, type TourRead, type TourStep } from "./services/automation/guide/tourPage";
 import type { OverlayScene } from "./services/automation/overlayScene";
 import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
@@ -1434,6 +1434,18 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
     } catch {
         return { action: "stop" };
     }
+}
+
+/** Shows on the open waiting card what the setup reads and where, and lets the box on the game show outside the card. */
+export async function overlayTourRead(_: IpcMainInvokeEvent, read: TourRead): Promise<void> {
+    const win = overlay;
+    if (!win || win.isDestroyed() || !tourOpen || !overlayShaped) return;
+    const seq = tourSeq;
+    const res = await win.webContents.executeJavaScript(`(r => r && { rects: r, dpr: window.devicePixelRatio })(window.tourRead(${JSON.stringify(read)}))`, true).catch(() => null) as { rects: { x: number; y: number; w: number; h: number; }[]; dpr: number; } | null;
+    // A newer step may have taken the window while the page drew
+    if (!res || win.isDestroyed() || !tourOpen || !overlayShaped || seq !== tourSeq) return;
+    const zoom = res.dpr > 0 ? res.dpr / screen.getDisplayMatching(win.getBounds()).scaleFactor : 1;
+    win.setShape(res.rects.map(p => ({ x: Math.floor(p.x * zoom), y: Math.floor(p.y * zoom), width: Math.ceil(p.w * zoom), height: Math.ceil(p.h * zoom) })));
 }
 
 /** Brings Discord back to the front, so the player sees how the guided setup ended. Windows may only flash it in the taskbar. */
