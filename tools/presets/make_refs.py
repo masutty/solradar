@@ -53,11 +53,13 @@ def ref_boxes():
     return boxes
 
 
-def shot(state):
+def shot(state, blur=True):
     clean = HERE / "refshots" / f"{state}.png"
     im = cv2.imread(str(clean), cv2.IMREAD_COLOR) if clean.exists() else read_shot(state, REF_SIZE)
     if im is None:
         raise SystemExit(f"missing shot {state}")
+    if not blur:
+        return im
     sharp = im.copy()
     for x, y, w, hh in PRIVATE:
         im[y:y + hh, x:x + w] = cv2.GaussianBlur(im[y:y + hh, x:x + w], (0, 0), 12)
@@ -131,6 +133,49 @@ def point_images():
     return out
 
 
+# The screen each color check is made on, as in findColors of tour.ts
+COLOR_STATES = {"play": "menu", "inGame": "inGame"}
+PRESETS_TS = HERE.parent.parent / "services" / "automation" / "presets.ts"
+
+
+def mark(im, cx, cy):
+    cv2.circle(im, (cx, cy), 14, (0, 0, 0), 7)
+    cv2.circle(im, (cx, cy), 14, (212, 234, 94), 3)
+    cv2.circle(im, (cx, cy), 2, (212, 234, 94), -1)
+
+
+def crop_around(im, cx, cy, half_w, half_h):
+    H, W = im.shape[:2]
+    x0 = min(max(0, cx - half_w), max(0, W - 2 * half_w))
+    y0 = min(max(0, cy - half_h), max(0, H - 2 * half_h))
+    return im[y0:min(H, y0 + 2 * half_h), x0:min(W, x0 + 2 * half_w)]
+
+
+def color_images():
+    """The two marks of each color check on its screen. Close marks share one picture, far ones get one each, stacked."""
+    text = PRESETS_TS.read_text(encoding="utf-8")
+    block = text[text.index(f'name: "{REF_NAME}"'):]
+    block = block[:block.index("measured:")]
+    out = {}
+    for key, state in COLOR_STATES.items():
+        line = re.search(key + r": \[(.*?)\],?\n", block).group(1)
+        pts = [(float(x), float(y)) for x, y in re.findall(r"x: ([\d.]+), y: ([\d.]+)", line)]
+        # The main menu has no players on it, and the blur would hide the Play button
+        im = shot(state, blur=state != "menu")
+        H, W = im.shape[:2]
+        px = [(round(x / 100 * W), round(y / 100 * H)) for x, y in pts]
+        for cx, cy in px:
+            mark(im, cx, cy)
+        if abs(px[0][0] - px[1][0]) <= 260 and abs(px[0][1] - px[1][1]) <= 120:
+            cx, cy = (px[0][0] + px[1][0]) // 2, (px[0][1] + px[1][1]) // 2
+            crop = crop_around(im, cx, cy, 200, 90)
+        else:
+            crop = cv2.vconcat([crop_around(im, cx, cy, 180, 60) for cx, cy in px])
+        scale = min(1.0, PART_WIDTH / crop.shape[1])
+        out[key] = cv2.resize(crop, (round(crop.shape[1] * scale), round(crop.shape[0] * scale)), interpolation=cv2.INTER_AREA)
+    return out
+
+
 def main():
     lines = []
     for state in STATES:
@@ -142,7 +187,8 @@ def main():
         lines.append(f'    {state}: "{base64.b64encode(buf.tobytes()).decode()}",\n')
     parts = "\n/** Each part to box, with the wanted box drawn on it, for the box step. */\nexport const PART_REFS: Record<PartKey, string> = {\n" + "".join(part_lines()) + "};\n"
     points = "\n/** Each point to check, marked on its screen, for the check step. */\nexport const POINT_REFS: Record<LayoutKey, string> = {\n" + "".join(f'    {k}: "{jpeg(v)}",\n' for k, v in point_images().items()) + "};\n"
-    OUT.write_text(HEADER + "".join(lines) + "};\n" + parts + points, encoding="utf-8", newline="\n")
+    colors = "\n/** The two marks of each color check, on its screen, for the color step. */\nexport const COLOR_REFS: Record<\"play\" | \"inGame\", string> = {\n" + "".join(f'    {k}: "{jpeg(v)}",\n' for k, v in color_images().items()) + "};\n"
+    OUT.write_text(HEADER + "".join(lines) + "};\n" + parts + points + colors, encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
 
 

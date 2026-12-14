@@ -60,8 +60,8 @@ export const SCREENS: TourScreen[] = [
         warnings: [],
         note: "Already in the game? Leave it and join again. The setup waits for this menu.",
         parts: [], checks: [],
-        // Menu buttons sit at fixed percents of the client. The white Changelogs text reads better than the colored Play.
-        detect: () => ({ area: { x: 2.08, y: 81.5, w: 23.44, h: 15.6 }, word: "changelog" }),
+        // The white Changelogs text reads better than the colored Play. The whole lower left is read, so a menu a little off on another screen size still counts.
+        detect: () => ({ area: { x: 1, y: 60, w: 40, h: 39 }, word: "changelog" }),
     },
     {
         state: "inGame", name: "Game screen",
@@ -103,7 +103,7 @@ export const SCREENS: TourScreen[] = [
         parts: [], checks: ["BUFF_BAR"],
         // The "Total N buffs" text under the − moves with the number of buffs, so the whole row under the bar is read
         detect: (parts, points) => {
-            const t = parts.BUFF_TILE, x = (points.AUTO_ROLL_AREA as Area).x;
+            const t = parts.BUFF_TILE, { x } = points.AUTO_ROLL_AREA as Area;
             return { area: clip({ x, y: t.y + t.h * 0.78, w: t.x - x, h: t.h * 0.4 }), word: "buffs" };
         },
     },

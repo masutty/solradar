@@ -1321,6 +1321,12 @@ let tourSeq = 0;
 // The window is clipped to the waiting card
 let overlayShaped = false;
 
+// Whole pixels that cover all of the rect: the far edge rounds up too, or a thin edge on a fraction of a pixel is cut off
+function shapeRect(p: { x: number; y: number; w: number; h: number; }, zoom: number) {
+    const x = Math.floor(p.x * zoom), y = Math.floor(p.y * zoom);
+    return { x, y, width: Math.ceil((p.x + p.w) * zoom) - x, height: Math.ceil((p.y + p.h) * zoom) - y };
+}
+
 function unshape(win: BrowserWindow): void {
     if (!overlayShaped) return;
     overlayShaped = false;
@@ -1404,7 +1410,7 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
         win.setFocusable(false);
         if (card) {
             overlayShaped = true;
-            win.setShape([{ x: Math.floor(card.x * zoom), y: Math.floor(card.y * zoom), width: Math.ceil(card.w * zoom), height: Math.ceil(card.h * zoom) }]);
+            win.setShape([shapeRect(card, zoom)]);
             win.setIgnoreMouseEvents(false);
             const caught = await catches();
             const late = gone();
@@ -1445,7 +1451,7 @@ export async function overlayTourRead(_: IpcMainInvokeEvent, read: TourRead): Pr
     // A newer step may have taken the window while the page drew
     if (!res || win.isDestroyed() || !tourOpen || !overlayShaped || seq !== tourSeq) return;
     const zoom = res.dpr > 0 ? res.dpr / screen.getDisplayMatching(win.getBounds()).scaleFactor : 1;
-    win.setShape(res.rects.map(p => ({ x: Math.floor(p.x * zoom), y: Math.floor(p.y * zoom), width: Math.ceil(p.w * zoom), height: Math.ceil(p.h * zoom) })));
+    win.setShape(res.rects.map(p => shapeRect(p, zoom)));
 }
 
 /** Brings Discord back to the front, so the player sees how the guided setup ended. Windows may only flash it in the taskbar. */

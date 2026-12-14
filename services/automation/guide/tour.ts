@@ -17,7 +17,7 @@ import { routineRun } from "../RoutineRunState";
 import { colorSeeds, finalPoints, PART_POINTS, partPreview,type Parts } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
 import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
-import { PART_REFS, POINT_REFS } from "./refs";
+import { COLOR_REFS, PART_REFS, POINT_REFS } from "./refs";
 import type { TourAction, TourPoint, TourStep } from "./tourPage";
 import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
 
@@ -398,7 +398,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             const a = await show({
                 kind: "check", screen: s.name, progress: progressOf(s), canBack, frame: shot.png,
                 question: set === "play" ? "Are both marks on the Play button?" : "Are both marks in place?",
-                hint: hint ? `${hint} ${STEADY}` : STEADY, example: null, truth: null, guide: null, avoid,
+                hint: hint ? `${hint} ${STEADY}` : STEADY, example: COLOR_REFS[set], truth: null, guide: null, avoid,
                 points: at.map((p, i) => ({ key: COLOR_KEYS[i], label: COLOR_LABELS[set][i], x: p.x, y: p.y })),
             });
             if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
