@@ -38,7 +38,7 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
-    { id: "recentJoins", label: "Snipe History", component: RecentJoinsTab },
+    { id: "recentJoins", label: "History", component: RecentJoinsTab },
     { id: "triggers", label: "Triggers", component: TriggersTab },
     { id: "settings", label: "Settings", component: SettingsTab },
     { id: "stats", label: "Stats", component: StatsTab },
