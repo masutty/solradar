@@ -65,7 +65,7 @@ export function derivePoints(parts: Parts): Record<LayoutKey, Spot | Area> {
     out.AMOUNT_CLICK = { x: round2(amount.x + amount.w / 2), y: round2(amount.y + amount.h / 2) };
     // The open bar grows left with more buffs, so it starts at the left edge of Auto roll and runs to the screen edge
     const tile = parts.BUFF_TILE, bar = REF_SPOTS.BUFF_BAR as Area, refTile = REF_SPOTS.BUFF_FIRST as Area;
-    const x = (out.AUTO_ROLL_AREA as Area).x;
+    const { x } = out.AUTO_ROLL_AREA as Area;
     const y = round2(tile.y + (bar.y - refTile.y) / refTile.h * tile.h);
     out.BUFF_BAR = { x, y, w: round2(100 - x), h: round2(Math.min(100 - y, bar.h / refTile.h * tile.h)) };
     return out;
@@ -74,8 +74,8 @@ export function derivePoints(parts: Parts): Record<LayoutKey, Spot | Area> {
 const REF_SEEDS = {
     // The potion of the inventory button and the l of Roll
     inGame: [{ x: 2.24, y: 47.87, part: "INV_BTN" as const }, { x: 50.83, y: 91.28, part: "ROLL_BTN" as const }],
-    // The P of Play and the black inside of the Play button. Menu buttons sit at fixed percents of the client.
-    play: [{ x: 11.72, y: 92.67 }, { x: 5.21, y: 92.17 }],
+    // The P and the l of Play. Menu buttons sit at fixed percents of the client.
+    play: [{ x: 11.72, y: 92.67 }, { x: 13.12, y: 92.47 }],
 };
 
 /** Where the color search starts for the enter game pixels. */
@@ -95,7 +95,7 @@ export function finalPoints(parts: Parts, moved: Partial<Record<LayoutKey, Spot 
         out.AMOUNT_CLICK = { x: round2(a.x + a.w / 2), y: round2(a.y + a.h / 2) };
     }
     if (!moved.BUFF_BAR) {
-        const bar = out.BUFF_BAR as Area, x = (out.AUTO_ROLL_AREA as Area).x;
+        const bar = out.BUFF_BAR as Area, { x } = out.AUTO_ROLL_AREA as Area;
         out.BUFF_BAR = { x, y: bar.y, w: round2(100 - x), h: bar.h };
     }
     return out;

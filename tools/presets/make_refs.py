@@ -138,10 +138,10 @@ COLOR_STATES = {"play": "menu", "inGame": "inGame"}
 PRESETS_TS = HERE.parent.parent / "services" / "automation" / "presets.ts"
 
 
-def mark(im, cx, cy):
-    cv2.circle(im, (cx, cy), 14, (0, 0, 0), 7)
-    cv2.circle(im, (cx, cy), 14, (212, 234, 94), 3)
-    cv2.circle(im, (cx, cy), 2, (212, 234, 94), -1)
+def mark(im, cx, cy, r=14):
+    cv2.circle(im, (cx, cy), r, (0, 0, 0), max(3, r // 2))
+    cv2.circle(im, (cx, cy), r, (212, 234, 94), max(2, r // 5))
+    cv2.circle(im, (cx, cy), 1, (212, 234, 94), -1)
 
 
 def crop_around(im, cx, cy, half_w, half_h):
@@ -164,11 +164,13 @@ def color_images():
         im = shot(state, blur=state != "menu")
         H, W = im.shape[:2]
         px = [(round(x / 100 * W), round(y / 100 * H)) for x, y in pts]
+        close = abs(px[0][0] - px[1][0]) <= 260 and abs(px[0][1] - px[1][1]) <= 120
+        # Close marks are small, so the letters under them still show
         for cx, cy in px:
-            mark(im, cx, cy)
-        if abs(px[0][0] - px[1][0]) <= 260 and abs(px[0][1] - px[1][1]) <= 120:
+            mark(im, cx, cy, 7 if close else 14)
+        if close:
             cx, cy = (px[0][0] + px[1][0]) // 2, (px[0][1] + px[1][1]) // 2
-            crop = crop_around(im, cx, cy, 200, 90)
+            crop = crop_around(im, cx + 20, cy, 110, 45)
         else:
             crop = cv2.vconcat([crop_around(im, cx, cy, 180, 60) for cx, cy in px])
         scale = min(1.0, PART_WIDTH / crop.shape[1])

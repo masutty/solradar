@@ -16,7 +16,7 @@ import { NAME_VARIANTS, sizeMismatch } from "../match";
 import { routineRun } from "../RoutineRunState";
 import { colorSeeds, finalPoints, PART_POINTS, partPreview,type Parts } from "./derive";
 import { estimatePart, type PartKey, REF_PARTS, type Size } from "./estimate";
-import { BLACK, falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
+import { falseMatches, findSteadyPixel, type Frame, PLAY_TEXT, type State, WHITE } from "./pixels";
 import { COLOR_REFS, PART_REFS, POINT_REFS } from "./refs";
 import type { TourAction, TourPoint, TourStep } from "./tourPage";
 import { BAR_NOTE, KEEP_MAXIMIZED, PART_TEXT, POINT_LABELS, SCREENS, type TourScreen } from "./tourSteps";
@@ -26,9 +26,8 @@ const logger = new Logger("SolRadar:Guide");
 const POLL_MS = 700;
 const SETTLE_MS = 1200;
 // The two marks of each color check, in the order the colors are saved
-const COLOR_LABELS = { inGame: ["Inventory potion", "First l of Roll"], play: ["P of Play", "Black inside Play"] };
+const COLOR_LABELS = { inGame: ["Inventory potion", "First l of Roll"], play: ["P of Play", "l of Play"] };
 const COLOR_KEYS = ["first", "second"];
-const STEADY = "Each mark goes on the middle of a thick stroke, where the color does not change.";
 
 type Rect = { x: number; y: number; w: number; h: number; };
 type Shot = { png: string; frame: Frame; };
@@ -386,7 +385,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
         const seeds = saved?.[set].length === 2 ? saved[set].map(c => c.at) : colorSeeds(parts)[set];
         const near = (p: Spot, d: number): Area => ({ x: p.x - d, y: p.y - d, w: 2 * d, h: 2 * d });
         const within = set === "inGame" ? [parts.INV_BTN, parts.ROLL_BTN] : [near(seeds[0], 2), near(seeds[1], 2)];
-        const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_TEXT, BLACK];
+        const wants = set === "inGame" ? [WHITE, WHITE] : [PLAY_TEXT, PLAY_TEXT];
         const search = () => seeds.map((seed, i) => byHand[set] ? null : findSteadyPixel(shot.frame, seed, within[i], wants[i]));
         let found: (PixelCheck | null)[] = search();
         // Not found on the picture: the screen was maybe still fading in, so look at the game again once before asking
@@ -397,15 +396,14 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
         }
         // The player sees where the colors are and moves a mark that is off, like every other point
         let at = found.map((f, i) => f?.at ?? seeds[i]);
-        let hint = byHand[set] ? "These colors also show on another screen, so they cannot tell the screens apart. Move both marks."
-            : found.every(Boolean) ? null : "The setup did not find them by itself. Move each mark onto its spot.";
+        let hint: string | null = byHand[set] ? "Move both marks." : found.every(Boolean) ? null : "Move each mark onto its spot.";
         for (; ;) {
             const x0 = Math.min(...at.map(p => p.x)), y0 = Math.min(...at.map(p => p.y));
             const avoid = { x: x0 - 3, y: y0 - 3, w: Math.max(...at.map(p => p.x)) - x0 + 6, h: Math.max(...at.map(p => p.y)) - y0 + 6 };
             const a = await show({
                 kind: "check", screen: s.name, progress: progressOf(s), canBack, frame: shot.png,
-                question: set === "play" ? "Are both marks on the Play button?" : "Are both marks in place?",
-                hint: hint ? `${hint} ${STEADY}` : STEADY, example: COLOR_REFS[set], truth: null, guide: null, avoid,
+                question: set === "play" ? "Are both marks on the Play text?" : "Are both marks in place?",
+                hint, example: COLOR_REFS[set], truth: null, guide: null, avoid,
                 points: at.map((p, i) => ({ key: COLOR_KEYS[i], label: COLOR_LABELS[set][i], x: p.x, y: p.y })),
             });
             if (a.action === "stop") throw new TourStop("Stopped. Nothing was saved.");
@@ -416,7 +414,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             // A mark left on a color found by itself keeps it. A moved one is read again where it is.
             found = at.map((p, i) => found[i] && !moves[COLOR_KEYS[i]] && !byHand[set] ? found[i] : findSteadyPixel(shot.frame, p, near(p, 0.8), wants[i]));
             if (found.every(Boolean)) break;
-            hint = "A mark is not on the right color, or its color changes around it.";
+            hint = "Put each mark on the middle of a letter.";
         }
         colors[set] = found;
         return "next";

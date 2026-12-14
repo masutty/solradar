@@ -14,7 +14,6 @@ type Want = (r: number, g: number, b: number) => boolean;
 export const WHITE: Want = (r, g, b) => Math.min(r, g, b) >= 230;
 // The Play text was green and is blue since a game update, so any bright strong color counts
 export const PLAY_TEXT: Want = (r, g, b) => Math.max(r, g, b) >= 200 && Math.max(r, g, b) - Math.min(r, g, b) >= 90;
-export const BLACK: Want = (r, g, b) => Math.max(r, g, b) <= 25;
 
 const STATE_NAMES: Record<State, string> = { inventory: "the inventory", buffsOpen: "the open buff bar", buffsClosed: "the closed buff bar", menu: "the main menu", inGame: "the game screen" };
 const hex2 = (n: number) => n.toString(16).padStart(2, "0");

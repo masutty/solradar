@@ -20,7 +20,7 @@
     "AUTO_ROLL_AREA": "inGame"
   },
   "enterGame": {
-    "note": "Percent of the 1920x1009 client. Each point is mapped through its anchor in common.py ANCHORS. play: the middle of the P stem of the Play text (6 px wide, green), and the black inside of the Play button. inGame: white line of the inventory button icon, and the middle of the first l stem of the Roll text (white). Chosen on strokes where the pixel and its 8 neighbors keep the color at every size, and white or green so the see-through buttons do not take the background color.",
+    "note": "Percent of the 1920x1009 client. Each point is mapped through its anchor in common.py ANCHORS. play: the middle of the P stem and of the l stem of the Play text. inGame: white line of the inventory button icon, and the middle of the first l stem of the Roll text (white). Chosen on strokes where the pixel and its 8 neighbors keep the color at every size, and white or green so the see-through buttons do not take the background color.",
     "play": [
       {
         "x": 11.72,
@@ -28,9 +28,9 @@
         "anchor": "playText"
       },
       {
-        "x": 5.21,
-        "y": 92.17,
-        "anchor": "playLeft"
+        "x": 13.12,
+        "y": 92.47,
+        "anchor": "playText"
       }
     ],
     "inGame": [

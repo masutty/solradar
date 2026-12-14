@@ -326,7 +326,7 @@ export function tourPage(): void {
         // A picture of where the point goes, from a clean 1920 print
         const example = step.example ? mk("img", "display:block;max-width:100%;border-radius:6px;outline:1px solid rgba(255,255,255,.1);outline-offset:-1px") as HTMLImageElement : null;
         if (example) example.src = "data:image/jpeg;base64," + step.example;
-        const lines = [...example ? [example] : [], ...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : "Drag any mark that is off. Boxes also resize from a corner."];
+        const lines = [...example ? [example] : [], ...step.hint ? [step.hint] : [], single ? (pts[0].w === undefined ? "Drag the mark if it is off." : "Drag the box if it is off, or pull a corner.") : pts.some((p: any) => p.w !== undefined) ? "Drag any mark that is off. Boxes also resize from a corner." : "Drag any mark that is off."];
         const b = balloon(step, step.question, lines, [...backBtn(step), stopBtn(), btn(single ? "Yes, it is in place" : "Yes, all in place", "primary", yes)]);
         // One point: keep clear of the mark and its label too, as drawn, so the name stays readable
         let { avoid } = step;
