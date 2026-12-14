@@ -144,15 +144,15 @@ function GuidedStart({ modalProps, p, onStart }: { modalProps: ModalProps; p: Cu
     }, []);
     return (
         <ModalRoot {...modalProps} size={ModalSize.SMALL}>
-            <ModalHeader className="vc-sora-modal-header">
+            <ModalHeader className="vc-sora-modal-header vc-sora-modal-header-tall">
                 <Heading tag="h2" className="vc-sora-modal-title" style={{ margin: 0, flex: 1 }}>Guided setup for {p.name}</Heading>
             </ModalHeader>
             <ModalContent>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 0 16px" }}>
                     <Paragraph>{open
-                        ? `Roblox is open, so your game closes and opens again in ${setupServer()}.`
-                        : `Roblox opens in ${setupServer()}.`} The window maximizes itself and the setup starts on the Play menu, then guides you one step at a time.</Paragraph>
-                    <Paragraph>Have at least {MIN_BUFFS} buffs on. It never uses an item. {p.setUp ? `Saving at the end replaces every point in ${p.name}.` : "Nothing is saved until you press Save at the end."}</Paragraph>
+                        ? "Your game is open, so it relaunches to start on the start screen."
+                        : `Roblox opens in ${setupServer()}.`} The window maximizes itself.</Paragraph>
+                    <Paragraph>Have at least {MIN_BUFFS} buffs on, for the button that expands and collapses them.{p.setUp && ` Saving at the end replaces every point in ${p.name}.`}</Paragraph>
                 </div>
             </ModalContent>
             <ModalFooter className="vc-sora-modal-footer">
