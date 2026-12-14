@@ -60,8 +60,9 @@ export const SCREENS: TourScreen[] = [
         warnings: [],
         note: "Already in the game? Leave it and join again. The setup waits for this menu.",
         parts: [], checks: [],
-        // The white Changelogs text reads better than the colored Play. The whole lower left is read, so a menu a little off on another screen size still counts.
-        detect: () => ({ area: { x: 1, y: 60, w: 40, h: 39 }, word: "changelog" }),
+        // The white Changelogs text reads better than the colored Play. Some room around it, so a menu a little off still counts; the player can move the box.
+        // Not much more: the OCR reads it scaled up, three times per round
+        detect: () => ({ area: { x: 1, y: 76, w: 29, h: 22 }, word: "changelog" }),
     },
     {
         state: "inGame", name: "Game screen",

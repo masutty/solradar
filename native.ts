@@ -1385,6 +1385,8 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
     if (win.isDestroyed()) return { action: "stop" };
 
     const seq = ++tourSeq;
+    // A drag end that never came must not keep the next card on the whole screen
+    tourDragging = false;
     // After every wait: a newer step owns the window, and a closed tour leaves it clean and passing clicks
     const gone = (): TourResult | null => {
         if (!tourOpen) {
@@ -1477,7 +1479,8 @@ function tourDrag(win: BrowserWindow, dragging: boolean): void {
 /** Shows on the open waiting card what the setup reads and where. Returns the area the player gave the read box on the main menu, else null. */
 export async function overlayTourRead(_: IpcMainInvokeEvent, read: TourRead): Promise<TourRect | null> {
     const win = overlay;
-    if (!win || win.isDestroyed() || !tourOpen || !overlayShaped) return null;
+    // During a drag the window covers the game, so that read saw Roblox covered: keep the last one shown
+    if (!win || win.isDestroyed() || !tourOpen || !overlayShaped || tourDragging) return null;
     return await shapeFromPage(win, `window.tourRead(${JSON.stringify(read)})`);
 }
 

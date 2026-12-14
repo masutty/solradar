@@ -413,14 +413,23 @@ export function tourPage(): void {
             // The window takes the whole screen while a drag runs, so the box never leaves the part that shows
             let dragging = false;
             const d = dragger((dx, dy, kind) => { moveBox(area, dx, dy, kind); it.draw?.(); });
-            const grab = (k: string) => (e: PointerEvent) => { dragging = true; console.log("solradar-tour-drag:1"); d.grab(k)(e); };
+            const grab = (k: string) => (e: PointerEvent) => {
+                dragging = true;
+                console.log("solradar-tour-drag:1");
+                d.grab(k)(e);
+            };
+            // Every way a drag can end, so the window never stays on the whole screen. No pointer capture: the box is drawn again on every move.
+            const ends = ["pointerup", "pointercancel", "blur"];
             const up = () => { if (dragging) { dragging = false; console.log("solradar-tour-drag:0"); } };
-            addEventListener("pointerup", up);
-            cleanup = () => { d.stop(); removeEventListener("pointerup", up); };
+            for (const ev of ends) addEventListener(ev, up);
+            cleanup = () => { d.stop(); for (const ev of ends) removeEventListener(ev, up); };
             it.draw = () => {
                 const box = boxEl(area, it.layer.dataset.color!, grab, "Reading here for “" + r.word + "” · drag to move", true);
                 // The layer lets clicks through: only the box takes them, and the window shape keeps its inside out
                 box.style.pointerEvents = "auto";
+                // The label is the easiest part to grab
+                const label = box.querySelector("span");
+                if (label) { label.style.pointerEvents = "auto"; label.style.cursor = "move"; label.onpointerdown = grab("move"); }
                 it.layer.replaceChildren(box);
                 fitLabels(it.layer);
             };
