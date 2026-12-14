@@ -37,7 +37,8 @@ export function tourPage(): void {
     let card: HTMLElement | null = null;
     let inset: { top: number; left: number; bottom: number; right: number; } | null = null;
     // The waiting card shows what the setup reads: a line in its waiting note and a box on the game
-    let reading: { line: HTMLElement; layer: HTMLElement; box: boolean; } | null = null;
+    // On the main menu the box can be dragged or resized on the game, and the next read uses it
+    let reading: { line: HTMLElement; layer: HTMLElement; box: boolean; area: TourRect | null; draw: (() => void) | null; } | null = null;
 
     const mk = (tag: string, css?: string, text?: string) => {
         const e = document.createElement(tag);
@@ -236,7 +237,7 @@ export function tourPage(): void {
         const layer = mk("div", "position:absolute;inset:0;pointer-events:none");
         root().append(layer);
         // Only a card that waits for the screen. While the player clicks in the game (a turn card), the box would take their clicks, so only the line shows.
-        if (step.canSkip && (step.waitText || waiting)) reading = { line, layer, box: !step.waitText };
+        if (step.canSkip && (step.waitText || waiting)) reading = { line, layer, box: !step.waitText, area: null, draw: null };
         // A way on when the screen is not read, only after a while, so it does not compete with the action
         const right = btn("The screen is right", "plain", () => finish({ action: "screen-right" }));
         right.style.display = "none";
@@ -377,24 +378,56 @@ export function tourPage(): void {
     });
     // Shows the last read on the waiting card. Returns the parts of the window that must take paint, in CSS pixels:
     // the card, and the edges and label of the box. An edge over a spot where the setup checks that Roblox is not covered is left out.
+    const rectOf = (e: Element) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
+    // The parts of the window that take paint and the mouse, in CSS pixels: the card, and the box edges, corners and label.
+    // The inside of the box stays the game, and a part over a spot where the setup checks that Roblox is not covered is left out.
+    function shapeRects() {
+        if (!card) return null;
+        const box = reading?.box ? reading.layer.firstElementChild : null;
+        if (!box) return [rectOf(card)];
+        const b = rectOf(box), t = 8;
+        const edges = [
+            { x: b.x - t / 2, y: b.y - t / 2, w: b.w + t, h: t }, { x: b.x - t / 2, y: b.y + b.h - t / 2, w: b.w + t, h: t },
+            { x: b.x - t / 2, y: b.y - t / 2, w: t, h: b.h + t }, { x: b.x + b.w - t / 2, y: b.y - t / 2, w: t, h: b.h + t },
+        ];
+        const checks = [[10, 10], [90, 10], [10, 90], [90, 90], [50, 50]].map(([x, y]) => [x / 100 * innerWidth, y / 100 * innerHeight]);
+        const clear = (p: TourRect) => !checks.some(([x, y]) => x >= p.x - 2 && x <= p.x + p.w + 2 && y >= p.y - 2 && y <= p.y + p.h + 2);
+        return [rectOf(card), ...[...edges, ...[...box.children].map(rectOf)].filter(clear)];
+    }
+    w.tourShape = shapeRects;
+
+    // Shows the last read on the waiting card. Returns the window parts to keep, and on the main menu the area to read next.
     w.tourRead = (r: TourRead) => {
         if (!done || !card || !reading) return null;
-        const rect = (e: Element) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
         const cut = (t: string) => t.length > 40 ? t.slice(0, 39) + "…" : t;
-        const color = !r.text ? "#fa777c" : r.hits ? "#57f287" : "#f0b232";
         reading.line.style.display = "block";
         reading.line.textContent = r.text === null ? "Roblox is covered, so nothing was read"
             : !r.text ? "Read: nothing"
-                : "Read: \u201c" + cut(r.text) + "\u201d · " + (r.hits ? r.hits + " of " + r.need + " reads" : "no " + r.word + " yet");
-        if (!reading.box) return [rect(card)];
-        const box = boxEl(r.area, color, null, "Reading here for \u201c" + r.word + "\u201d", false);
-        reading.layer.replaceChildren(box);
-        fitLabels(reading.layer);
-        const b = rect(box), t = 3;
-        const parts = [rect(box.querySelector("span")!), { x: b.x, y: b.y, w: b.w, h: t }, { x: b.x, y: b.y + b.h - t, w: b.w, h: t }, { x: b.x, y: b.y, w: t, h: b.h }, { x: b.x + b.w - t, y: b.y, w: t, h: b.h }];
-        const checks = [[10, 10], [90, 10], [10, 90], [90, 90], [50, 50]].map(([x, y]) => [x / 100 * innerWidth, y / 100 * innerHeight]);
-        const clear = (p: TourRect) => !checks.some(([x, y]) => x >= p.x - 2 && x <= p.x + p.w + 2 && y >= p.y - 2 && y <= p.y + p.h + 2);
-        return [rect(card), ...parts.filter(clear)];
+                : "Read: “" + cut(r.text) + "” · " + (r.hits ? r.hits + " of " + r.need + " reads" : "no " + r.word + " yet");
+        if (!reading.box) return { rects: shapeRects(), area: null };
+        const it = reading;
+        it.layer.dataset.color = !r.text ? "#fa777c" : r.hits ? "#57f287" : "#f0b232";
+        if (!it.area) {
+            const area = { ...r.area };
+            it.area = area;
+            // The window takes the whole screen while a drag runs, so the box never leaves the part that shows
+            let dragging = false;
+            const d = dragger((dx, dy, kind) => { moveBox(area, dx, dy, kind); it.draw?.(); });
+            const grab = (k: string) => (e: PointerEvent) => { dragging = true; console.log("solradar-tour-drag:1"); d.grab(k)(e); };
+            const up = () => { if (dragging) { dragging = false; console.log("solradar-tour-drag:0"); } };
+            addEventListener("pointerup", up);
+            cleanup = () => { d.stop(); removeEventListener("pointerup", up); };
+            it.draw = () => {
+                const box = boxEl(area, it.layer.dataset.color!, grab, "Reading here for “" + r.word + "” · drag to move", true);
+                // The layer lets clicks through: only the box takes them, and the window shape keeps its inside out
+                box.style.pointerEvents = "auto";
+                it.layer.replaceChildren(box);
+                fitLabels(it.layer);
+            };
+        }
+        it.draw!();
+        const a = it.area;
+        return { rects: shapeRects(), area: { x: r2(a.x), y: r2(a.y), w: r2(a.w), h: r2(a.h) } };
     };
     w.tourCardRect = () => {
         if (!card) return null;

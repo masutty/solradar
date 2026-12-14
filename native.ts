@@ -26,7 +26,7 @@ import * as os from "os";
 import * as path from "path";
 import { promisify } from "util";
 
-import { type TourAction, tourPage, type TourRead, type TourStep } from "./services/automation/guide/tourPage";
+import { type TourAction, tourPage, type TourRead, type TourRect, type TourStep } from "./services/automation/guide/tourPage";
 import type { OverlayScene } from "./services/automation/overlayScene";
 import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
@@ -1219,6 +1219,12 @@ function ensureOverlay(): BrowserWindow {
     win.setAlwaysOnTop(true, "screen-saver");
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", e => e.preventDefault());
+    // The guided setup page says when the player drags its read box. Older Electron passes the text third, newer in the event.
+    win.webContents.on("console-message", (...args: any[]) => {
+        const text = typeof args[0]?.message === "string" ? args[0].message : args[2];
+        if (text === "solradar-tour-drag:1") tourDrag(win, true);
+        else if (text === "solradar-tour-drag:0") tourDrag(win, false);
+    });
     // The guided setup page goes in as the text of its function, so it carries nothing from this file
     const html = OVERLAY_HTML.replace("</body>", `<script>(${tourPage.toString()})()</script></body>`);
     overlayLoaded = win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch(() => { });
@@ -1320,6 +1326,8 @@ let tourOpen = false;
 let tourSeq = 0;
 // The window is clipped to the waiting card
 let overlayShaped = false;
+// The player drags the read box: the window keeps the whole screen until the drag ends
+let tourDragging = false;
 
 // Whole pixels that cover all of the rect: the far edge rounds up too, or a thin edge on a fraction of a pixel is cut off
 function shapeRect(p: { x: number; y: number; w: number; h: number; }, zoom: number) {
@@ -1328,6 +1336,7 @@ function shapeRect(p: { x: number; y: number; w: number; h: number; }, zoom: num
 }
 
 function unshape(win: BrowserWindow): void {
+    tourDragging = false;
     if (!overlayShaped) return;
     overlayShaped = false;
     win.setShape([]);
@@ -1442,16 +1451,34 @@ export async function overlayTour(_: IpcMainInvokeEvent, rect: { x: number; y: n
     }
 }
 
-/** Shows on the open waiting card what the setup reads and where, and lets the box on the game show outside the card. */
-export async function overlayTourRead(_: IpcMainInvokeEvent, read: TourRead): Promise<void> {
-    const win = overlay;
-    if (!win || win.isDestroyed() || !tourOpen || !overlayShaped) return;
+type ShapeRect = { x: number; y: number; w: number; h: number; };
+
+// Keeps only the parts the page names: the waiting card, and on the main menu the edges of the read box
+async function shapeFromPage(win: BrowserWindow, js: string): Promise<TourRect | null> {
     const seq = tourSeq;
-    const res = await win.webContents.executeJavaScript(`(r => r && { rects: r, dpr: window.devicePixelRatio })(window.tourRead(${JSON.stringify(read)}))`, true).catch(() => null) as { rects: { x: number; y: number; w: number; h: number; }[]; dpr: number; } | null;
+    const res = await win.webContents.executeJavaScript(`(o => o && { ...o, dpr: window.devicePixelRatio })(${js})`, true).catch(() => null) as { rects: ShapeRect[] | null; area?: TourRect | null; dpr: number; } | null;
     // A newer step may have taken the window while the page drew
-    if (!res || win.isDestroyed() || !tourOpen || !overlayShaped || seq !== tourSeq) return;
+    if (!res?.rects || win.isDestroyed() || !tourOpen || !overlayShaped || seq !== tourSeq) return null;
+    if (tourDragging) return res.area ?? null;
     const zoom = res.dpr > 0 ? res.dpr / screen.getDisplayMatching(win.getBounds()).scaleFactor : 1;
     win.setShape(res.rects.map(p => shapeRect(p, zoom)));
+    return res.area ?? null;
+}
+
+// While the player drags the read box the window takes the whole screen, so the box never leaves the part that shows. After the drag it keeps only its parts again.
+function tourDrag(win: BrowserWindow, dragging: boolean): void {
+    if (win.isDestroyed() || !tourOpen || !overlayShaped) return;
+    tourDragging = dragging;
+    if (!dragging) return void shapeFromPage(win, "{ rects: window.tourShape() }");
+    const { width, height } = win.getBounds();
+    win.setShape([{ x: 0, y: 0, width, height }]);
+}
+
+/** Shows on the open waiting card what the setup reads and where. Returns the area the player gave the read box on the main menu, else null. */
+export async function overlayTourRead(_: IpcMainInvokeEvent, read: TourRead): Promise<TourRect | null> {
+    const win = overlay;
+    if (!win || win.isDestroyed() || !tourOpen || !overlayShaped) return null;
+    return await shapeFromPage(win, `window.tourRead(${JSON.stringify(read)})`);
 }
 
 /** Brings Discord back to the front, so the player sees how the guided setup ended. Windows may only flash it in the taskbar. */

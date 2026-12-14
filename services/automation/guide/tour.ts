@@ -283,8 +283,11 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     };
 
     // What the screen shows where it is read: the text with the word when one read has it, else the longest read. Null text when Roblox is covered.
+    // Where the player moved the read box, by screen
+    const readAt: Partial<Record<State, Area>> = {};
     const sees = async (s: TourScreen): Promise<{ area: Area; word: string; text: string | null; match: boolean; }> => {
-        const { area, word } = s.detect(parts, finalPoints(parts, moved));
+        const found = s.detect(parts, finalPoints(parts, moved));
+        const { word } = found, area = readAt[s.state] ?? found.area;
         const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
         if (look.visible === false) return { area, word, text: null, match: false };
         const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [area], variants: NAME_VARIANTS });
@@ -353,7 +356,11 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             }
             const read = await guard() ? await sees(s) : null;
             hits = read?.match ? hits + 1 : 0;
-            if (read) void Native.overlayTourRead({ area: read.area, word: read.word, text: read.text, hits, need: 2 }).catch(() => { });
+            if (read) {
+                const at = await Native.overlayTourRead({ area: read.area, word: read.word, text: read.text, hits, need: 2 }).catch(() => null);
+                // A box moved by the player is read from the next round on, and the reads in a row start again
+                if (at && (["x", "y", "w", "h"] as const).some(k => Math.abs(at[k] - read.area[k]) > 0.05)) { readAt[s.state] = at; hits = 0; }
+            }
             if (hits >= 2) break;
             await new Promise(r => setTimeout(r, POLL_MS));
         }
