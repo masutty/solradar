@@ -2074,6 +2074,7 @@ public static class W {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -2495,7 +2496,11 @@ public static class W {
   }
 }
 '@
-[W]::SetProcessDPIAware() | Out-Null
+# Real pixels on every monitor, also after the Windows scale changes. The older call keeps the scale from the start of the process,
+# so after a change Windows shows it a smaller or bigger screen and every size and picture is wrong.
+$perMonitor = $false
+try { $perMonitor = [W]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) } catch { }
+if (-not $perMonitor) { [W]::SetProcessDPIAware() | Out-Null }
 
 # --- Windows OCR ---
 # Loaded once, and allowed to fail: without WinRT or an OCR language the helper still serves clicks and images, and readText reports why.

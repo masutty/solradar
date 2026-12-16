@@ -238,9 +238,9 @@ export function tourPage(): void {
         root().append(layer);
         // Only a card that waits for the screen. While the player clicks in the game (a turn card), the box would take their clicks, so only the line shows.
         if (step.canSkip && (step.waitText || waiting)) reading = { line, layer, box: !step.waitText, area: null, draw: null };
-        // A way on when the screen is not read, only after a while, so it does not compete with the action
-        const right = btn("The screen is right", "plain", () => finish({ action: "screen-right" }));
-        right.style.display = "none";
+        // A way on when the screen is not read. On the player's turn it shows at once; while the setup works on its own it waits, so nobody skips a game that still loads.
+        const right = btn(step.waitText ? "I am on this screen" : "The screen is right", "plain", () => finish({ action: "screen-right" }));
+        if (!step.canSkip || !step.waitText) right.style.display = "none";
         if (step.canSkip) setTimeout(() => { right.style.display = ""; }, 15000);
         const forMe = step.forMe ? [btn(step.forMe, "plain", () => finish({ action: "forMe" }))] : [];
         const b = balloon(step, step.title, lines, [...backBtn(step), stopBtn(), right, ...forMe], step.jobs ? 16 : 20);

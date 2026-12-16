@@ -50,15 +50,43 @@ function allFractions(): Record<string, Fraction> {
 /** The points of a part as fractions of its box, so the page moves them with the box while it is dragged. */
 export function partPreview(part: PartKey): { label: string; fx: number; fy: number; fw?: number; fh?: number; }[] {
     const f = allFractions();
-    return PART_POINTS[part].map(key => ({ label: key, ...f[key] }));
+    // Auto roll does not follow the box edges, so a mark for it would mislead
+    return PART_POINTS[part].filter(key => key !== "AUTO_ROLL_AREA").map(key => ({ label: key, ...f[key] }));
+}
+
+/** The window, and where the parts were estimated in it before the player boxed them. */
+export interface Estimate { size: Size; parts: Parts; }
+
+// A box this much bigger or smaller than its estimate means the estimate is wrong, so the box is followed instead
+const TRUST = 0.25;
+
+// Auto roll sits a whole Roll button away, so a box a little too wide throws it off. Its estimate is exact, so it only moves along with the center of the box.
+function autoRollOf(box: Area, at: Area, f: Fraction): Area | null {
+    if (Math.abs(box.w / at.w - 1) > TRUST || Math.abs(box.h / at.h - 1) > TRUST) return null;
+    const a = fromFraction(f, at) as Area;
+    return { ...a, x: round2(a.x + box.x + box.w / 2 - at.x - at.w / 2), y: round2(a.y + box.y + box.h / 2 - at.y - at.h / 2) };
+}
+
+// Above 1920 wide the description keeps its text size while its panel grows, so a box that grew too would reach the second line
+const FIRST_LINE_PX = 17;
+const PANEL_TOP: Spot = { x: 485 / 19.2, y: 574 / 10.09 };
+function firstLineOf(win: Area, info: Area, size: Size): Area {
+    if (size.w <= REF_SIZE.w) return info;
+    const ref = REF_SPOTS.SELECTED_INFO as Area, px = REF_SIZE.h / size.h;
+    const { y } = fromFraction(fractionOf(PANEL_TOP, pct(REF_PARTS.INV_WIN.box)), win);
+    return { ...info, y: round2(y + (ref.y - PANEL_TOP.y) * px), h: round2(FIRST_LINE_PX / size.h * 100) };
 }
 
 /** Every layout point from the 4 parts, in percent of the client. */
-export function derivePoints(parts: Parts): Record<LayoutKey, Spot | Area> {
+export function derivePoints(parts: Parts, estimate?: Estimate): Record<LayoutKey, Spot | Area> {
     const f = allFractions();
     const out = {} as Record<LayoutKey, Spot | Area>;
     for (const part of Object.keys(PART_POINTS) as PartKey[]) {
         for (const key of PART_POINTS[part]) out[key] = fromFraction(f[key], parts[part]);
+    }
+    if (estimate) {
+        out.AUTO_ROLL_AREA = autoRollOf(parts.ROLL_BTN, estimate.parts.ROLL_BTN, f.AUTO_ROLL_AREA) ?? out.AUTO_ROLL_AREA;
+        out.SELECTED_INFO = firstLineOf(parts.INV_WIN, out.SELECTED_INFO as Area, estimate.size);
     }
     out.BUFF_FIRST = { x: round2(parts.BUFF_TILE.x), y: round2(parts.BUFF_TILE.y), w: round2(parts.BUFF_TILE.w), h: round2(parts.BUFF_TILE.h) };
     const amount = out.AMOUNT_AREA as Area;
@@ -88,8 +116,8 @@ export function colorSeeds(parts: Parts): { inGame: Spot[]; play: Spot[]; } {
 }
 
 /** The final points: derived from the parts, then the ones the player moved. Points that follow others follow the final ones. */
-export function finalPoints(parts: Parts, moved: Partial<Record<LayoutKey, Spot | Area>>): Record<LayoutKey, Spot | Area> {
-    const out = { ...derivePoints(parts), ...moved };
+export function finalPoints(parts: Parts, moved: Partial<Record<LayoutKey, Spot | Area>>, estimate?: Estimate): Record<LayoutKey, Spot | Area> {
+    const out = { ...derivePoints(parts, estimate), ...moved };
     if (!moved.AMOUNT_CLICK) {
         const a = out.AMOUNT_AREA as Area;
         out.AMOUNT_CLICK = { x: round2(a.x + a.w / 2), y: round2(a.y + a.h / 2) };
@@ -103,5 +131,6 @@ export function finalPoints(parts: Parts, moved: Partial<Record<LayoutKey, Spot 
 
 /** Every point estimated for a window size, before anyone boxed the parts. */
 export function estimatedPoints(size: Size): Record<LayoutKey, Spot | Area> {
-    return derivePoints(Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, size)])) as Parts);
+    const parts = Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, size)])) as Parts;
+    return derivePoints(parts, { size, parts });
 }

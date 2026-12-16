@@ -226,6 +226,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     AutomationStore.noteSize(size);
 
     const parts = Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, size)])) as Parts;
+    const estimate = { size, parts: { ...parts } };
     const moved: Partial<Record<LayoutKey, Spot | Area>> = {};
     const shots: Partial<Record<State, Shot>> = {};
     const colors: { inGame: (PixelCheck | null)[]; play: (PixelCheck | null)[]; } = { inGame: [], play: [] };
@@ -285,21 +286,20 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     // Where the player moved the read box, by screen
     const readAt: Partial<Record<State, Area>> = {};
     const sees = async (s: TourScreen): Promise<{ area: Area; word: string; text: string | null; match: boolean; }> => {
-        const found = s.detect(parts, finalPoints(parts, moved));
-        const { word } = found, area = readAt[s.state] ?? found.area;
+        const found = s.detect(parts, finalPoints(parts, moved, estimate));
+        const { word, match, variants = NAME_VARIANTS } = found, area = readAt[s.state] ?? found.area;
         const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
         if (look.visible === false) return { area, word, text: null, match: false };
-        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [area], variants: NAME_VARIANTS });
+        const { texts } = await call<{ texts: string[][]; }>({ op: "readText", areas: [area], variants });
         const reads = (texts[0] ?? []).map(t => t.trim()).filter(Boolean);
-        const hit = reads.find(t => fold(t).includes(word));
+        const hit = reads.find(t => match ? match.test(t) : fold(t).includes(word));
         return { area, word, text: hit ?? reads.reduce((a, b) => b.length > a.length ? b : a, ""), match: !!hit };
     };
 
-    // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
     // The clicks of a "for me" button. Play is where its color was just found; the others are points of this preset.
     // The inventory one never clicks a slot: the Use button sits next to it and the points are still estimates.
     const clickFor = async (keys: ("PLAY" | LayoutKey)[]) => {
-        const all = finalPoints(parts, moved);
+        const all = finalPoints(parts, moved, estimate);
         for (const key of keys) {
             await guard();
             const p: Spot | Area = key === "PLAY" ? colors.play[0]?.at ?? { x: 13.9, y: 92.4 } : all[key];
@@ -319,7 +319,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             .then(a => { if (a.action === "stop") stopped = true; }, () => { });
     };
 
-    // Waits for the screen. Two reads in a row, so a screen half drawn does not count.
+    // Waits for the screen. Two of the last three reads, so a screen half drawn does not count and one missed read does not start over.
     // The screen the setup starts on waits in the progress card; every other one is the player's turn.
     const waitFor = async (s: TourScreen, canBack: boolean): Promise<"next" | "back"> => {
         const first = steps[0].t === "wait" && steps[0].s === s;
@@ -336,7 +336,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
             void show(card).then(a => { answer = a; }, e => { failed = e ?? new TourStop("The waiting card failed."); });
         };
         ask();
-        let hits = 0;
+        let last: boolean[] = [];
         away = s.state === "menu";
         for (; ;) {
             if (failed) throw failed;
@@ -354,11 +354,12 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                 }
             }
             const read = await guard() ? await sees(s) : null;
-            hits = read?.match ? hits + 1 : 0;
+            last = [...last, !!read?.match].slice(-3);
+            let hits = last.filter(Boolean).length;
             if (read) {
                 const at = await Native.overlayTourRead({ area: read.area, word: read.word, text: read.text, hits, need: 2 }).catch(() => null);
                 // A box moved by the player is read from the next round on, and the reads in a row start again
-                if (at && (["x", "y", "w", "h"] as const).some(k => Math.abs(at[k] - read.area[k]) > 0.05)) { readAt[s.state] = at; hits = 0; }
+                if (at && (["x", "y", "w", "h"] as const).some(k => Math.abs(at[k] - read.area[k]) > 0.05)) { readAt[s.state] = at; last = []; hits = 0; }
             }
             if (hits >= 2) break;
             await new Promise(r => setTimeout(r, POLL_MS));
@@ -373,7 +374,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     };
 
     const pointsOf = (keys: LayoutKey[]): TourPoint[] => {
-        const all = finalPoints(parts, moved);
+        const all = finalPoints(parts, moved, estimate);
         return keys.map(key => ({ key, label: POINT_LABELS[key], ...all[key] }));
     };
 
@@ -448,7 +449,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                 i++;
             } else if (step.t === "check") {
                 const bar = step.keys.includes("BUFF_BAR");
-                const all = finalPoints(parts, moved);
+                const all = finalPoints(parts, moved, estimate);
                 const one = all[step.keys[0]] as Area | Spot;
                 // The card keeps clear of the point and a little around it
                 const avoid = bar ? all.BUFF_BAR as Area : "w" in one ? { x: one.x - 1, y: one.y - 1, w: one.w + 2, h: one.h + 2 } : { x: one.x - 3, y: one.y - 3, w: 6, h: 6 };
@@ -478,7 +479,7 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
                 message = `Saved the ${step.set === "play" ? "Play" : "game"} colors in ${own.name}.`;
                 i++;
             } else {
-                const spots = finalPoints(parts, moved);
+                const spots = finalPoints(parts, moved, estimate);
                 const frames = Object.fromEntries(Object.entries(shots).map(([k, v]) => [k, v.frame])) as Partial<Record<State, Frame>>;
                 const enterGame = { play: colors.play as PixelCheck[], inGame: colors.inGame as PixelCheck[] };
                 const problems = falseMatches(enterGame, frames);

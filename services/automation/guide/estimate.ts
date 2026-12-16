@@ -13,13 +13,16 @@ export type Group = "inventory" | "buffs" | "roll" | "leftMenu" | "menu";
 
 export const REF_SIZE: Size = { w: 1920, h: 1009 };
 
+// The left menu keeps this many pixels to the edge at every size, and grows to the right
+const LEFT_MARGIN = 9;
+
 // How the game moves and scales each part of its UI with the client size. Ported from tools/presets/common.py GROUPS.
 // pin maps a 1920x1009 pixel (x, y) of the group to the client of size (w, h) at scale s.
 export const GROUPS: Record<Group, { scale: (w: number, h: number) => number; pin: (w: number, h: number, s: number, x: number, y: number) => [number, number]; }> = {
     inventory: { scale: w => w / 1920, pin: (w, h, _s, x, y) => [w / 2 + (x - 960) * w / 1920, h / 2 + (y - 504.5) * w / 1920] },
     buffs: { scale: (_w, h) => (h + 56) / 1065, pin: (w, h, s, x, y) => [w - (1920 - x) * s, h - (1009 - y) * s] },
     roll: { scale: w => 0.52 + 0.48 * w / 1920, pin: (w, h, s, x, y) => [w / 2 + (x - 960) * s, 0.95 * h - (0.95 * 1009 - y) * s] },
-    leftMenu: { scale: w => Math.max(0.72, w / 1920), pin: (_w, h, s, x, y) => [x, h / 2 + (y - 504.5) * s] },
+    leftMenu: { scale: w => Math.max(0.72, w / 1920), pin: (_w, h, s, x, y) => [LEFT_MARGIN + (x - LEFT_MARGIN) * s, h / 2 + (y - 504.5) * s] },
     menu: { scale: (_w, h) => (h + 56) / 1065, pin: (w, h, _s, x, y) => [x / 1920 * w, y / 1009 * h] },
 };
 

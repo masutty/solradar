@@ -5,6 +5,7 @@
  */
 
 import type { Area, LayoutKey } from "../../../stores/AutomationStore";
+import { NAME_VARIANTS, type OcrVariant } from "../match";
 import type { Parts } from "./derive";
 import type { PartKey } from "./estimate";
 import type { State } from "./pixels";
@@ -44,8 +45,21 @@ export interface TourScreen {
     /** Checked together after the parts. */
     checks: LayoutKey[];
     /** Where the screen is read, and the word that proves it is this screen. */
-    detect: (parts: Parts, points: Record<LayoutKey, Area | { x: number; y: number; }>) => { area: Area; word: string; };
+    detect: (parts: Parts, points: Record<LayoutKey, Area | { x: number; y: number; }>) => Detect;
 }
+
+export interface Detect {
+    area: Area;
+    word: string;
+    /** Finds the word in a read, when its usual misreads count too. */
+    match?: RegExp;
+    /** How the area is prepared for the OCR, when the usual ways are not enough. */
+    variants?: OcrVariant[];
+}
+
+// A lone short word is hard for the OCR: no single scale reads it at every window size. Measured on the shots in tools/presets.
+const USE_VARIANTS: OcrVariant[] = [...NAME_VARIANTS, { prep: "invert", scale: 2 }, { prep: "stretch", scale: 2 }, { prep: "invert", scale: 3 }];
+const USE_WORD = /\b(use|u5e|[l1i|]?j[s5]e|lise)\b/i;
 
 const clip = (a: Area): Area => {
     const x = Math.max(0, a.x), y = Math.max(0, a.y);
@@ -81,7 +95,8 @@ export const SCREENS: TourScreen[] = [
         // The Use button shows only on the Items tab with an item picked, so the Gear tab does not count
         detect: (_, points) => {
             const use = points.USE as { x: number; y: number; }, amount = points.AMOUNT_AREA as Area;
-            return { area: clip({ x: use.x - amount.w * 0.7, y: amount.y, w: amount.w * 1.4, h: amount.h }), word: "use" };
+            // Some room around the button, because this box is still an estimate
+            return { area: clip({ x: use.x - amount.w, y: amount.y - amount.h * 0.25, w: amount.w * 1.85, h: amount.h * 1.5 }), word: "use", match: USE_WORD, variants: USE_VARIANTS };
         },
     },
     {

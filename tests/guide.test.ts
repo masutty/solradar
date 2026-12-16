@@ -168,3 +168,48 @@ test("estimated points cover every key at any size", async () => {
     const pts = estimatedPoints({ w: 1366, h: 697 });
     assert.deepEqual(Object.keys(pts).sort(), [...LAYOUT_KEYS].sort());
 });
+
+test("Use counts with its usual misreads, and other words do not", () => {
+    const parts = refParts({ w: 1920, h: 1009 });
+    const { match } = SCREENS.find(s => s.state === "inventory").detect(parts, derivePoints(parts));
+    for (const t of ["1 Use", "USE", "LJse", "Lise"]) assert.ok(match.test(t), t);
+    for (const t of ["", "1", "Used", "Because", "Gears"]) assert.ok(!match.test(t), t);
+});
+
+test("the X of the Daily Rewards window is where the screenshots show it", async () => {
+    const { dailyWindow, isDailyTitle } = await import("../services/automation/daily.ts");
+    const { title, close } = dailyWindow({ w: 2560, h: 1369 });
+    near(close.x / 100 * 2560, 1890.5, 2, "x"); near(close.y / 100 * 1369, 492, 2, "y");
+    assert.ok(title.x / 100 * 2560 < 1169 && (title.x + title.w) / 100 * 2560 > 1392);
+    assert.ok(isDailyTitle(["", "noily Rewords"]));
+    assert.ok(!isDailyTitle(["", "Potion", "Inventory"]));
+});
+
+// Pixels measured on a 2560x1369 screenshot of the game
+test("the estimate fits a 1440p window", () => {
+    const size = { w: 2560, h: 1369 };
+    const px = a => ({ x: a.x / 100 * size.w, y: a.y / 100 * size.h, r: (a.x + a.w) / 100 * size.w, b: (a.y + a.h) / 100 * size.h });
+    const inv = px(estimatePart("INV_BTN", size));
+    near(inv.x, 9, 2, "left"); near(inv.r, 74.5, 2, "right"); near(inv.y, 616, 2, "top"); near(inv.b, 682, 2, "bottom");
+    const parts = Object.fromEntries(Object.keys(REF_PARTS).map(k => [k, estimatePart(k, size)]));
+    const info = px(derivePoints(parts, { size, parts }).SELECTED_INFO);
+    // The first line of the description is at 784 to 796, the second starts at 800
+    assert.ok(info.y <= 784 && info.b >= 796 && info.b <= 801, JSON.stringify(info));
+});
+
+test("a Roll box a little too big does not throw Auto roll off", () => {
+    const size = { w: 2560, h: 1369 };
+    const parts = Object.fromEntries(Object.keys(REF_PARTS).map(k => [k, estimatePart(k, size)]));
+    const at = { size, parts };
+    const right = derivePoints(parts, at).AUTO_ROLL_AREA;
+    const r = parts.ROLL_BTN, g = 0.3;
+    const loose = derivePoints({ ...parts, ROLL_BTN: { x: r.x - g, y: r.y - g, w: r.w + 2 * g, h: r.h + 2 * g } }, at).AUTO_ROLL_AREA;
+    for (const k of ["x", "y", "w", "h"]) near(loose[k], right[k], 0.02, k);
+});
+
+test("the inventory button is found at every shipped size", () => {
+    for (const p of PRESETS) {
+        const parts = refParts(p.client), got = derivePoints({ ...parts, INV_BTN: estimatePart("INV_BTN", p.client) }).INVENTORY_BUTTON;
+        near(got.x / 100 * p.client.w, p.spots.INVENTORY_BUTTON.x / 100 * p.client.w, 3, p.name); near(got.y / 100 * p.client.h, p.spots.INVENTORY_BUTTON.y / 100 * p.client.h, 3, p.name);
+    }
+});
