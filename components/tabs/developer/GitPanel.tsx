@@ -62,21 +62,23 @@ export function GitPanel() {
 
     return (
         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Pill variant="muted" size="small" radius="xs">{info.branch}</Pill>
                 <Tooltip text={info.head}>
-                    {props => <span {...props} style={{ ...mono, color: COLORS.text }}>{info.describe}</span>}
+                    {props => <span {...props} style={{ ...mono, color: COLORS.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{info.describe}</span>}
                 </Tooltip>
                 {info.dirty && <Pill variant="yellow" size="small" radius="xs">Uncommitted changes</Pill>}
                 <span style={{ flex: 1 }} />
-                <span style={{ ...descriptionText, ...mono }}>{info.remote}</span>
-                <Button size="min" variant="secondary" onClick={load}>Refresh</Button>
+                <Button size="min" variant="secondary" style={{ flexShrink: 0 }} onClick={load}>Refresh</Button>
             </div>
-            <span style={{ ...descriptionText, color: upstream.color }}>
-                {upstream.text}
-                {!!info.ahead && ` ${info.ahead} local commit(s) not on origin.`}
-                {info.ahead !== null && <span style={{ color: COLORS.muted }}> As of the last fetch.</span>}
-            </span>
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+                <span style={{ ...descriptionText, color: upstream.color }}>
+                    {upstream.text}
+                    {!!info.ahead && ` ${info.ahead} local commit(s) not on origin.`}
+                    {info.ahead !== null && <span style={{ color: COLORS.muted }}> As of the last fetch.</span>}
+                </span>
+                <span style={{ ...descriptionText, ...mono, flexShrink: 0 }}>{info.remote}</span>
+            </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
                 {info.missing.map(c => <CommitRow key={c.hash} commit={c} remote={info.remote} missing />)}
                 {info.commits.map((c, i) => <CommitRow key={c.hash} commit={c} remote={info.remote} here={i === 0} />)}

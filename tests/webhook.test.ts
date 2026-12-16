@@ -274,3 +274,11 @@ test("the zoom sits away from the mark and inside the frame", () => {
     const { to } = insetFor({ x: 11.7, y: 92.7, w: 0, h: 0 }, size);
     assert.ok(to.x > size.w / 2 && to.y < size.h / 2);
 });
+
+test("a debug line keeps no link, ticket or user folder", async () => {
+    const { cleanLine } = await import("../services/automation/reportText.ts");
+    const line = cleanLine('Roblox 12 was already open (command line: "C:\\Users\\bob\\x.exe" roblox-player:1+gameinfo:SECRET), see https://discord.com/api/webhooks/1/tok and roblox://placeId=1&linkCode=99');
+    for (const bad of ["bob", "SECRET", "tok", "linkCode=99"]) assert.ok(!line.includes(bad), line);
+    assert.match(line, /^Roblox 12 was already open/);
+    assert.ok(!cleanLine('(command line: "C:\\a.exe" roblox-player:1+gameinfo:SEC').includes("SEC"));
+});

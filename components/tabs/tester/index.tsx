@@ -6,6 +6,7 @@
 
 import { card, COLORS, descriptionText, sectionTitle, tabColumn } from "../../ui/styles";
 import { GitPanel } from "../developer/GitPanel";
+import { DebugInfo } from "./DebugInfo";
 
 export function TesterTab() {
     return (
@@ -15,6 +16,9 @@ export function TesterTab() {
                 <span style={descriptionText}>You get the new builds first. If something breaks, send a screenshot of what happened.</span>
                 <span style={{ fontSize: 18, marginTop: 4 }}>🧪🐛🔧</span>
             </div>
+
+            <p style={sectionTitle}>Report a problem</p>
+            <DebugInfo />
 
             <p style={sectionTitle}>Git</p>
             <GitPanel />
