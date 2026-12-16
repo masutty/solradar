@@ -160,11 +160,13 @@ export function copyOf(p: Preset): CustomPreset {
     return { id: newPresetId(), created: Date.now(), inUse: false, setUp: true, name: `Copy of ${p.name}`.slice(0, 40), client: { ...p.client }, ...p.monitor && { monitor: { ...p.monitor } }, ...p.scale && { scale: p.scale }, spots: structuredClone(p.spots), enterGame: p.enterGame && structuredClone(p.enterGame), measured: "" };
 }
 
-/** The list with `p` added or replaced. With `use`, it becomes the one in use for its size and the others for that size stop. */
+const sameMonitor = (a: Preset, b: Preset) => a.monitor && b.monitor ? !sizeMismatch(a.monitor, b.monitor) : !sizeMismatch(a.client, b.client);
+
+/** The list with `p` added or replaced. With `use`, it becomes the one in use for its monitor and the others for that monitor stop. */
 export function withSaved(list: CustomPreset[], p: CustomPreset, use: boolean): CustomPreset[] {
     const old = list.find(x => x.id === p.id);
     const saved = { ...p, inUse: use || (old?.inUse ?? false) };
-    const others = list.map(x => use && x.id !== p.id && x.inUse && !sizeMismatch(x.client, p.client) ? { ...x, inUse: false } : x);
+    const others = list.map(x => use && x.id !== p.id && x.inUse && sameMonitor(x, p) ? { ...x, inUse: false } : x);
     return old ? others.map(x => x.id === p.id ? saved : x) : [...others, saved];
 }
 

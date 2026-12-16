@@ -15,7 +15,7 @@ import { adoptBuiltins, mergeItems, sameAsBuiltin, storedItem } from "../service
 import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE, NO_PRESET, presetFor } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
 import { cleanPlan, planUses } from "../services/automation/plan";
-import { notSelectedNote, presetForWindow, setCustomPresets } from "../services/automation/presetRegistry";
+import { fitsWindow, notSelectedNote, presetForWindow, setCustomPresets } from "../services/automation/presetRegistry";
 import type { Preset } from "../services/automation/presets";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
 import { withIconTiles } from "../services/automation/scale";
@@ -370,9 +370,9 @@ export const AutomationStore = {
         changePresets({ ...data, customPresets: [...data.customPresets, copy] });
         return copy.id;
     },
-    /** Stops every own preset for this size, so the built-in one is used. */
+    /** Stops every own preset that fits this window, so the built-in one is used. */
     useBuiltin(size: { w: number; h: number; }) {
-        changePresets({ ...data, customPresets: data.customPresets.map(p => p.inUse && !sizeMismatch(p.client, size) ? { ...p, inUse: false } : p) });
+        changePresets({ ...data, customPresets: data.customPresets.map(p => p.inUse && fitsWindow(p, size) ? { ...p, inUse: false } : p) });
     },
     /** The custom preset in use for this size, or null. */
     customPresetFor: (size: { w: number; h: number; }): CustomPreset | null => presetForWindow(data.customPresets.filter(p => p.inUse), size),

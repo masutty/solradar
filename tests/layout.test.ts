@@ -20,7 +20,8 @@ const { PRESETS } = await import("../services/automation/presets.ts");
 const { pictureScale, withIconTiles } = await import("../services/automation/scale.ts");
 const { BUILTIN_TILE_PX } = await import("../services/automation/template.ts");
 
-const QHD = { w: 2560, h: 1369 };
+// A 4K monitor: no built-in preset is for it
+const QHD = { w: 3840, h: 2089 };
 const full = size => ({ pickedAt: size, spots: Object.fromEntries(LAYOUT_KEYS.map(k => [k, LAYOUT_POINTS[k].kind === "spot" ? { x: 10, y: 20 } : { x: 10, y: 20, w: 5, h: 5 }])) });
 const perItem = (r, kind) => r.loop.perItem.find(s => s.kind === kind);
 
@@ -30,7 +31,7 @@ test("no layout builds the built-in routine", () => {
     assert.deepEqual(perItem(r, "click").spot, { x: 50.42, y: 32.9 });
     assert.equal(perItem(r, "findSlot").pitchX, 5.31);
     assert.deepEqual(perItem(r, "waitImage").grid, { first: { x: 97.27, y: 95.94 }, pitchX: -2.79, cells: 20 });
-    assert.deepEqual(r.selectedInfo, { x: 25.5, y: 57.4, w: 14.1, h: 1.9 });
+    assert.deepEqual(r.selectedInfo, { x: 25.14, y: 56.9, w: 14.88, h: 2.59 });
     assert.equal(layoutProblem(null), null);
 });
 
@@ -44,7 +45,7 @@ test("a picked point overrides the built-in one at 1920x1009", () => {
     const layout = { pickedAt: { w: 1920, h: 1009 }, spots: { SEARCH: { x: 50, y: 33 } } };
     const r = solsRngPopTemplate(layout);
     assert.deepEqual(r.loop.perItem[0].spot, { x: 50, y: 33 });
-    assert.deepEqual(r.before[0].spot, { x: 1.72, y: 47.37 });
+    assert.deepEqual(r.before[0].spot, { x: 1.72, y: 47.38 });
     assert.equal(layoutProblem(layout), null);
 });
 
@@ -68,7 +69,7 @@ test("at another size the built-in points never fill in", () => {
     const L = effectiveLayout(layout);
     assert.ok(L.missing.includes("SEARCH"));
     assert.ok(!L.missing.includes("USE"));
-    assert.equal(layoutProblem(layout), "Preset is missing Inventory button for 2560x1369");
+    assert.equal(layoutProblem(layout), "Preset is missing Inventory button for 3840x2089");
     assert.deepEqual(solsRngPopTemplate(layout).pickedAt, QHD);
 });
 
@@ -88,7 +89,7 @@ test("validation drops damaged saves", () => {
 
 test("a pick at the layout size keeps the other points", () => {
     const layout = { pickedAt: QHD, spots: { USE: { x: 30, y: 50 } } };
-    const out = applyPick(layout, "SEARCH", { x: 1, y: 2 }, { w: 2559, h: 1370 });
+    const out = applyPick(layout, "SEARCH", { x: 1, y: 2 }, { w: 3839, h: 2090 });
     assert.equal(out.cleared, false);
     assert.deepEqual(out.layout, { pickedAt: QHD, spots: { USE: { x: 30, y: 50 }, SEARCH: { x: 1, y: 2 } } });
 });
@@ -185,11 +186,12 @@ test("buffTilePx is the tile height in pixels", () => {
     assert.ok(Math.abs(buffTilePx(null, S1009) - 5.3 * 1009 / 100) < 1e-9);
 });
 
-test("every preset has enter-game points and a client height of monitor height minus 71", () => {
+test("every preset has enter-game points and the height a maximized window has on its monitor", () => {
     for (const p of PRESETS) {
         assert.ok(p.enterGame.play.length >= 1, `${p.name} play`);
         assert.ok(p.enterGame.inGame.length >= 1, `${p.name} inGame`);
-        assert.equal(p.client.h, Number(p.name.split("x")[1]) - 71, p.name);
+        // The taskbar and the title bar grow with the Windows scale
+        assert.equal(p.client.h, p.monitor.h - { 100: 71, 125: 89 }[p.scale], p.name);
     }
 });
 
@@ -338,11 +340,11 @@ test("a custom preset for a size wins over the shipped one", () => {
 });
 
 test("a custom preset fills a size with no shipped preset", () => {
-    setCustomPresets([{ ...presetFor({ w: 1920, h: 1009 }), name: "qhd", client: { w: 2560, h: 1369 } }]);
-    assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "preset");
-    assert.ok(resolveEnter(undefined, { w: 2560, h: 1369 }));
+    setCustomPresets([{ ...presetFor({ w: 1920, h: 1009 }), name: "qhd", client: { w: 3840, h: 2089 } }]);
+    assert.equal(resolveLayout(null, { w: 3840, h: 2089 }).source, "preset");
+    assert.ok(resolveEnter(undefined, { w: 3840, h: 2089 }));
     setCustomPresets([]);
-    assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "none");
+    assert.equal(resolveLayout(null, { w: 3840, h: 2089 }).source, "none");
 });
 
 const { fitsWindow, isRobloxApp, windowDrift } = await import("../services/automation/presetRegistry.ts");
@@ -391,4 +393,9 @@ test("the Roblox app pages are told from a game by the missing title bar", () =>
     assert.ok(!isRobloxApp(29, 0));
     assert.ok(isRobloxApp(-1440, -1440));
     assert.ok(!isRobloxApp(-1417, -1440));
+});
+
+test("each Windows scale of a 1440p monitor gets its own built-in preset", () => {
+    assert.equal(presetFor({ w: 2560, h: 1369 }).name, "2560x1440");
+    assert.equal(presetFor({ w: 2560, h: 1351 }).name, "2560x1440 125%");
 });

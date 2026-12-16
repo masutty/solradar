@@ -5,7 +5,6 @@
  */
 
 import type { Area, LayoutKey, Spot } from "../../../stores/AutomationStore";
-import { PRESETS } from "../presets";
 import { type Box, estimatePart, type PartKey, pointsOf, REF_PARTS, REF_SIZE, type Size } from "./estimate";
 
 export type Parts = Record<PartKey, Area>;
@@ -19,7 +18,25 @@ export const PART_POINTS: Record<PartKey, LayoutKey[]> = {
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const REF_SPOTS = PRESETS.find(p => p.name === "1920x1080")!.spots;
+// The points measured on the 1920x1009 reference screenshot. Every estimate starts here, so it stays apart from the built-in preset, which can be tuned.
+const REF_SPOTS: Record<LayoutKey, Spot | Area> = {
+    INVENTORY_BUTTON: { x: 1.72, y: 47.37 },
+    INVENTORY_TITLE: { x: 45.31, y: 24.28, w: 9.38, h: 3.96 },
+    ITEMS_TAB: { x: 66.25, y: 29.83 },
+    SEARCH: { x: 50.42, y: 32.9 },
+    SLOT_CLICK: { x: 44.22, y: 46.58 },
+    SLOT_NAME: { x: 41.82, y: 41.82, w: 4.79, h: 3.96 },
+    SLOT_SECOND: { x: 49.53, y: 46.58 },
+    SELECTED_INFO: { x: 25.5, y: 57.4, w: 14.1, h: 1.9 },
+    AMOUNT_CLICK: { x: 29.48, y: 53.72 },
+    AMOUNT_AREA: { x: 27.08, y: 51.93, w: 4.95, h: 3.77 },
+    USE: { x: 35.52, y: 53.81 },
+    ROLL_AREA: { x: 47.66, y: 89.49, w: 4.69, h: 3.77 },
+    AUTO_ROLL_AREA: { x: 35.83, y: 89.69, w: 7.19, h: 3.57 },
+    BUFF_BAR: { x: 60.4, y: 93.6, w: 39.6, h: 6.4 },
+    BUFF_FIRST: { x: 97.07, y: 94.3, w: 2.79, h: 5.3 },
+    BUFF_PLUS_AREA: { x: 78.02, y: 95.34, w: 1.77, h: 2.97 },
+};
 const pct = (box: Box): Area => ({ x: box.x / REF_SIZE.w * 100, y: box.y / REF_SIZE.h * 100, w: box.w / REF_SIZE.w * 100, h: box.h / REF_SIZE.h * 100 });
 
 type Fraction = { fx: number; fy: number; fw?: number; fh?: number; };

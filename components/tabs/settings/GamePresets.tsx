@@ -26,14 +26,22 @@ import { type Preset, PRESETS } from "../../../services/automation/presets";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
 import { AutomationStore, type LayoutKey, useAutomation } from "../../../stores/AutomationStore";
+import { UIState } from "../../../stores/UIStateStore";
 import { Native, showToast } from "../../../utils";
 import { ModalContent, ModalFooter, ModalHeader, type ModalProps, ModalRoot, ModalSize, openModal } from "../../ui/LegacyModal";
 import { COLORS, descriptionText } from "../../ui/styles";
 
 type Size = { w: number; h: number; };
 const sizeText = ({ w, h }: Size) => `${w}x${h}`;
-// The monitor and the Windows scale a preset was made on: the taskbar grows with the scale, so both set the window
-export const madeOn = (p: Preset) => `${sizeText(p.monitor ?? p.client)} · ${p.scale ? `${p.scale}%` : "scale unknown"}`;
+
+const tagText = (monitor: Size, scale?: number) => `${sizeText(monitor)}${scale ? ` ${scale}%` : ""}`;
+/** The monitor and the Windows scale a preset was made on, like "2560x1440 100%". Both decide where things are on the screen. */
+export const madeOn = (p: Preset) => tagText(p.monitor ?? p.client, p.scale);
+
+function MonitorTag({ monitor, scale, warn, title }: { monitor: Size; scale?: number; warn?: boolean; title: string; }) {
+    return <span title={title} style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, whiteSpace: "nowrap", background: "var(--background-mod-strong)", color: warn ? COLORS.warning : "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{tagText(monitor, scale)}</span>;
+}
+
 const reason = (err: unknown) => isStop(err) ? err.stop : String(err);
 const builtinFor = (size: Size) => presetForWindow(PRESETS, size);
 
@@ -169,11 +177,13 @@ function confirmGuided(p: CustomPreset, onStart: () => void): void {
     openModal(props => <GuidedStart modalProps={props} p={p} onStart={onStart} />);
 }
 
-const CHEVRON = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>;
+const CHEVRON = ({ closed }: { closed?: boolean; }) => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0, transform: closed ? "rotate(-90deg)" : undefined, transition: "transform .15s" }}><path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>;
 const DOTS = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" /><circle cx="19" cy="12" r="2" fill="currentColor" /></svg>;
 const PENCIL = () => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" strokeWidth="2" fill="none" strokeLinejoin="round" /></svg>;
 
 const plain: React.CSSProperties = { background: "transparent", border: 0, padding: 0, cursor: "pointer", color: "var(--text-muted)", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 4 };
+
+const groupTitle: React.CSSProperties = { color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" };
 
 function Radio({ on, disabled, label, onClick }: { on: boolean; disabled?: boolean; label: string; onClick: () => void; }) {
     return (
@@ -265,23 +275,31 @@ function openNewMenu(e: React.MouseEvent, size: Size, monitor: Monitor) {
     ));
 }
 
-function Row({ p, own, inUse, size, busy, actions, showRadio, scale, live }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; scale?: number; /** The maximized window as it is now, or null when it was not read. */ live: Size | null; }) {
+function Row({ p, own, inUse, size, busy, actions, mine, blocked, scale, live }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; /** Whether it is for the monitor Roblox is on. Only those can be picked. */ mine: boolean; /** Why it cannot be picked although it is for this monitor. */ blocked?: string; scale?: number; /** The maximized window as it is now, or null when it was not read. */ live: Size | null; }) {
     const shown = own ?? p;
-    const otherScale = showRadio && !!shown.scale && !!scale && shown.scale !== scale;
+    const otherScale = mine && !!shown.scale && !!scale && shown.scale !== scale;
     const drifted = inUse && !!own?.setUp && !!live && !!windowDrift(own, live);
     // Routines refuse it then, so this says more than a drift
     const misfit = inUse && !!own?.setUp && !!live && !fitsWindow(own, live);
-    const sub = own && !own.setUp ? "Not set up yet"
-        : `${!own ? "Built-in" : showRadio ? "Your preset" : "For"} · ${madeOn(shown)}${otherScale ? `, yours is ${scale}%` : ""}${misfit ? " · Does not fit your Roblox window, run the guided setup" : drifted ? " · Made on another window size. If a click misses, set it up again" : ""}`;
-    const radio = <Radio on={inUse} disabled={busy || !!own && !own.setUp} label={`Use ${p.name}`} onClick={() => { if (!inUse) confirmUse(own, size); }} />;
+    const sub = [
+        own && !own.setUp && "Not set up yet",
+        !mine && "For another monitor",
+        otherScale && `Made at ${shown.scale}%, yours is ${scale}%`,
+        !own && !p.confirmed && "Inferred",
+        misfit ? "Does not fit your Roblox window, run the guided setup" : drifted && "Made on another window size. If a click misses, set it up again",
+    ].filter(Boolean).join(" · ");
+    const radio = <Radio on={inUse} disabled={busy || !mine || !!blocked || !!own && !own.setUp} label={`Use ${p.name}`} onClick={() => { if (!inUse) confirmUse(own, size); }} />;
     return (
         <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, borderBottom: "1px solid var(--background-mod-normal)" }}>
-            {showRadio && (own && !own.setUp
-                ? <Tooltip text="Set it up first: Configure, then Guided setup">{props => <span {...props}>{radio}</span>}</Tooltip>
-                : radio)}
+            {!mine || blocked || own && !own.setUp
+                ? <Tooltip text={mine && blocked ? blocked : mine ? "Set it up first: Configure, then Guided setup" : "Made for another monitor size"}>{props => <span {...props}>{radio}</span>}</Tooltip>
+                : radio}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
-                <Name p={own ?? p} />
-                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale || drifted || misfit ? COLORS.warning : COLORS.muted }}>{sub}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, maxWidth: "100%", minWidth: 0 }}>
+                    <Name p={own ?? p} />
+                    <MonitorTag monitor={shown.monitor ?? shown.client} scale={shown.scale} warn={otherScale} title="The monitor and Windows scale it was made on" />
+                </div>
+                {sub && <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale || drifted || misfit ? COLORS.warning : COLORS.muted }}>{sub}</span>}
             </div>
             {own && (
                 <Button size="small" variant="secondary" disabled={busy} onClick={e => openConfigure(e, own, actions)}>
@@ -296,17 +314,21 @@ function Row({ p, own, inUse, size, busy, actions, showRadio, scale, live }: { p
 // The last monitor read, so the tab opens on it again at once instead of on the window size first
 let lastMonitor: Monitor | null = null;
 
-/** The presets for the monitor Roblox is on: pick the one in use, make, configure, share and import them. */
+/** Every preset, the ones for the monitor Roblox is on first: pick the one in use, make, configure, share and import them. */
 export function GamePresets() {
     const { customPresets } = useAutomation();
     const [size, setSize] = React.useState(AutomationStore.currentSize());
+    const [builtinsOpen, setBuiltinsOpen] = React.useState(() => UIState.get("settingsBlocks").builtinPresets ?? true);
+    const toggleBuiltins = () => {
+        setBuiltinsOpen(!builtinsOpen);
+        UIState.set("settingsBlocks", { builtinPresets: !builtinsOpen });
+    };
     const [live, setLive] = React.useState<Size | null>(null);
     const [monitor, setMonitor] = React.useState<Monitor | null>(lastMonitor);
     // False until the monitor is read or the read failed, so the window size never shows in its place
     const [known, setKnown] = React.useState(lastMonitor !== null);
     const [busy, setBusy] = React.useState(false);
     const [notice, setNotice] = React.useState<string | null>(null);
-    const [others, setOthers] = React.useState(false);
 
     // Reads the monitor Roblox is on, else the main one. It never focuses Roblox, clicks or moves the mouse.
     // Routines maximize Roblox first, so only a maximized window tells the size the points are for.
@@ -350,18 +372,23 @@ export function GamePresets() {
         check: p => void run(() => checkRoblox(p)),
     };
 
-    const builtin = monitor ? PRESETS.find(p => onMonitor(p, monitor)) ?? null : builtinFor(size);
+    const builtinsHere = monitor ? PRESETS.filter(p => onMonitor(p, monitor)) : [];
+    // A routine takes the one nearest to the window. With no window read yet, the Windows scale tells which that will be.
+    const builtin = live && builtinFor(live) || builtinsHere.find(p => p.scale === monitor?.scale) || builtinsHere[0] || (monitor ? null : builtinFor(size));
     const fits = (p: CustomPreset) => !monitor || onMonitor(p, monitor);
     const shown = monitor ?? size;
     const here = customPresets.filter(fits);
     const elsewhere = customPresets.filter(p => !fits(p));
-    const usedOwn = here.find(p => p.inUse && p.setUp) ?? null;
+    const otherBuiltins = [...builtinsHere, ...PRESETS.filter(p => !builtinsHere.includes(p))].filter(p => p !== builtin);
+    // The same pick a routine makes, in case an older version left two in use
+    const inUse = here.filter(p => p.inUse && p.setUp);
+    const usedOwn = presetForWindow(inUse, size) ?? inUse[0] ?? null;
 
     return (
         <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, marginBottom: 8 }}>
-                <span style={{ color: "var(--text-muted)", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em" }}>Presets</span>
-                {known && <span title="Your monitor and its Windows scale" style={{ fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 4, background: "var(--background-mod-strong)", color: "var(--text-default)", fontVariantNumeric: "tabular-nums" }}>{sizeText(shown)}{monitor ? ` · ${monitor.scale}%` : ""}</span>}
+                <span style={groupTitle}>Your presets</span>
+                {known && <MonitorTag monitor={shown} scale={monitor?.scale} title="Your monitor and its Windows scale" />}
                 <span style={{ flex: 1 }} />
                 {/* Two buttons joined, sized like Configure. The chevron drops the small button's 60px minimum width. */}
                 <div style={{ display: "flex", gap: 1 }}>
@@ -369,15 +396,20 @@ export function GamePresets() {
                     <Button size="small" variant="primary" disabled={busy} aria-label="More ways to add a preset" style={{ borderRadius: "0 8px 8px 0", minWidth: 0, padding: "3px 8px" }} onClick={e => openNewMenu(e, size, shown)}><CHEVRON /></Button>
                 </div>
             </div>
-            {known && !builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
-            {known && builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} live={live} showRadio scale={monitor?.scale} />}
-            {known && here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} live={live} showRadio scale={monitor?.scale} />)}
-            {known && elsewhere.length > 0 && (
-                <button onClick={() => setOthers(!others)} style={{ ...plain, justifyContent: "flex-start", marginTop: 10, fontSize: 13, color: "var(--text-link)" }}>
-                    {others ? "Hide the presets for other monitors" : `${elsewhere.length} more for other monitors`}
+            {known && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>{builtin ? "None for your monitor, so the built-in one is used." : `No preset for ${sizeText(shown)} yet. Make one with New preset, or import one someone shared.`}</span>}
+            {known && here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} live={live} mine scale={monitor?.scale} />)}
+            {known && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} live={live} mine={false} />)}
+            {known && (
+                <button aria-expanded={builtinsOpen} onClick={toggleBuiltins} style={{ ...plain, justifyContent: "flex-start", gap: 6, marginTop: 20, minHeight: 32 }}>
+                    <CHEVRON closed={!builtinsOpen} />
+                    <span style={groupTitle}>Built-in</span>
+                    <span style={{ fontSize: 12 }}>{PRESETS.length}</span>
+                    {/* Closed, the list would hide which one routines use */}
+                    {!builtinsOpen && builtin && !usedOwn && <span style={{ fontSize: 13, color: "var(--text-default)" }}>Using {builtin.name}</span>}
                 </button>
             )}
-            {others && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} live={live} showRadio={false} />)}
+            {known && builtinsOpen && builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} live={live} mine scale={monitor?.scale} />}
+            {known && builtinsOpen && otherBuiltins.map(p => <Row key={p.name} p={p} own={null} inUse={false} size={size} busy={busy} actions={actions} live={live} mine={builtinsHere.includes(p)} blocked={`Used by itself when Windows is at ${p.scale}%`} scale={monitor?.scale} />)}
             {notice && <span style={{ ...descriptionText, fontSize: 13, marginTop: 12, color: "var(--text-default)" }}>{notice}</span>}
         </div>
     );

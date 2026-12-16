@@ -19,7 +19,8 @@ const { presetFor, resolveLayout, LAYOUT_KEYS, LAYOUT_POINTS } = await import(".
 const { PRESETS } = await import("../services/automation/presets.ts");
 const { notSelectedNote, setCustomPresets } = await import("../services/automation/presetRegistry.ts");
 
-const QHD = { w: 2560, h: 1369 };
+// A 4K monitor: no built-in preset is for it
+const QHD = { w: 3840, h: 2089 };
 const base = PRESETS.find(p => p.name === "1920x1080");
 const custom = (over = {}) => ({ id: "c1", created: 1, inUse: false, setUp: true, name: "qhd", client: QHD, spots: structuredClone(base.spots), enterGame: structuredClone(base.enterGame), measured: "", ...over });
 const encode = obj => SHARE_PREFIX + Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
@@ -196,4 +197,10 @@ test("a preset that fits but is not selected is named", () => {
     assert.match(notSelectedNote([custom()], QHD), /^qhd fits this window, but it is not selected/);
     assert.equal(notSelectedNote([custom()], { w: 1280, h: 649 }), null);
     assert.equal(notSelectedNote([], QHD), null);
+});
+
+test("using a preset stops the other one of the same monitor, also when the Windows scale gave it another window", () => {
+    const monitor = { w: 2560, h: 1440 };
+    const list = [custom({ id: "a", monitor, client: { w: 2560, h: 1351 }, inUse: true }), custom({ id: "b", monitor, client: { w: 2560, h: 1369 } }), custom({ id: "c", monitor: { w: 1920, h: 1080 }, client: { w: 1920, h: 1009 }, inUse: true })];
+    assert.deepEqual(withSaved(list, list[1], true).map(p => [p.id, p.inUse]), [["a", false], ["b", true], ["c", true]]);
 });
