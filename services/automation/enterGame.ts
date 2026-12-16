@@ -7,7 +7,7 @@
 import { settings } from "../../settings";
 import { Area, AutomationStore, EnterGame, PixelCheck } from "../../stores/AutomationStore";
 import type { WinInputCommand } from "./helper";
-import { NAME_VARIANTS, PIXEL_TOLERANCE, pixelsMatch, readsRoll } from "./match";
+import { NAME_VARIANTS, PIXEL_TOLERANCE, pixelsMatch, readsRoll, standsOut } from "./match";
 
 type Send = (cmd: WinInputCommand) => Promise<any>;
 
@@ -23,6 +23,25 @@ export async function readEnterGame(send: Send, enter: EnterGame): Promise<Enter
     };
     return { play: await read(enter.play), inGame: await read(enter.inGame) };
 }
+
+// Far enough to leave the letter or icon the point is on, in percent of the window
+const AROUND = [[-1.2, 0], [1.2, 0], [0, -2], [0, 2]];
+
+/**
+ * Whether the last snapshot shows the game. The white points alone are not enough: the game can flash the whole screen white,
+ * also over the Play menu, so each point must also stand out from what is around it.
+ */
+export async function seesGame(send: Send, reads: EnterReads, enter: EnterGame): Promise<boolean> {
+    if (!seesPixels(reads.inGame, enter.inGame)) return false;
+    for (const { at, rgb } of enter.inGame) {
+        const around: string[] = [];
+        for (const [dx, dy] of AROUND) around.push((await send({ op: "pixel", at: { x: clamp(at.x + dx), y: clamp(at.y + dy) } })).rgb);
+        if (!standsOut(around, rgb)) return false;
+    }
+    return true;
+}
+
+const clamp = (percent: number) => Math.min(100, Math.max(0, percent));
 
 export const seesPixels = (reads: string[], checks: PixelCheck[]) => pixelsMatch(reads, checks, PIXEL_TOLERANCE);
 

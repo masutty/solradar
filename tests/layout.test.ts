@@ -345,7 +345,7 @@ test("a custom preset fills a size with no shipped preset", () => {
     assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "none");
 });
 
-const { windowDrift } = await import("../services/automation/presetRegistry.ts");
+const { fitsWindow, windowDrift } = await import("../services/automation/presetRegistry.ts");
 
 // The tester's case: set up at 2560x1369, the taskbar changed and the maximized window is now 2560x1377
 const qhdMine = () => ({ ...presetFor({ w: 1920, h: 1009 }), name: "2560x1440", monitor: { w: 2560, h: 1440 }, client: { w: 2560, h: 1369 } });
@@ -375,6 +375,12 @@ test("the own preset wins over a built-in one that fits the window exactly", () 
 });
 
 test("windowDrift tells how the window differs from where the preset was set up", () => {
-    assert.equal(windowDrift(qhdMine(), { w: 2560, h: 1370 }), null);
-    assert.deepEqual(windowDrift(qhdMine(), { w: 2560, h: 1377 }), { w: 2560, h: 1369 });
+    assert.deepEqual(windowDrift(qhdMine(), { w: 2560, h: 1320 }), { w: 2560, h: 1369 });
+    // Another taskbar height or the 125% scale: a few pixels, not worth a warning
+    for (const h of [1370, 1377, 1351]) assert.equal(windowDrift(qhdMine(), { w: 2560, h }), null);
+    assert.ok(fitsWindow(qhdMine(), { w: 2560, h: 1351 }));
+    // Made while the Windows scale was read wrong: it fits no window of this monitor
+    assert.ok(!fitsWindow({ ...qhdMine(), client: { w: 2048, h: 1081 } }, { w: 2560, h: 1369 }));
+    // An old size, or a window that is not maximized, tells nothing
+    assert.equal(windowDrift(qhdMine(), { w: 1920, h: 1009 }), null);
 });

@@ -176,7 +176,7 @@ function enterStep(enter: EnterGame | undefined, size: { w: number; h: number; }
     if (!enter?.play.length) return { done: false, text: "Pick the Play button" };
     if (!enter.inGame.length) return { done: false, text: "Pick something in the game" };
     // Both picked, at another size than the window
-    return { done: false, text: NO_PRESET };
+    return { done: false, text: AutomationStore.presetReason(NO_PRESET, size) };
 }
 
 export function Routines() {

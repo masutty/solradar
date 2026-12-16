@@ -14,14 +14,14 @@ import { chooseFile, saveFile } from "@utils/web";
 import { Alerts, ContextMenuApi, Menu, React, TextInput, Tooltip } from "@webpack/common";
 
 import { type CustomPreset, fromShareCode, type Monitor, onMonitor, toShareCode } from "../../../services/automation/customPresets";
-import { readEnterGame, seesPixels } from "../../../services/automation/enterGame";
+import { readEnterGame, seesGame, seesPixels } from "../../../services/automation/enterGame";
 import { runGuidedSetup, setupServer } from "../../../services/automation/guide/tour";
 import { MIN_BUFFS } from "../../../services/automation/guide/tourSteps";
 import { call, isStop } from "../../../services/automation/helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO } from "../../../services/automation/layout";
 import { colorNear, PIXEL_TOLERANCE } from "../../../services/automation/match";
 import { editPointsOnScreen } from "../../../services/automation/overlay";
-import { driftNote, presetForWindow, windowDrift } from "../../../services/automation/presetRegistry";
+import { driftNote, fitsWindow, presetForWindow, windowDrift } from "../../../services/automation/presetRegistry";
 import { type Preset, PRESETS } from "../../../services/automation/presets";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
@@ -131,7 +131,7 @@ async function checkPixels(p: CustomPreset, pid: number): Promise<string> {
     if (!look.visible) return COVERED;
     const set = { ...p.enterGame, pickedAt: p.client };
     const reads = await readEnterGame(call, set);
-    const seen = seesPixels(reads.inGame, set.inGame) ? "the game" : seesPixels(reads.play, set.play) ? "the Play menu" : "neither the game nor the Play menu";
+    const seen = await seesGame(call, reads, set) ? "the game" : seesPixels(reads.play, set.play) ? "the Play menu" : "neither the game nor the Play menu";
     const hits = (k: "play" | "inGame") => set[k].filter((q, i) => colorNear(reads[k][i], q.rgb, PIXEL_TOLERANCE)).length;
     return `Roblox matches ${p.name} and shows ${seen}. Play pixels ${hits("play")} of ${set.play.length}, game pixels ${hits("inGame")} of ${set.inGame.length}.`;
 }
@@ -265,12 +265,14 @@ function openNewMenu(e: React.MouseEvent, size: Size, monitor: Monitor) {
     ));
 }
 
-function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; scale?: number; }) {
+function Row({ p, own, inUse, size, busy, actions, showRadio, scale, live }: { p: Preset; own: CustomPreset | null; inUse: boolean; size: Size; busy: boolean; actions: Actions; showRadio: boolean; scale?: number; /** The maximized window as it is now, or null when it was not read. */ live: Size | null; }) {
     const shown = own ?? p;
     const otherScale = showRadio && !!shown.scale && !!scale && shown.scale !== scale;
-    const drifted = inUse && !!own?.setUp && !!windowDrift(own, size);
+    const drifted = inUse && !!own?.setUp && !!live && !!windowDrift(own, live);
+    // Routines refuse it then, so this says more than a drift
+    const misfit = inUse && !!own?.setUp && !!live && !fitsWindow(own, live);
     const sub = own && !own.setUp ? "Not set up yet"
-        : `${!own ? "Built-in" : showRadio ? "Your preset" : "For"} · ${madeOn(shown)}${otherScale ? `, yours is ${scale}%` : ""}${drifted ? " · Window changed, set it up again for exact clicks" : ""}`;
+        : `${!own ? "Built-in" : showRadio ? "Your preset" : "For"} · ${madeOn(shown)}${otherScale ? `, yours is ${scale}%` : ""}${misfit ? " · Does not fit your Roblox window, run the guided setup" : drifted ? " · Made on another window size. If a click misses, set it up again" : ""}`;
     const radio = <Radio on={inUse} disabled={busy || !!own && !own.setUp} label={`Use ${p.name}`} onClick={() => { if (!inUse) confirmUse(own, size); }} />;
     return (
         <div style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 56, borderBottom: "1px solid var(--background-mod-normal)" }}>
@@ -279,7 +281,7 @@ function Row({ p, own, inUse, size, busy, actions, showRadio, scale }: { p: Pres
                 : radio)}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
                 <Name p={own ?? p} />
-                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale || drifted ? COLORS.warning : COLORS.muted }}>{sub}</span>
+                <span style={{ ...descriptionText, fontSize: 13, color: own && !own.setUp || otherScale || drifted || misfit ? COLORS.warning : COLORS.muted }}>{sub}</span>
             </div>
             {own && (
                 <Button size="small" variant="secondary" disabled={busy} onClick={e => openConfigure(e, own, actions)}>
@@ -298,6 +300,7 @@ let lastMonitor: Monitor | null = null;
 export function GamePresets() {
     const { customPresets } = useAutomation();
     const [size, setSize] = React.useState(AutomationStore.currentSize());
+    const [live, setLive] = React.useState<Size | null>(null);
     const [monitor, setMonitor] = React.useState<Monitor | null>(lastMonitor);
     // False until the monitor is read or the read failed, so the window size never shows in its place
     const [known, setKnown] = React.useState(lastMonitor !== null);
@@ -319,6 +322,7 @@ export function GamePresets() {
             if (!seen?.maximized) return;
             AutomationStore.noteSize(seen);
             setSize({ w: seen.w, h: seen.h });
+            setLive({ w: seen.w, h: seen.h });
         })();
     }, []);
 
@@ -338,7 +342,7 @@ export function GamePresets() {
         guided: p => confirmGuided(p, () => void run(async () => {
             const res = await runGuidedSetup({ id: p.id, name: p.name }, { say: setNotice });
             if (res.preset) showToast({ text: res.preset.inUse ? `Saved ${res.preset.name}.` : `Saved ${res.preset.name}. Select it to use it.`, variant: "success" });
-            if (res.size) setSize(res.size);
+            if (res.size) { setSize(res.size); setLive(res.size); }
             return res.message;
         })),
         adjust: (p, single) => void run(() => editPointsOnScreen(p.id, single)),
@@ -366,14 +370,14 @@ export function GamePresets() {
                 </div>
             </div>
             {known && !builtin && !here.length && <span style={{ ...descriptionText, fontSize: 13, margin: "12px 0" }}>No preset for {sizeText(shown)} yet. Make one with New preset, or import one someone shared.</span>}
-            {known && builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />}
-            {known && here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} showRadio scale={monitor?.scale} />)}
+            {known && builtin && <Row p={builtin} own={null} inUse={!usedOwn} size={size} busy={busy} actions={actions} live={live} showRadio scale={monitor?.scale} />}
+            {known && here.map(p => <Row key={p.id} p={p} own={p} inUse={p.id === usedOwn?.id} size={size} busy={busy} actions={actions} live={live} showRadio scale={monitor?.scale} />)}
             {known && elsewhere.length > 0 && (
                 <button onClick={() => setOthers(!others)} style={{ ...plain, justifyContent: "flex-start", marginTop: 10, fontSize: 13, color: "var(--text-link)" }}>
                     {others ? "Hide the presets for other monitors" : `${elsewhere.length} more for other monitors`}
                 </button>
             )}
-            {others && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} showRadio={false} />)}
+            {others && elsewhere.map(p => <Row key={p.id} p={p} own={p} inUse={false} size={size} busy={busy} actions={actions} live={live} showRadio={false} />)}
             {notice && <span style={{ ...descriptionText, fontSize: 13, marginTop: 12, color: "var(--text-default)" }}>{notice}</span>}
         </div>
     );

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { isDetailEvent, OUTCOME_LABEL, outcomeOf, pruneRuns, PURCHASE_OPEN, PURCHASE_TITLE, usedSummary } from "../services/automation/history.ts";
-import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, readsRoll, settleGone, sizeMismatch } from "../services/automation/match.ts";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, exactSearch, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, readsRoll, settleGone, sizeMismatch, standsOut } from "../services/automation/match.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
 import { pictureScale, withIconTiles } from "../services/automation/scale.ts";
 
@@ -376,4 +376,17 @@ test("assignTrigger moves a trigger to one routine and returns only the changed 
     assert.deepEqual(assignTrigger(plans, "t1", null).map(p => [p.id, p.triggerIds]), [["a", ["t2"]]]);
     assert.deepEqual(assignTrigger(plans, "t1", "a"), []);
     assert.deepEqual(assignTrigger(plans, "new", "c").map(p => p.triggerIds), [["t3", "new"]]);
+});
+
+test("the exact search ends at the name and types no symbol a keyboard could change", () => {
+    assert.equal(exactSearch("Lucky Potion"), "Lucky Potion$");
+    assert.equal(exactSearch(" Pump King's Blood (x2) "), "Pump King.s Blood .x2.$");
+    const found = name => new RegExp(exactSearch("Lucky Potion"), "i").test(name);
+    assert.deepEqual(["Lucky Potion", "Lucky Potion L", "Lucky Potion XL"].map(found), [true, false, false]);
+});
+
+test("white text on a button stands out, a white screen does not", () => {
+    assert.ok(standsOut(["#2a2f2c", "#ffffff", "#ffffff", "#ffffff"], "#ffffff"));
+    assert.ok(!standsOut(["#ffffff", "#f4f4f6", "#e8e8ea", "#ffffff"], "#ffffff"));
+    assert.ok(!standsOut([], "#ffffff"));
 });

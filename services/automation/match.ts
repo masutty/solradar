@@ -70,6 +70,12 @@ export function looksLike(read: string, expected: string): boolean {
     return levenshtein(letters(read), want) <= Math.max(2, want.length / 4);
 }
 
+/**
+ * The text that finds this item alone in the game's inventory search, which reads patterns: "$" leaves out "Lucky Potion XL" for "Lucky Potion".
+ * A symbol becomes ".", which fits any character. No "^" at the start: many keyboards have it as an accent key, so it would join the next letter.
+ */
+export const exactSearch = (name: string) => `${name.trim().replace(/[^a-z0-9 ]/gi, ".")}$`;
+
 /** The index of the first slot whose OCR reads (one list per slot, one read per variant) match the name, or -1. */
 export function firstSlotMatching(reads: string[][], expected: string): number {
     return reads.findIndex(slot => nameMatches(slot, expected));
@@ -102,6 +108,11 @@ export const PIXEL_TOLERANCE = 30;
 /** True when there is one read per check and every read is near its check's color. An empty set never matches. */
 export function pixelsMatch(reads: string[], checks: { rgb: string; }[], tolerance: number): boolean {
     return checks.length > 0 && reads.length === checks.length && checks.every((c, i) => colorNear(reads[i], c.rgb, tolerance));
+}
+
+/** True when some color around a point differs from the point's own. White text on a button does, a screen that flashes white does not. */
+export function standsOut(around: string[], rgb: string): boolean {
+    return around.some(c => !colorNear(c, rgb, PIXEL_TOLERANCE));
 }
 
 /** Width and height of a base64 PNG, read from its header. Null when it is not a PNG. */

@@ -25,7 +25,7 @@ export function allPresets(): Preset[] {
 const MAX_DRIFT = 0.1;
 
 /** True when `size` is a maximized window on `p`'s monitor, maybe a little off the window it was set up on because the taskbar changed. */
-function fitsWindow(p: Preset, size: Size): boolean {
+export function fitsWindow(p: Preset, size: Size): boolean {
     if (!sizeMismatch(size, p.client)) return true;
     const m = p.monitor;
     if (!m || size.w > m.w + 2 || size.h > m.h + 2) return false;
@@ -44,9 +44,19 @@ export function presetForWindow<T extends Preset>(list: T[], size: Size): T | nu
     return pool.reduce<T | null>((best, p) => !best || drift(p, size) < drift(best, size) ? p : best, null);
 }
 
-/** The window size `p` was set up on when the window now differs from it, else null. Clicks still work; setting it up again makes them exact. */
+/** Says which own preset fits this window but is not selected, or null. `list` holds the ones not in use. */
+export function notSelectedNote(list: Preset[], size: Size): string | null {
+    const p = presetForWindow(list, size);
+    return p && `${p.name} fits this window, but it is not selected. Select it on the Game page.`;
+}
+
+// A smaller change moves every point by a few pixels at most, less than any button forgives
+const NOTICE_DRIFT = 0.015;
+
+/** The window size `p` was set up on when the maximized window now differs from it enough to matter, else null. Clicks still work; setting it up again makes them exact. */
 export function windowDrift(p: Preset, size: Size): Size | null {
-    return sizeMismatch(size, p.client) ? { w: p.client.w, h: p.client.h } : null;
+    if (!fitsWindow(p, size)) return null;
+    return Math.abs(size.w / p.client.w - 1) > NOTICE_DRIFT || Math.abs(size.h / p.client.h - 1) > NOTICE_DRIFT ? { w: p.client.w, h: p.client.h } : null;
 }
 
 /** A warning when the window changed since `p` was set up. It never blocks. */

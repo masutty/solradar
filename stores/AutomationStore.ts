@@ -12,10 +12,10 @@ import { adoptHandPicked, blankPreset, cleanCustomPreset, copyOf, type CustomPre
 import { pickedSize } from "../services/automation/enterPixels";
 import { estimatedPoints } from "../services/automation/guide/derive";
 import { adoptBuiltins, mergeItems, sameAsBuiltin, storedItem } from "../services/automation/items";
-import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE, presetFor } from "../services/automation/layout";
+import { buffTilePx, cleanLayout, cleanSize, DEFAULT_SIZE, NO_PRESET, presetFor } from "../services/automation/layout";
 import { sizeMismatch } from "../services/automation/match";
 import { cleanPlan, planUses } from "../services/automation/plan";
-import { presetForWindow, setCustomPresets } from "../services/automation/presetRegistry";
+import { notSelectedNote, presetForWindow, setCustomPresets } from "../services/automation/presetRegistry";
 import type { Preset } from "../services/automation/presets";
 import { moveAutomationToPlans, planForTrigger } from "../services/automation/runsOn";
 import { withIconTiles } from "../services/automation/scale";
@@ -376,6 +376,9 @@ export const AutomationStore = {
     },
     /** The custom preset in use for this size, or null. */
     customPresetFor: (size: { w: number; h: number; }): CustomPreset | null => presetForWindow(data.customPresets.filter(p => p.inUse), size),
+    /** Why there is no preset at this size: one that fits may only need to be selected. Any other reason stays as it is. */
+    presetReason: (reason: string, size: { w: number; h: number; }): string =>
+        reason === NO_PRESET && notSelectedNote(data.customPresets.filter(p => p.setUp && !p.inUse), size) || reason,
     /** The Roblox window size last read, else the size the layout was picked at. */
     currentSize: () => sizeOf(data),
     /** Records the Roblox window size just read. Saves only when it changed, and never a size that is not real. */

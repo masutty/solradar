@@ -11,7 +11,7 @@ import { AutomationStore, EnterGame } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { clicks } from "./automation/cards";
 import { disarmDisengage, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
-import { readEnterGame, seesPixels, seesRoll } from "./automation/enterGame";
+import { readEnterGame, seesGame, seesPixels, seesRoll } from "./automation/enterGame";
 import { enterDecision } from "./automation/enterPixels";
 import { call, isStop } from "./automation/helper";
 import { reportPurchase } from "./automation/purchase";
@@ -217,7 +217,7 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, snipe, routin
     if (!current()) return;
     AutomationStore.noteSize(size);
     const decision = enterDecision(AutomationStore.enterGame(), size);
-    if (decision !== "blind") return "set" in decision ? enterTheGame({ pid, enter: decision.set, say, current, fail, finish, snipe, onSeen: s => { seen = s; } }) : fail(decision.block);
+    if (decision !== "blind") return "set" in decision ? enterTheGame({ pid, enter: decision.set, say, current, fail, finish, snipe, onSeen: s => { seen = s; } }) : fail(AutomationStore.presetReason(decision.block, size));
     if (!s.winPlayX && !s.winPlayY) return fail("the Play button position is not set");
 
     const startedAt = Date.now();
@@ -310,7 +310,9 @@ async function enterTheGame({ pid, enter, say, current, fail, finish, snipe, onS
                 const off = !seesPixels(reads.play.slice(0, 1), enter.play.slice(0, 1));
                 Object.assign(seen, { width: look.w, everVisible: true, saw: off ? reads.play[0] : undefined, want: off ? enter.play[0].rgb : undefined });
 
-                if (seesPixels(reads.inGame, enter.inGame)) {
+                const inGame = await seesGame(call, reads, enter);
+                if (!current()) return;
+                if (inGame) {
                     return await inTheGame({ pid, width: look.w, startedAt, say, current, finish, snipe });
                 }
 

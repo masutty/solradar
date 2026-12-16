@@ -14,14 +14,15 @@ import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/Trigge
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { doneCard, failCard, nowText, RunInfo, runningCard, screenshotCard } from "./cards";
+import { dailyWindow, isDailyTitle } from "./daily";
 import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
-import { readEnterGame, seesPixels } from "./enterGame";
+import { readEnterGame, seesGame } from "./enterGame";
 import { enterGameAnywhere, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } from "./enterPixels";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { cleanSize, layoutProblem, pictureTilePx } from "./layout";
 import type { LiveCard } from "./liveCard";
-import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, exactSearch, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
 import { reportPurchase } from "./purchase";
 import { eventEnabled, frameShot, liveCard, lookShot, marked, Message, noPictureNote, notifyFailure, PICTURE_QUALITY, PICTURE_WIDTH, playLineOf, post, reportNotStarted, sentence, Shot, wantsPicture } from "./report";
@@ -46,8 +47,8 @@ const PROBE_GAP_MS = 3000;
 // How long the start looks at the buff bar. One frame can miss an icon behind a toast, so any frame that shows it counts.
 const DETECT_MS = 2500;
 
-const DAILY_TITLE: Area = { x: 43.75, y: 34.19, w: 12.5, h: 3.57 };
-const DAILY_BUTTON: Area = { x: 45.83, y: 60.95, w: 8.33, h: 3.57 };
+// A Daily Rewards window that stays after this many clicks on its X ends the run like before
+const MAX_DAILY_CLOSES = 3;
 
 const VK: Record<string, number> = { Escape: 0x1B, Enter: 0x0D, Tab: 0x09, Backspace: 0x08, Space: 0x20 };
 
@@ -101,6 +102,14 @@ interface Ctx {
     // Re-reads the guards. Set while the run waits for an effect to end.
     recheck: (() => Promise<void>) | null;
     proof: Proof | null;
+    // The search box gets the item's plain search text in this item pass, because its exact name found nothing
+    plainSearch: boolean;
+    // Set once the plain text found an item the exact one did not, so the game no longer reads patterns and the rest of the run skips them
+    noPatterns: boolean;
+    // How often the Daily Rewards window was closed in this run
+    dailyCloses: number;
+    // Set when it was closed since the steps started: it may have taken a click of theirs, so a step that then fails starts them over
+    dailyClosed: boolean;
 }
 
 // What the webhook needs about the run that is going. Null for test runs, which send nothing.
@@ -127,6 +136,10 @@ interface Recording { id: string; pid: number; unsubscribe: () => void; }
 const SHOT_WIDTH = 960;
 const SHOT_QUALITY = 70;
 const END_SHOT_MS = 5000;
+// The exact search shows its item at once or not at all, so it gets less time than the plain one after it
+const EXACT_SEARCH_MS = 4000;
+// The game can flash the whole screen white for a moment, and then nothing is read. A check that fails is read again for this long.
+const READ_AGAIN_MS = 4000;
 
 let hook: Hook | null = null;
 let recording: Recording | null = null;
@@ -318,6 +331,31 @@ async function waitUntil(ctx: Ctx, timeoutMs: number, probe: () => Promise<boole
     }
 }
 
+/** Asks again for a short while before a no counts. Each ask must look at a new frame. */
+async function readAgain(ctx: Ctx, probe: () => Promise<boolean>): Promise<boolean> {
+    return waitUntil(ctx, READ_AGAIN_MS, unlessDaily(ctx, probe), null);
+}
+
+// A look that did not find its thing may have found the Daily Rewards window over it: that one is closed before the next look
+const unlessDaily = (ctx: Ctx, probe: () => Promise<boolean>) => async () => {
+    if (await probe()) return true;
+    await closeDaily(ctx);
+    return false;
+};
+
+/** Closes the Daily Rewards window with its X when the last snapshot shows its title. Never claims, and never clicks without the title. */
+async function closeDaily(ctx: Ctx): Promise<boolean> {
+    if (!ctx.frame || ctx.dailyCloses >= MAX_DAILY_CLOSES) return false;
+    const { title, close } = dailyWindow(ctx.frame);
+    if (!isDailyTitle((await readAreas(ctx, [title]))[0])) return false;
+    ctx.dailyCloses++;
+    ctx.dailyClosed = true;
+    ctx.say.logInfo("Routine: closed the Daily Rewards window");
+    await click(ctx, close);
+    await pause(ctx, 600);
+    return true;
+}
+
 async function snap(ctx: Ctx) {
     const res = await send<{ frameId: number; w: number; h: number; }>(ctx, { op: "snapshot", pid: ctx.pid });
     ctx.frame = { id: res.frameId, w: res.w, h: res.h };
@@ -333,7 +371,8 @@ async function readAreas(ctx: Ctx, areas: Area[]): Promise<string[][]> {
 function textOf(ctx: Ctx, ref: TextRef): string {
     if ("literal" in ref) return ref.literal;
     if (!ctx.item) throw { stop: "A step needs an item but none is being used" } satisfies Stop;
-    return ref.item === "search" ? ctx.item.search : ref.item === "name" ? ctx.item.readName : String(ctx.amount);
+    if (ref.item === "search") return ctx.plainSearch ? ctx.item.search : exactSearch(ctx.item.readName);
+    return ref.item === "name" ? ctx.item.readName : String(ctx.amount);
 }
 
 function place<T extends { x: number; slot?: true; }>(ctx: Ctx, p: T): T {
@@ -440,31 +479,50 @@ async function click(ctx: Ctx, spot: Spot): Promise<void> {
     if (!res.clicked) throw { stop: "Roblox did not come to the front, so nothing was clicked" } satisfies Stop;
 }
 
-// Runs checks on one snapshot. A text check with `fixBySpot` clicks it and reads once more before it fails.
-async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<void> {
+// The first check that does not hold on one new snapshot, or null
+async function firstFailing(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<CheckText | CheckColor | null> {
     await snap(ctx);
     const texts = checks.filter((c): c is CheckText => c.kind === "checkText");
     const reads = texts.length ? await readAreas(ctx, texts.map(c => place(ctx, c.area))) : [];
-
     for (const check of checks) {
-        let ok: boolean;
-        if (check.kind === "checkColor") {
-            ok = await colorHolds(ctx, check);
-        } else {
-            const area = place(ctx, check.area);
-            ok = await textHolds(ctx, check.text, reads[texts.indexOf(check)], area);
-            if (!ok && check.fixBySpot) {
-                // A test must not change the game, such as turning Auto roll on outside a biome
-                if (ctx.test) throw stopFail("Turn Auto roll on first");
-                await beforeClick(ctx, check.noSpend);
-                await click(ctx, check.fixBySpot);
-                await pause(ctx, 400);
-                await snap(ctx);
-                ok = await textHolds(ctx, check.text, (await readAreas(ctx, [area]))[0], area);
-            }
-        }
-        if (!ok) throw { failed: check.onFail } satisfies Fail;
+        const ok = check.kind === "checkColor"
+            ? await colorHolds(ctx, check)
+            : await textHolds(ctx, check.text, reads[texts.indexOf(check)], place(ctx, check.area));
+        if (!ok) return check;
     }
+    return null;
+}
+
+// Runs checks until they all hold on one snapshot, or one keeps failing. A text check with `fixBySpot` clicks it once before it fails.
+async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<void> {
+    const fixed = new Set<CheckText | CheckColor>();
+    for (; ;) {
+        let bad: CheckText | CheckColor | null = null;
+        // Read again before the click too: a missed "Auto roll : ON" would be clicked off
+        if (await readAgain(ctx, async () => !(bad = await firstFailing(ctx, checks)))) return;
+        const check = bad! as CheckText | CheckColor;
+        if (check.kind !== "checkText" || !check.fixBySpot || fixed.has(check)) throw { failed: check.onFail } satisfies Fail;
+        // A test must not change the game, such as turning Auto roll on outside a biome
+        if (ctx.test) throw stopFail("Turn Auto roll on first");
+        fixed.add(check);
+        await beforeClick(ctx, check.noSpend);
+        await click(ctx, check.fixBySpot);
+        await pause(ctx, 400);
+    }
+}
+
+// Why the item may not be used on one new snapshot, or null. It reads the slot tile and the description of the selected item.
+async function gateProblem(ctx: Ctx, item: Item, nameArea: Area, selectedInfo: Area): Promise<Fail | null> {
+    await snap(ctx);
+    const [tile, panel] = await readAreas(ctx, [nameArea, selectedInfo]);
+    ctx.proof = proofOf(nameArea, item.readName, tile);
+    if (!nameMatches(tile, item.readName)) return stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
+    // A used-up item leaves the panel reading "Empty": the item is out, not wrong
+    if (panel.some(read => looksLike(read, "Empty"))) return { failed: { action: "skip", reason: `Out of the item: the panel shows Empty for ${item.name}` } };
+    // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
+    ctx.proof = proofOf(selectedInfo, item.describe!, panel);
+    if (!describeMatches(panel, item.describe!)) return stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
+    return null;
 }
 
 // The last gate before an item is spent: one fresh frame, with the slot tile and the selected item's description read from it
@@ -476,15 +534,13 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
     if (item && !item.describe) refuse(ctx, `Refused to use: the description of ${item.name} is not set`);
     if (!ctx.amountVerified) refuse(ctx, "Refused to use: the amount was not checked in this item pass");
 
-    await snap(ctx);
-    const [tile, panel] = await readAreas(ctx, [slot.nameArea, selectedInfo]);
-    ctx.proof = proofOf(slot.nameArea, item.readName, tile);
-    if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
-    // A used-up item leaves the panel reading "Empty": the item is out, not wrong
-    if (panel.some(read => looksLike(read, "Empty"))) throw { failed: { action: "skip", reason: `Out of the item: the panel shows Empty for ${item.name}` } } satisfies Fail;
-    // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
-    ctx.proof = proofOf(selectedInfo, item.describe!, panel);
-    if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
+    let problem: Fail | null = null;
+    // Everything must hold on one frame, the last one before the click. Out of the item is an answer, so it is not asked again.
+    await readAgain(ctx, async () => {
+        problem = await gateProblem(ctx, item, slot.nameArea, selectedInfo);
+        return !problem || problem.failed.action === "skip";
+    });
+    if (problem) throw problem;
     await recordShot(ctx, `Gate passed for ${item.name}`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
 }
@@ -509,10 +565,10 @@ async function beforeClick(ctx: Ctx, noSpend?: true): Promise<void> {
 async function explainFailure(ctx: Ctx): Promise<string | null> {
     try {
         if (!ctx.frame) return null;
-        const [title, button] = await readAreas(ctx, [DAILY_TITLE, DAILY_BUTTON]);
-        if (title.some(r => looksLike(r, "Daily Rewards")) || button.some(r => looksLike(r, "Claim"))) {
-            ctx.proof = { area: DAILY_TITLE };
-            return "a Daily Rewards window covers the game";
+        const { title } = dailyWindow(ctx.frame);
+        if (isDailyTitle((await readAreas(ctx, [title]))[0])) {
+            ctx.proof = { area: title };
+            return "a Daily Rewards window covers the game and did not close";
         }
     } catch { }
     return null;
@@ -553,8 +609,17 @@ async function holds(ctx: Ctx, when: NonNullable<Step["when"]>): Promise<boolean
         // A real read of the box: it only counts when it shows the wanted amount. Anything else, even no read, means the amount is typed.
         present = amountReadMatches((await readAreas(ctx, [area]))[0], ctx.amount);
         ctx.amountRead = present;
-    } else if (when.text) present = await textHolds(ctx, when.text, (await readAreas(ctx, [area]))[0], area);
-    else if (when.image) present = (await bestMatch(ctx, await pictures(ctx, when.image), area)).score >= 0.8;
+    } else if (when.text) {
+        const { text } = when;
+        present = await textHolds(ctx, text, (await readAreas(ctx, [area]))[0], area);
+        // A window that is open but was not read would be clicked closed
+        if (!present && !when.present) {
+            present = await readAgain(ctx, async () => {
+                await snap(ctx);
+                return textHolds(ctx, text, (await readAreas(ctx, [area]))[0], area);
+            });
+        }
+    } else if (when.image) present = (await bestMatch(ctx, await pictures(ctx, when.image), area)).score >= 0.8;
     return present === when.present;
 }
 
@@ -661,15 +726,19 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const expected = textOf(ctx, step.text);
             const areas = Array.from({ length: step.count }, (_, i) => atSlot(step.nameArea, step.pitchX, i));
             let found = -1;
-            const ok = await waitUntil(ctx, step.timeoutMs, async () => {
+            const ok = await waitUntil(ctx, ctx.plainSearch ? step.timeoutMs : Math.min(step.timeoutMs, EXACT_SEARCH_MS), unlessDaily(ctx, async () => {
                 await snap(ctx);
                 const reads = await readAreas(ctx, areas);
                 found = firstSlotMatching(reads, expected);
                 ctx.proof = { area: { ...areas[0], w: step.pitchX * (step.count - 1) + step.nameArea.w }, want: expected, got: reads.map(r => r.find(t => t.trim())).filter(Boolean).join(", ") };
                 return found >= 0;
-            });
+            }));
             if (!ok) throw { failed: step.onFail } satisfies Fail;
             ctx.slot = { index: found, pitchX: step.pitchX, nameArea: areas[found] };
+            if (ctx.plainSearch && !ctx.noPatterns) {
+                ctx.noPatterns = true;
+                ctx.say.logInfo(`Routine: the exact search did not find ${expected}, the plain one did. Using the plain one from here on.`);
+            }
             return;
         }
     }
@@ -677,6 +746,15 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
 
 function stepLabel(step: Step): string {
     return step.kind === "type" && "item" in step.text ? `type ${step.text.item}` : step.kind;
+}
+
+// The step to go back to for another search: the click on the search box before the text is typed, or the typing itself. -1 when no search was typed.
+function searchStart(steps: Step[], from: number): number {
+    for (let i = from - 1; i >= 0; i--) {
+        const s = steps[i];
+        if (s.kind === "type" && "item" in s.text && s.text.item === "search") return steps[i - 1]?.kind === "click" ? i - 1 : i;
+    }
+    return -1;
 }
 
 /** "out" means the item was not found, so its remaining steps are skipped. */
@@ -692,6 +770,7 @@ async function runSteps(ctx: Ctx, steps: Step[]): Promise<"done" | "nextRound" |
 }
 
 async function stepLoop(ctx: Ctx, steps: Step[], retries: Map<number, number>, times: string[]): Promise<"done" | "nextRound" | "out"> {
+    ctx.dailyClosed = false;
     for (let i = 0; i < steps.length;) {
         const step = steps[i];
         const started = Date.now();
@@ -707,6 +786,20 @@ async function stepLoop(ctx: Ctx, steps: Step[], retries: Map<number, number>, t
             if (!isFail(err)) throw err;
             // Once the item may be spent, a skip or a retry could spend it again
             const failed: OnFail = ctx.spent ? { ...err.failed, action: "stop" } : err.failed;
+            // Its window may have taken a click, such as the one on the slot, so nothing the steps did so far counts
+            if (ctx.dailyClosed && !ctx.spent) {
+                ctx.dailyClosed = false;
+                ctx.slot = null;
+                ctx.amountTyped = ctx.amountRead = ctx.amountVerified = false;
+                i = 0;
+                continue;
+            }
+            const searchAt = step.kind === "findSlot" && !ctx.plainSearch ? searchStart(steps, i) : -1;
+            if (searchAt >= 0) {
+                ctx.plainSearch = true;
+                i = searchAt;
+                continue;
+            }
             if (failed.action === "skip" && (step.kind === "findSlot" || OUT_OF_ITEM.test(failed.reason))) return "out";
             if (failed.action === "skip") { i++; continue; }
             if (failed.action === "nextRound") return "nextRound";
@@ -727,6 +820,8 @@ async function runGuards(ctx: Ctx, routine: Routine): Promise<void> {
     if (!guards.length) return;
     try {
         await runChecks(ctx, guards);
+        // It leaves the Roll buttons free, so the guards pass with it open
+        await closeDaily(ctx);
     } catch (err) {
         if (isFail(err)) await giveUp(ctx, err.failed);
         throw err;
@@ -803,16 +898,19 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     // The check before the run read an older size
     if (routine.id === TEMPLATE_ROUTINE_ID && !routine.edited) {
         const blocked = layoutProblem(AutomationStore.layout(), size);
-        if (blocked) throw { stop: blocked } satisfies Stop;
+        if (blocked) throw { stop: AutomationStore.presetReason(blocked, size) } satisfies Stop;
     }
 
     // A routine clicks inside the game, so it never starts anywhere else
     const saved = AutomationStore.enterGame();
     const enter = resolveEnterGame(saved, size);
-    if (!enter) throw { stop: enterGameBlock(saved, size) ?? NEEDS_ENTER_GAME } satisfies Stop;
-    await snap(ctx);
-    const reads = await readEnterGame(cmd => send(ctx, cmd as Cmd), enter);
-    if (!seesPixels(reads.inGame, enter.inGame)) throw { stop: "Roblox is not in the game" } satisfies Stop;
+    if (!enter) throw { stop: AutomationStore.presetReason(enterGameBlock(saved, size) ?? NEEDS_ENTER_GAME, size) } satisfies Stop;
+    const ask = (cmd: WinInputCommand) => send<any>(ctx, cmd as Cmd);
+    const inGame = await readAgain(ctx, async () => {
+        await snap(ctx);
+        return seesGame(ask, await readEnterGame(ask, enter), enter);
+    });
+    if (!inGame) throw { stop: "Roblox is not in the game" } satisfies Stop;
     return active;
 }
 
@@ -830,6 +928,7 @@ async function useItem(ctx: Ctx, perItem: Step[], item: Item, amount: number, sp
     ctx.spent = false;
     ctx.iconSeen.delete(item.id);
     ctx.spam = spam;
+    ctx.plainSearch = ctx.noPatterns;
     ctx.onSpend = onSpend;
     try {
         const result = await runSteps(ctx, perItem);
@@ -1087,7 +1186,7 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
     const ctx: Ctx = {
         token, rec, pid: 0, size: null, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, repeat: null, amountTyped: false, amountRead: false, amountVerified: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(), spam: false,
-        iconStep: iconStepOf(routine), loaded: new Set(), recheck: null, proof: null,
+        iconStep: iconStepOf(routine), loaded: new Set(), recheck: null, proof: null, plainSearch: false, noPatterns: false, dailyCloses: 0, dailyClosed: false,
     };
     routineRun.update({ totals: totalsOf(entries) });
 

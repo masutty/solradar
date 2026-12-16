@@ -1,8 +1,14 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 // @ts-nocheck
 // Run by `node --test`. The modules import each other without an extension, so a small hook adds .ts.
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
+import { test } from "node:test";
 
 register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
     try { return await next(s, c); } catch (e) { if (s.startsWith(".")) return next(s + ".ts", c); throw e; }
@@ -11,7 +17,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 const { cleanCustomPreset, fromShareCode, inUsePresets, SHARE_PREFIX, toShareCode, withoutPreset, withSaved } = await import("../services/automation/customPresets.ts");
 const { presetFor, resolveLayout, LAYOUT_KEYS, LAYOUT_POINTS } = await import("../services/automation/layout.ts");
 const { PRESETS } = await import("../services/automation/presets.ts");
-const { setCustomPresets } = await import("../services/automation/presetRegistry.ts");
+const { notSelectedNote, setCustomPresets } = await import("../services/automation/presetRegistry.ts");
 
 const QHD = { w: 2560, h: 1369 };
 const base = PRESETS.find(p => p.name === "1920x1080");
@@ -184,4 +190,10 @@ test("the Windows scale a preset was made at goes with its code, and a bad one i
     assert.equal(typeof back === "string" ? back : back.scale, 125);
     const odd = fromShareCode(encode(shared({ scale: 33 })));
     assert.equal(typeof odd === "string" ? odd : odd.scale, undefined);
+});
+
+test("a preset that fits but is not selected is named", () => {
+    assert.match(notSelectedNote([custom()], QHD), /^qhd fits this window, but it is not selected/);
+    assert.equal(notSelectedNote([custom()], { w: 1280, h: 649 }), null);
+    assert.equal(notSelectedNote([], QHD), null);
 });
