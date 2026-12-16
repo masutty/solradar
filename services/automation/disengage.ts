@@ -24,10 +24,16 @@ export function claimPurchaseReport(): boolean {
     return true;
 }
 
-/** Starts watching for real mouse and keyboard input. Anything real after this makes input automation stop. */
-export async function armDisengage(): Promise<void> {
+let graceUntil = 0;
+
+/** How long real input still does not count. Nothing may be clicked before it is 0, or the click could meet a moving mouse. */
+export const graceLeft = () => Math.max(0, graceUntil - Date.now());
+
+/** Starts watching for real mouse and keyboard input. Anything real after this, and after `graceMs`, makes input automation stop. */
+export async function armDisengage(graceMs = 0): Promise<void> {
     purchaseReported = false;
-    const res = await Native.winInput({ op: "arm" });
+    graceUntil = Date.now() + graceMs;
+    const res = await Native.winInput({ op: "arm", graceMs });
     if (!res.ok) logger.warn(`Could not arm: ${res.error}`);
 }
 

@@ -19,13 +19,13 @@ import { hasBiomeCheck, Trigger, useTriggers } from "../../stores/TriggerStore";
 import { DragHandle } from "../ui/DragHandle";
 import { DropSelect } from "../ui/DropSelect";
 import { CloseGlyph, SmallIconButton } from "../ui/IconButton";
-import { DropEdge, DropLine, draggedRow, useFlip } from "../ui/reorder";
+import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
+import { draggedRow, DropEdge, DropLine, useFlip } from "../ui/reorder";
+import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
 import { openTriggerMenu, TriggerMenu } from "../ui/TriggerMenu";
 import { TriggerPill } from "../ui/TriggerPill";
-import { ModalContent, ModalFooter, ModalHeader, ModalProps, ModalRoot, ModalSize, openModal } from "../ui/LegacyModal";
-import { badge, card, COLORS, descriptionText, labelText } from "../ui/styles";
-import { ItemIcon } from "./ItemIcon";
 import { openItemEditor } from "./ItemEditorModal";
+import { ItemIcon } from "./ItemIcon";
 import { itemsOf } from "./planStatus";
 
 const DEFAULT_COUNT = 10;
@@ -160,6 +160,7 @@ function confirmTest(plan: Plan, nameOf: (id: string) => string, onConfirm: () =
                 <Paragraph>It clicks in Roblox and uses one of these test items, then stops:</Paragraph>
                 <ul style={{ margin: "8px 0", paddingLeft: 20 }}>{names.map(text => <li key={text}><Paragraph>{text}</Paragraph></li>)}</ul>
                 {longWait && <Paragraph>A test cuts every wait step to {TEST_WAIT_SECONDS} seconds.</Paragraph>}
+                <Paragraph>Open Sol's RNG first. If it is on the Play menu, the test clicks Play too.</Paragraph>
                 <Paragraph>Do not touch the mouse or keyboard while it runs, or it stops.</Paragraph>
             </>
         ),

@@ -24,6 +24,8 @@ import { routineRun } from "./RoutineRunState";
 // What a developer needs to find out why the automation misbehaves on someone else's PC
 
 const RUNS = 3;
+// Snipes that went wrong, kept apart so tests do not push them out
+const FAILED_SNIPES = 3;
 const LOG_LINES = 80;
 // What the log of a snipe says about Play and the routine. The rest is about the message it came from.
 const SNIPE_LINES = /auto play|\bPlay\b|Roblox|Routine|Maximize|In the game|Gave up|skipped a click/;
@@ -90,6 +92,13 @@ async function readScreen(pid: number, size: { w: number; h: number; }, spots: P
     };
 }
 
+// The newest runs, then the newest failed snipes that are not among them
+function runsToTell() {
+    const newest = [...RunHistoryStore.get()].sort((a, b) => b.startedAt - a.startedAt);
+    const recent = newest.slice(0, RUNS);
+    return [...recent, ...newest.filter(r => !r.test && r.outcome === "failed" && !recent.includes(r)).slice(0, FAILED_SNIPES)];
+}
+
 /** The report as text to paste in a chat. It holds no token, no webhook, no link and no user folder. */
 export async function buildAutomationReport(): Promise<string> {
     const { plans, customPresets, lastSize } = AutomationStore.get();
@@ -118,7 +127,7 @@ export async function buildAutomationReport(): Promise<string> {
         presets: customPresets.map(p => ({ name: p.name, inUse: p.inUse, setUp: p.setUp, client: p.client, monitor: p.monitor, scale: p.scale, spots: p.spots, enterGame: p.enterGame })),
         routines: plans.map(p => ({ name: p.name, triggers: p.triggerIds.length, does: describePlan(p, nameOf) })),
         lastPlay: { ...windowsAutoPlay.get(), endedBecause: cleanLine(windowsAutoPlay.get().endedBecause ?? "") || null },
-        lastRuns: RunHistoryStore.get().slice(-RUNS).reverse().map(r => ({
+        lastRuns: runsToTell().map(r => ({
             routine: r.routineName, test: r.test, biome: r.biome, startedAt: at(r.startedAt), endedAt: r.endedAt && at(r.endedAt),
             outcome: r.outcome, endedBecause: r.endedBecause && cleanLine(r.endedBecause), used: r.used, totals: r.totals,
             snipeLog: (r.snipeId === undefined ? undefined : SnipeStore.getById(r.snipeId))?.log.filter(l => SNIPE_LINES.test(l.message)).slice(0, 40).map(l => `${((l.timestamp - r.startedAt) / 1000).toFixed(1)}s ${l.level === "info" ? "" : `${l.level.toUpperCase()} `}${cleanLine(l.message)}`),

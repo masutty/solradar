@@ -320,6 +320,14 @@ export const settings = definePluginSettings({
         max: 100,
         hidden: true,
     },
+    winUserGraceMs: {
+        type: OptionType.NUMBER,
+        description: "After a snipe, real mouse and keyboard input does not stop the automation for this long. Default: 3000",
+        default: 3000,
+        min: 0,
+        max: 15000,
+        hidden: true,
+    },
     winPlayDelayMs: {
         type: OptionType.NUMBER,
         description: "Wait this long after Roblox connects before the first click, for the title screen to load. Default: 8000",

@@ -571,6 +571,7 @@ function useInputAutomationGroups(): GroupEntry[] {
                 ] },
                 { id: "advanced", label: "Advanced", tech: true, group: "Other", entries: [
                     { id: "winMaximize", label: "Maximize the window", description: "Maximizes the Roblox window before looking and clicking, so everything is always in the same place." },
+                    { id: "winUserGraceMs", label: "Time to leave the mouse after a snipe (ms)", description: "Moving the mouse or typing does not count as you being back for this long. Nothing is clicked until it ends." },
                     { id: "winPlayDelayMs", label: "Blind click: delay before the first click (ms)", description: "Only used when no pixels are picked. Wait after Roblox connects for the title screen to load.", tech: true },
                     { id: "winPlayIntervalMs", label: "Blind click: time between clicks (ms)", description: "Only used when no pixels are picked.", tech: true },
                     { id: "winPlayDurationMs", label: "Blind click: how long to keep clicking (ms)", description: "Only used when no pixels are picked. Stops so it does not keep clicking inside the game.", tech: true },

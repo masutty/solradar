@@ -947,7 +947,9 @@ export type Grid = { first: Spot; pitchX: number; cells: number; };
 export type OcrVariant = { prep: "none" | "invert" | "stretch"; scale: number; };
 
 export type WinInputCommand =
-    | { op: "reset" | "arm" | "disarm" | "idleInfo"; }
+    | { op: "reset" | "disarm" | "idleInfo"; }
+    // Real input does not count for `graceMs`
+    | { op: "arm"; graceMs?: number; }
     // byUser: the player started this themselves (the guided setup), so a mouse they moved earlier does not refuse it
     | { op: "info" | "focus" | "maximize"; pid: number; runId?: number; byUser?: true; }
     | { op: "click"; pid: number; fx: number; fy: number; runId?: number; byUser?: true; }
@@ -2127,17 +2129,20 @@ public static class W {
   // Set when a purchase window was seen. Cleared only by arm, like UserBack.
   public static volatile bool PurchaseSeen;
   public static long LastRealMs;
+  // Real input before this does not count: the hand is still on the mouse after the click that started it all
+  public static long GraceUntilMs;
+  public static bool InGrace { get { return NowMs() < GraceUntilMs; } }
   public static long HookSeen;
   public static volatile bool HookInstalled;
   static uint hookTid;
 
-  static long NowMs() { return (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000; }
+  public static long NowMs() { return (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000; }
 
   static void Seen(bool injected) {
     HookSeen++;
     if (injected) return;
     LastRealMs = NowMs();
-    if (Armed) { UserBack = true; StopHook(); }
+    if (Armed && !InGrace) { UserBack = true; StopHook(); }
   }
 
   public static void StartHook() {
@@ -2804,6 +2809,7 @@ function Handle($c) {
   if ($c.op -eq 'arm') {
     # The hooks only exist from here on, so input before this point never counts
     [W]::StartHook()
+    [W]::GraceUntilMs = [W]::NowMs() + $(if ($null -ne $c.graceMs) { [long]$c.graceMs } else { 0 })
     [W]::UserBack = $false; [W]::PurchaseSeen = $false; [W]::Armed = $true; $script:last = $null
     $script:seenCount = -1; $script:seenAt = [DateTime]::UtcNow
     return @{ ok = $true }
@@ -2845,7 +2851,7 @@ function Handle($c) {
   if (-not $look -and $c.op -eq 'snapshot' -and [W]::PurchaseSeen) { return @{ ok = $true; purchase = $true; detail = 'a purchase window was seen earlier in this run' } }
   if (-not $look -and -not $byUser -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
-  if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or $null -eq $script:last)) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
+  if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or ($null -eq $script:last -and -not [W]::InGrace))) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
   return $res
 }
 

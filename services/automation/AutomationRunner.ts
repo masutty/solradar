@@ -12,11 +12,11 @@ import { Area, AutomationStore, CheckColor, CheckText, ImageRef, Item, OnFail, P
 import { RunHistoryStore } from "../../stores/RunHistoryStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/TriggerStore";
 import { Native } from "../../utils";
-import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
+import { clickPlayNow, findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { doneCard, failCard, nowText, RunInfo, runningCard, screenshotCard } from "./cards";
 import { dailyWindow, isDailyTitle } from "./daily";
-import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
-import { readEnterGame, seesGame, seesRoll } from "./enterGame";
+import { armDisengage, disarmDisengage, graceLeft, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
+import { readEnterGame, seesGame, seesPixels, seesRoll } from "./enterGame";
 import { enterGameAnywhere, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } from "./enterPixels";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
@@ -906,11 +906,24 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     const enter = resolveEnterGame(saved, size);
     if (!enter) throw { stop: AutomationStore.presetReason(enterGameBlock(saved, size) ?? NEEDS_ENTER_GAME, size) } satisfies Stop;
     const ask = (cmd: WinInputCommand) => send<any>(ctx, cmd as Cmd);
-    const inGame = await readAgain(ctx, async () => {
+    let onMenu = false;
+    const look = async () => {
         await snap(ctx);
-        return seesGame(ask, await readEnterGame(ask, enter), enter);
-    });
-    if (!inGame) throw { stop: "Roblox is not in the game" } satisfies Stop;
+        const reads = await readEnterGame(ask, enter);
+        onMenu = seesPixels(reads.play, enter.play);
+        return seesGame(ask, reads, enter);
+    };
+    // A snipe clicked Play before its routine starts. A test has no snipe, so it does it here.
+    const testing = !hook;
+    let inGame = await readAgain(ctx, async () => await look() || testing && onMenu);
+    if (testing && onMenu) {
+        routineRun.update({ step: "Clicking Play" });
+        const failed = await clickPlayNow({ pid, enter, say: ctx.say, alive: () => routineRun.isCurrent(ctx.token) });
+        alive(ctx);
+        if (failed) throw { stop: [PURCHASE_OPEN, USER_BACK, USER_MOVED].includes(failed.reason) ? failed.reason : failed.text } satisfies Stop;
+        inGame = await readAgain(ctx, look);
+    }
+    if (!inGame) throw { stop: onMenu ? "Roblox is on the Play menu. Click Play and wait for the Roll button, then try again" : "Roblox is not in the game. Join Sol's RNG and wait for the Roll button, then try again" } satisfies Stop;
     return active;
 }
 
@@ -1205,6 +1218,8 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
         // A Play click that never got into the game leaves nothing for a real run to click
         if (hook && windowsAutoPlay.get().entered === false) throw { stop: PLAY_FAILED } satisfies Stop;
 
+        // Play waits for this too, but a snipe that opens Roblox another way has no Play click
+        if (graceLeft()) await pause(ctx, graceLeft());
         const active = await prepare(ctx, routine, uri);
         ctx.selectedInfo = active.selectedInfo ?? null;
         ctx.iconStep = iconStepOf(active);

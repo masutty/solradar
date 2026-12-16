@@ -273,7 +273,7 @@ async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> 
     const tJoinStart = performance.now();
 
     stopAllAutoPlay("a snipe started");
-    if (settings.store.inputAutomationEnabled) armDisengage().catch(err => logger.warn("Could not arm disengage:", err));
+    if (settings.store.inputAutomationEnabled) armDisengage(settings.store.winUserGraceMs).catch(err => logger.warn("Could not arm disengage:", err));
 
     const tKillStart = performance.now();
     let killDurationMs: number | null = null;

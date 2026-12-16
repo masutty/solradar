@@ -10,7 +10,7 @@ import { settings } from "../settings";
 import { AutomationStore, EnterGame } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { clicks } from "./automation/cards";
-import { disarmDisengage, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
+import { disarmDisengage, graceLeft, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
 import { readEnterGame, seesGame, seesPixels, seesRoll } from "./automation/enterGame";
 import { enterDecision } from "./automation/enterPixels";
 import { call, isStop } from "./automation/helper";
@@ -183,6 +183,8 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, snipe, routin
     }
     say.logInfo("Roblox connected, preparing the Play click.");
 
+    await sleep(graceLeft());
+    if (!current()) return;
     windowsAutoPlay.update({ note: "Looking for the Roblox window" });
     const pid = await findRobloxWindow(uri, say);
     if (!current()) return;
@@ -261,6 +263,25 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, snipe, routin
     say.logInfo(`Windows auto play done after ${windowsAutoPlay.get().taps} clicks, the Roll button was never read.`);
     if (snipe) reportBlindPlay(snipe, windowsAutoPlay.get().taps);
     finish("duration reached");
+}
+
+/**
+ * Clicks Play on the game menu that shows now, the same way a snipe does, for a routine test. Returns why it did not get into the
+ * game, or null. Keeps watching the user, because the test goes on. Ends early when `alive` says the test is over.
+ */
+export async function clickPlayNow({ pid, enter, say, alive }: { pid: number; enter: EnterGame; say: Say; alive: () => boolean; }): Promise<{ reason: string; text: string; } | null> {
+    const mine = windowsAutoPlay.begin("Looking for the Play button");
+    let seen: Seen | null = null;
+    let failed: { reason: string; text: string; } | null = null;
+    const fail = (reason: string) => {
+        const { why, fix } = whyPlayFailed(reason, seen, windowsAutoPlay.get().taps);
+        failed = { reason, text: `Could not click Play. ${why}${fix ? ` Fix: ${fix}.` : ""}` };
+        windowsAutoPlay.update({ entered: false });
+        stopWindowsAutoPlay(reason);
+    };
+    await enterTheGame({ pid, enter, say, current: () => windowsAutoPlay.isCurrent(mine) && alive(), fail, finish: stopWindowsAutoPlay, onSeen: s => { seen = s; } });
+    if (windowsAutoPlay.isCurrent(mine)) stopWindowsAutoPlay("the test ended");
+    return failed;
 }
 
 // Looks at the window with pixels only, and clicks Play when the title screen shows. The only clicks are
