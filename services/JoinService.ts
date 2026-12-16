@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { showNotification } from "./heldNotifications";
-
 import { Logger } from "../logger";
 import { Snipe } from "../models/Snipe";
 import { settings } from "../settings";
@@ -19,9 +17,10 @@ import { armDisengage } from "./automation/disengage";
 import { runningPlanForTrigger } from "./automation/runsOn";
 import { BiomeDetector } from "./BiomeDetector";
 import { startBiomeDetection } from "./BiomeWatcher";
-import { startLeaveWatch, stopLeaveWatch } from "./LeaveWatcher";
+import { showNotification } from "./heldNotifications";
 import { stopAllAutoPlay } from "./InputAutomation";
 import { linkWaitMs, scheduleTimelineCapture } from "./JoinTimeline";
+import { startLeaveWatch, stopLeaveWatch } from "./LeaveWatcher";
 import { redactUserPath, redactUserPaths } from "./paths";
 import { closeGame, getPlaceId } from "./RobloxService";
 import { hasBypass } from "./scope";
@@ -263,9 +262,11 @@ const toWall = (t: number) => Math.round(Date.now() - (performance.now() - t));
 // --- Join execution ---
 
 // A routine only starts after the biome is confirmed, so it needs the watch to stay on until then
-function routineMayStart(snipe: Snipe): boolean {
+function routineThatMayStart(snipe: Snipe): string | undefined {
     const { trigger } = snipe;
-    return !!runningPlanForTrigger(AutomationStore.get().plans, trigger.id) && hasBiomeCheck(trigger.type) && !!trigger.biome?.detectionEnabled && settings.store.detectorEnabled;
+    if (!hasBiomeCheck(trigger.type) || !trigger.biome?.detectionEnabled || !settings.store.detectorEnabled) return undefined;
+    const plan = runningPlanForTrigger(AutomationStore.get().plans, trigger.id);
+    return plan && (plan.name || "The routine");
 }
 
 async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> {
@@ -311,7 +312,7 @@ async function joinServer(uri: string, snipe: Snipe): Promise<JoinServerResult> 
 
     // Not awaited: it waits for Roblox's log to show a connection, then clicks Play
     if (snipe.link.type !== "external" && settings.store.inputAutomationEnabled) {
-        startWindowsAutoPlay({ launchedAt: toWall(tOpenStart), uri, say: snipe, routineFollows: routineMayStart(snipe) }).catch(err =>
+        startWindowsAutoPlay({ launchedAt: toWall(tOpenStart), uri, say: snipe, snipe, routine: routineThatMayStart(snipe) }).catch(err =>
             logger.error("Windows auto play crashed unexpectedly:", err)
         );
     }

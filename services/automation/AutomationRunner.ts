@@ -7,26 +7,28 @@
 import { Logger } from "../../logger";
 import type { Snipe } from "../../models/Snipe";
 import type { WinInputCommand } from "../../native";
-import { AutomationEvent, settings } from "../../settings";
+import { settings } from "../../settings";
 import { Area, AutomationStore, CheckColor, CheckText, ImageRef, Item, OnFail, Plan, Routine, Spot, Step, TextRef } from "../../stores/AutomationStore";
 import { RunHistoryStore } from "../../stores/RunHistoryStore";
 import { expectedBiomes, formatBiomes, hasBiomeCheck } from "../../stores/TriggerStore";
 import { Native } from "../../utils";
 import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
+import { doneCard, failCard, nowText, RunInfo, runningCard, screenshotCard } from "./cards";
 import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { readEnterGame, seesPixels } from "./enterGame";
 import { enterGameAnywhere, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } from "./enterPixels";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { cleanSize, layoutProblem, pictureTilePx } from "./layout";
-import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, GONE_HOLD_MS, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
+import type { LiveCard } from "./liveCard";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, NAME_VARIANTS, nameMatches, pngSize, settleGone, TEST_ITEMS_NOTE } from "./match";
 import { capForTest, planProblem, planTotals, stepItemId, usedItemIds } from "./plan";
-import { runningPlanForTrigger } from "./runsOn";
+import { reportPurchase } from "./purchase";
+import { eventEnabled, frameShot, liveCard, lookShot, marked, Message, noPictureNote, notifyFailure, PICTURE_QUALITY, PICTURE_WIDTH, playLineOf, post, reportNotStarted, sentence, Shot, wantsPicture } from "./report";
 import { routineRun } from "./RoutineRunState";
+import { runningPlanForTrigger } from "./runsOn";
 import { pictureScale } from "./scale";
 import { BUILTIN_PICTURES, BUILTIN_TILE_PX, routineForSize, TEMPLATE_ROUTINE_ID, templateLayoutProblem } from "./template";
-import { reportPurchase } from "./purchase";
-import { eventEnabled, sendAutomationEvent, wantsScreenshot } from "./webhook";
 
 export { routineRun, useRoutineRun } from "./RoutineRunState";
 
@@ -98,10 +100,26 @@ interface Ctx {
     loaded: Set<string>;
     // Re-reads the guards. Set while the run waits for an effect to end.
     recheck: (() => Promise<void>) | null;
+    proof: Proof | null;
 }
 
 // What the webhook needs about the run that is going. Null for test runs, which send nothing.
-interface Hook { snipe: Snipe | null; entries: Entry[]; pid: number; started: boolean; ended: boolean; }
+interface Hook {
+    snipe: Snipe | null;
+    routine: string;
+    entries: Entry[];
+    pid: number;
+    started: boolean;
+    startedAt: number;
+    /** The message that follows the run, when there is one. */
+    card: LiveCard<Message> | null;
+    /** Names of the items that ran out. */
+    out: Set<string>;
+    failure: { item?: string; spent: boolean; proof: Proof | null; shot?: Promise<Shot>; } | null;
+}
+
+// What the last check looked at, so a failure can show it. A point has no size.
+interface Proof { area: { x: number; y: number; w?: number; h?: number; }; want?: string; got?: string; }
 
 // The history record of the run that is going, and what it needs to close
 interface Recording { id: string; pid: number; unsubscribe: () => void; }
@@ -130,44 +148,61 @@ async function setRun(runId: number): Promise<boolean> {
 
 const STORAGE_FULL = /storage is full/i;
 const OUT_OF_ITEM = /^out of the item/i;
+// Play tells the user itself, so a run that stops because of it stays quiet
+const PLAY_FAILED = "Click Play did not get into the game";
 
-function reportLines(reason?: string): string[] {
-    const { routineName, used } = routineRun.get();
-    const lines = [`Routine: ${routineName}`];
-    for (const { item, total } of hook?.entries ?? []) lines.push(`${item.name}: used ${used[item.name] ?? 0}${total === null ? "" : ` of ${total}`}`);
-    if (reason) lines.push(`Reason: ${reason}`);
-    return lines;
+const runInfo = (h: Hook, used: Record<string, number>): RunInfo => ({
+    trigger: h.snipe?.trigger.name,
+    routine: h.routine,
+    play: h.snipe ? playLineOf(h.snipe.id) : undefined,
+    items: h.entries.map(({ item, total }) => ({ name: item.name, used: used[item.name] ?? 0, total })),
+    out: [...h.out],
+});
+
+function showProgress(): void {
+    if (!hook?.started) return;
+    const { step, used } = routineRun.get();
+    if (step) hook.card?.update({ card: runningCard({ ...runInfo(hook, used), now: nowText(step), at: Math.floor(hook.startedAt / 1000) }) });
 }
 
-// Fire and forget: a slow or broken webhook must never hold up the runner. A screenshot is taken now, while Roblox is still in front.
-// The mid-run snapshot is safe only because it is issued between awaited steps and the helper queue is FIFO. Never issue fire-and-forget helper calls inside the Use gate.
-// Returns whether the event was queued.
-function notify(kind: AutomationEvent, title: string, reason?: string, extra: string[] = []): boolean {
-    const h = hook;
-    if (!h || !eventEnabled(kind)) return false;
-    const lines = [...extra, ...reportLines(reason)];
-    const shot = wantsScreenshot(kind) && h.pid
-        // No run id, so the picture is still taken after the run has stopped
-        ? call<{ png?: string; visible?: boolean; }>({ op: "snapshot", pid: h.pid, save: true, look: true }).then(r => r.visible ? r.png : undefined, () => undefined)
-        : Promise.resolve(undefined);
-    void shot
-        .then(png => sendAutomationEvent(kind, { snipe: h.snipe ?? undefined, title, lines, png }))
-        .catch(err => logger.warn(`Webhook failed: ${(err as Error).message}`));
-    return true;
+// What the user reads about a failure, from the reason the run logs
+function failureText(h: Hook, reason: string): { title: string; why: string; fix?: string; } {
+    const f = h.failure;
+    if (STORAGE_FULL.test(reason)) return { title: "Aura storage is full", why: "The routine stopped, because the Roll button was not there.", fix: "make room in the aura storage" };
+    const title = !h.started ? `${h.routine} did not start` : f?.item ? `Stopped ${f.spent ? "after" : "before"} using ${f.item}` : `${h.routine} stopped`;
+    const why = /^Refused to use: the selected item does not show/.test(reason) ? "The wrong item was selected, so nothing was used." : sentence(reason.replace(/^Refused to use: /, ""));
+    return { title, why };
 }
 
-// Every started run gets one closing message: the failure that ended it, or this one
-function announceEnd(reason: string): void {
-    const h = hook;
-    if (h && !h.ended) announce(h, reason);
-    hook = null;
+// The picture of a failure that had no check behind it is taken here, before the notification could cover the game
+async function tellFailure(h: Hook, reason: string, endShot: Promise<unknown>): Promise<void> {
+    const kind = STORAGE_FULL.test(reason) ? "storageFull" : "checkFailed";
+    const { title, why, fix } = failureText(h, reason);
+    const { proof, shot } = h.failure ?? {};
+    const taken = await (shot ?? (h.pid && wantsPicture(kind) ? lookShot(h.pid) : {}));
+    const jpg = await marked(taken, proof?.area);
+    post(kind, { jpg, card: failCard({ trigger: h.snipe?.trigger.name, routine: h.routine, title, why, want: proof?.want, got: proof?.got, fix, soft: kind === "storageFull", noPicture: noPictureNote(taken) }) });
+    // The notification must not show on the last picture of the run
+    await endShot;
+    notifyFailure(title, why);
 }
 
-function announce(h: Hook, reason: string): void {
-    // Its own message went out already, with a picture
-    if (reason === PURCHASE_OPEN) return;
-    if (reason === "you came back" && notify("userBack", "You came back, routine stopped")) return;
-    if (h.started) notify("finished", "Routine finished", reason);
+// Tells how the run ended: a failure gets its own message, because an edit does not notify anyone. Never waits and never throws.
+function announceEnd(h: Hook, reason: string, warn: boolean, used: Record<string, number>, endShot: Promise<string | undefined>): void {
+    const outcome = outcomeOf(reason, warn);
+    const failed = outcome === "failed" || outcome === "outOfItem";
+    if (failed && reason !== PLAY_FAILED) void tellFailure(h, reason, endShot).catch(err => logger.warn(`Could not report the failure: ${(err as Error).message}`));
+    // Before the start the card is still the one of Play, which stays true
+    if (!h.started) return;
+
+    const told = outcome === "purchase" || (failed && eventEnabled(STORAGE_FULL.test(reason) ? "storageFull" : "checkFailed"));
+    const card = doneCard({ ...runInfo(h, used), reason, outcome, tookMs: Date.now() - h.startedAt, told });
+    const withPicture = outcome === "finished" && wantsPicture("finished");
+    void endShot.then(jpg => {
+        const message = { card, jpg: withPicture ? jpg : undefined };
+        if (h.card) h.card.close(message);
+        else if (!told) post("finished", message);
+    });
 }
 
 // Recording must never stop or slow a run, so nothing in here throws
@@ -199,9 +234,9 @@ async function takeEndShot(pid: number): Promise<string | undefined> {
     }
 }
 
-async function endRecording(rec: Recording, reason: string, warn: boolean, used: Record<string, number>): Promise<void> {
+async function endRecording(rec: Recording, reason: string, warn: boolean, used: Record<string, number>, shot: Promise<string | undefined>): Promise<void> {
     try {
-        const jpg = rec.pid ? await Promise.race([takeEndShot(rec.pid), new Promise<undefined>(r => setTimeout(r, END_SHOT_MS))]) : undefined;
+        const jpg = await shot;
         recordEvent(rec.id, warn ? "warn" : "info", `Ended: ${reason}`, jpg);
         RunHistoryStore.finish(rec.id, { endedBecause: reason, outcome: outcomeOf(reason, warn), used });
     } catch (err) {
@@ -211,13 +246,17 @@ async function endRecording(rec: Recording, reason: string, warn: boolean, used:
 
 function end(reason: string, warn: boolean): void {
     if (!routineRun.end(reason)) return;
+    const { used } = routineRun.get();
     const rec = recording;
+    const h = hook;
     recording = null;
+    hook = null;
+    const shot: Promise<string | undefined> = rec?.pid ? Promise.race([takeEndShot(rec.pid), new Promise<undefined>(r => setTimeout(r, END_SHOT_MS))]) : Promise.resolve(undefined);
     if (rec) {
         rec.unsubscribe();
-        void endRecording(rec, reason, warn, routineRun.get().used);
+        void endRecording(rec, reason, warn, used, shot);
     }
-    announceEnd(reason);
+    if (h) announceEnd(h, reason, warn, used, shot);
     void setRun(0);
     void disarmDisengage();
     (warn ? currentSay.logWarn : currentSay.logInfo).call(currentSay, `Routine: stopped, ${reason}`);
@@ -374,7 +413,10 @@ async function activeIcons(ctx: Ctx, items: Item[]): Promise<Set<string>> {
 
 // --- Checks ---
 
-async function textHolds(ctx: Ctx, ref: TextRef, reads: string[]): Promise<boolean> {
+const proofOf = (area: Area, want: string, reads: string[]): Proof => ({ area, want, got: reads.find(r => r.trim()) ?? "" });
+
+async function textHolds(ctx: Ctx, ref: TextRef, reads: string[], area: Area): Promise<boolean> {
+    ctx.proof = proofOf(area, textOf(ctx, ref), reads);
     // A typed amount is trusted, because the clear holds Ctrl+A. A lone digit cannot always be read through the see-through box,
     // so an amount that was neither typed nor read as the wanted one this pass never passes.
     if ("item" in ref && ref.item === "amount") {
@@ -385,7 +427,9 @@ async function textHolds(ctx: Ctx, ref: TextRef, reads: string[]): Promise<boole
 }
 
 async function colorHolds(ctx: Ctx, step: CheckColor): Promise<boolean> {
-    const { rgb } = await send<{ rgb: string; }>(ctx, { op: "pixel", at: place(ctx, step.point) });
+    const at = place(ctx, step.point);
+    const { rgb } = await send<{ rgb: string; }>(ctx, { op: "pixel", at });
+    ctx.proof = { area: at, want: step.color, got: rgb };
     return colorNear(rgb, step.color, step.tolerance);
 }
 
@@ -408,7 +452,7 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
             ok = await colorHolds(ctx, check);
         } else {
             const area = place(ctx, check.area);
-            ok = await textHolds(ctx, check.text, reads[texts.indexOf(check)]);
+            ok = await textHolds(ctx, check.text, reads[texts.indexOf(check)], area);
             if (!ok && check.fixBySpot) {
                 // A test must not change the game, such as turning Auto roll on outside a biome
                 if (ctx.test) throw stopFail("Turn Auto roll on first");
@@ -416,7 +460,7 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
                 await click(ctx, check.fixBySpot);
                 await pause(ctx, 400);
                 await snap(ctx);
-                ok = await textHolds(ctx, check.text, (await readAreas(ctx, [area]))[0]);
+                ok = await textHolds(ctx, check.text, (await readAreas(ctx, [area]))[0], area);
             }
         }
         if (!ok) throw { failed: check.onFail } satisfies Fail;
@@ -426,6 +470,7 @@ async function runChecks(ctx: Ctx, checks: (CheckText | CheckColor)[]): Promise<
 // The last gate before an item is spent: one fresh frame, with the slot tile and the selected item's description read from it
 async function checkBeforeUse(ctx: Ctx): Promise<void> {
     const { item, slot, selectedInfo } = ctx;
+    ctx.proof = null;
     if (!item || !slot) refuse(ctx, "Refused to use: no slot was found for the item");
     if (!selectedInfo) refuse(ctx, "Refused to use: where the selected item description shows is not set");
     if (item && !item.describe) refuse(ctx, `Refused to use: the description of ${item.name} is not set`);
@@ -433,10 +478,12 @@ async function checkBeforeUse(ctx: Ctx): Promise<void> {
 
     await snap(ctx);
     const [tile, panel] = await readAreas(ctx, [slot.nameArea, selectedInfo]);
+    ctx.proof = proofOf(slot.nameArea, item.readName, tile);
     if (!nameMatches(tile, item.readName)) throw stopFail(`Refused to use: the slot no longer shows ${item.readName}`);
     // A used-up item leaves the panel reading "Empty": the item is out, not wrong
     if (panel.some(read => looksLike(read, "Empty"))) throw { failed: { action: "skip", reason: `Out of the item: the panel shows Empty for ${item.name}` } } satisfies Fail;
     // Use acts on the selected item, which can differ from the tile that was clicked. The panel shows no name, so its description tells the items apart
+    ctx.proof = proofOf(selectedInfo, item.describe!, panel);
     if (!describeMatches(panel, item.describe!)) throw stopFail(`Refused to use: the selected item does not show "${item.describe}"`);
     await recordShot(ctx, `Gate passed for ${item.name}`);
     ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
@@ -463,18 +510,26 @@ async function explainFailure(ctx: Ctx): Promise<string | null> {
     try {
         if (!ctx.frame) return null;
         const [title, button] = await readAreas(ctx, [DAILY_TITLE, DAILY_BUTTON]);
-        if (title.some(r => looksLike(r, "Daily Rewards")) || button.some(r => looksLike(r, "Claim"))) return "a Daily Rewards window covers the game";
+        if (title.some(r => looksLike(r, "Daily Rewards")) || button.some(r => looksLike(r, "Claim"))) {
+            ctx.proof = { area: DAILY_TITLE };
+            return "a Daily Rewards window covers the game";
+        }
     } catch { }
     return null;
 }
 
-// A stop because a check or the Use gate said no
+// A stop because a check or the Use gate said no: keeps what it looked at, for the message the run end sends
 function failRun(ctx: Ctx, reason: string): void {
     // A run that was replaced must not speak for the new one
-    if (!routineRun.isCurrent(ctx.token)) return;
-    const kind = STORAGE_FULL.test(reason) ? "storageFull" : OUT_OF_ITEM.test(reason) ? "outOfItem" : "checkFailed";
-    // When the event is off, the run end still sends "finished" with the reason
-    if (notify(kind, kind === "storageFull" ? "Aura storage is full" : kind === "outOfItem" ? "Out of the item" : "A check failed", reason) && hook) hook.ended = true;
+    if (!hook || !routineRun.isCurrent(ctx.token)) return;
+    const kind = STORAGE_FULL.test(reason) ? "storageFull" : "checkFailed";
+    hook.failure = {
+        item: ctx.item?.name,
+        spent: ctx.spent,
+        proof: ctx.proof,
+        // Taken now, while the frame that failed is still the last one
+        shot: ctx.frame && wantsPicture(kind) ? frameShot(ctx.pid, ctx.frame.w) : undefined,
+    };
 }
 
 async function giveUp(ctx: Ctx, onFail: OnFail): Promise<never> {
@@ -498,13 +553,14 @@ async function holds(ctx: Ctx, when: NonNullable<Step["when"]>): Promise<boolean
         // A real read of the box: it only counts when it shows the wanted amount. Anything else, even no read, means the amount is typed.
         present = amountReadMatches((await readAreas(ctx, [area]))[0], ctx.amount);
         ctx.amountRead = present;
-    } else if (when.text) present = await textHolds(ctx, when.text, (await readAreas(ctx, [area]))[0]);
+    } else if (when.text) present = await textHolds(ctx, when.text, (await readAreas(ctx, [area]))[0], area);
     else if (when.image) present = (await bestMatch(ctx, await pictures(ctx, when.image), area)).score >= 0.8;
     return present === when.present;
 }
 
 async function exec(ctx: Ctx, step: Step): Promise<void> {
     routineRun.update({ step: `${ctx.item?.name ?? "Setup"}: ${step.kind}` });
+    ctx.proof = null;
 
     switch (step.kind) {
         case "click":
@@ -547,7 +603,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const area = place(ctx, step.area);
             const ok = await waitUntil(ctx, step.timeoutMs, async () => {
                 await snap(ctx);
-                return textHolds(ctx, step.text, (await readAreas(ctx, [area]))[0]);
+                return textHolds(ctx, step.text, (await readAreas(ctx, [area]))[0], area);
             });
             if (!ok) throw { failed: step.onFail } satisfies Fail;
             return;
@@ -562,6 +618,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             const pics = await pictures(ctx, step.image);
             if (!pics.length) return;
             const area = place(ctx, step.area);
+            ctx.proof = { area };
             const icon = "item" in step.image;
             // "Gone" means something only if the icon was there first
             const unseen = icon && step.until === "gone" ? iconItems(ctx).find(i => !ctx.iconSeen.has(i.id)) : undefined;
@@ -584,6 +641,7 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
         }
         case "waitChange": {
             const area = place(ctx, step.area);
+            ctx.proof = { area };
             if (ctx.baseline === null) {
                 await snap(ctx);
                 ctx.baseline = (await send<{ frameId: number; }>(ctx, { op: "keepFrame" })).frameId;
@@ -605,7 +663,9 @@ async function exec(ctx: Ctx, step: Step): Promise<void> {
             let found = -1;
             const ok = await waitUntil(ctx, step.timeoutMs, async () => {
                 await snap(ctx);
-                found = firstSlotMatching(await readAreas(ctx, areas), expected);
+                const reads = await readAreas(ctx, areas);
+                found = firstSlotMatching(reads, expected);
+                ctx.proof = { area: { ...areas[0], w: step.pitchX * (step.count - 1) + step.nameArea.w }, want: expected, got: reads.map(r => r.find(t => t.trim())).filter(Boolean).join(", ") };
                 return found >= 0;
             });
             if (!ok) throw { failed: step.onFail } satisfies Fail;
@@ -845,19 +905,16 @@ async function pop(ctx: Ctx, routine: Routine, item: Item, spam: boolean, used: 
         used[item.name] = (used[item.name] ?? 0) + 1;
         routineRun.update({ used: { ...used } });
     }, true);
-    if (result === "out") return false;
+    if (result === "out") {
+        if (routineRun.isCurrent(ctx.token)) hook?.out.add(item.name);
+        return false;
+    }
     if (result === "nextRound") throw { stop: `A step skipped ${item.name}, which a routine cannot do` } satisfies Stop;
     // An item that was never used would be used again forever
     if (!ctx.spent) throw { stop: `The click path finished ${item.name} without using it` } satisfies Stop;
 
     ctx.say.logInfo(`Routine: used 1 ${item.name}`);
-    if (routineRun.isCurrent(ctx.token)) notify("itemUsed", `Used ${item.name}`, undefined, [`Used 1 ${item.name}`]);
     return true;
-}
-
-function outOfItem(ctx: Ctx, item: Item): void {
-    ctx.say.logInfo(`Routine: out of ${item.name}`);
-    if (routineRun.isCurrent(ctx.token)) notify("outOfItem", `Out of ${item.name}`, undefined, [`Item: ${item.name}`]);
 }
 
 // True while the item's buff icon shows. One frame can miss an icon behind a toast, so any frame in the window that shows it counts.
@@ -905,21 +962,19 @@ async function waitTimer(ctx: Ctx, routine: Routine, item: Item): Promise<void> 
 
 // A look only, so it never focuses Roblox or moves the mouse. A picture that cannot be taken is a warning, and the run goes on.
 async function takeScreenshot(ctx: Ctx, note: string): Promise<void> {
-    let png: string | undefined;
+    const wanted = hook && eventEnabled("screenshot");
+    let jpg: string | undefined;
     try {
-        const look = await send<{ visible?: boolean; png?: string; }>(ctx, { op: "snapshot", pid: ctx.pid, save: true, look: true });
+        const look = await send<{ visible?: boolean; w: number; }>(ctx, { op: "snapshot", pid: ctx.pid, look: true });
         if (!look.visible) throw new Error("Roblox is not visible");
-        png = look.png;
+        if (wanted) ({ jpg } = await send<{ jpg: string; }>(ctx, { op: "frameJpeg", w: Math.min(PICTURE_WIDTH, look.w), q: PICTURE_QUALITY }));
     } catch (err) {
         if (isStop(err)) throw err;
         ctx.say.logWarn(`Routine: could not take the screenshot, going on: ${(err as Error).message}`);
         return;
     }
     await recordShot(ctx, note ? `Screenshot: ${note}` : "Screenshot");
-    if (!hook || !png || !eventEnabled("screenshot")) return;
-    const lines = [`Routine: ${routineRun.get().routineName}`, ...note ? [note] : []];
-    void sendAutomationEvent("screenshot", { snipe: hook.snipe ?? undefined, title: "Screenshot", lines, png })
-        .catch(err => logger.warn(`Webhook failed: ${(err as Error).message}`));
+    if (hook && jpg) post("screenshot", { jpg, card: screenshotCard({ trigger: hook.snipe?.trigger.name, routine: hook.routine, note }) });
 }
 
 // Runs the steps top to bottom. Every pop is one use of one item.
@@ -928,7 +983,8 @@ async function playSteps(ctx: Ctx, routine: Routine, plan: Plan, items: Map<stri
 
     if (hook) {
         hook.started = true;
-        notify("started", "Routine started");
+        hook.startedAt = Date.now();
+        hook.card = hook.snipe && eventEnabled("started") ? liveCard(hook.snipe.id) : null;
     }
     routineRun.update({ step: "Checking the game" });
     await runGuards(ctx, routine);
@@ -974,7 +1030,7 @@ async function playSteps(ctx: Ctx, routine: Routine, plan: Plan, items: Map<stri
 
         for (let n = 0; step.count === null || n < step.count; n++) {
             if (!await pop(ctx, routine, item, step.mode === "spam", used)) {
-                outOfItem(ctx, item);
+                ctx.say.logInfo(`Routine: out of ${item.name}`);
                 break;
             }
             if (ctx.test) return end("test round done", false);
@@ -998,7 +1054,7 @@ function open(name: string, planId: string, snipeId: number | null, say: Say, re
     const token = routineRun.begin(snipeId, name, "Starting");
     currentSay = say;
     // Taken with the token, so a stop during the start still announces its end
-    hook = report && { ...report, pid: 0, started: false, ended: false };
+    hook = report && { ...report, routine: name || "The routine", pid: 0, started: false, startedAt: Date.now(), card: null, out: new Set(), failure: null };
 
     const trigger = report?.snipe?.trigger;
     const rec = RunHistoryStore.begin({
@@ -1012,6 +1068,7 @@ function open(name: string, planId: string, snipeId: number | null, say: Say, re
     });
     let lastStep = "Starting";
     const unsubscribe = routineRun.subscribe(s => {
+        showProgress();
         if (!s.step || s.step === lastStep) return;
         lastStep = s.step;
         recordEvent(rec, "info", s.step);
@@ -1030,7 +1087,7 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
     const ctx: Ctx = {
         token, rec, pid: 0, size: null, say, test, frame: null, baseline: null, item: null, amount: 0, slot: null, repeat: null, amountTyped: false, amountRead: false, amountVerified: false,
         selectedInfo: routine.selectedInfo ?? null, spent: false, gated: false, onSpend: null, iconSeen: new Set(), spam: false,
-        iconStep: iconStepOf(routine), loaded: new Set(), recheck: null,
+        iconStep: iconStepOf(routine), loaded: new Set(), recheck: null, proof: null,
     };
     routineRun.update({ totals: totalsOf(entries) });
 
@@ -1047,7 +1104,7 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
         }
         await watchUser(ctx);
         // A Play click that never got into the game leaves nothing for a real run to click
-        if (hook && windowsAutoPlay.get().entered === false) throw { stop: "Click Play did not get into the game" } satisfies Stop;
+        if (hook && windowsAutoPlay.get().entered === false) throw { stop: PLAY_FAILED } satisfies Stop;
 
         const active = await prepare(ctx, routine, uri);
         ctx.selectedInfo = active.selectedInfo ?? null;
@@ -1062,7 +1119,7 @@ async function run(token: number, opts: { routine: Routine; plan: Plan; items: M
         if (!isStop(err)) return end(`error: ${(err as Error)?.message ?? String(err)}`, true);
         if (err.stop === USER_BACK || err.stop === USER_MOVED) return end("you came back", false);
         if (err.stop === PURCHASE_OPEN) {
-            void reportPurchase(ctx.pid || hook?.pid, reportLines());
+            void reportPurchase(ctx.pid || hook?.pid, [hook?.snipe?.trigger.name, hook?.routine].filter(Boolean).join(" · ") || undefined);
             return end(PURCHASE_OPEN, true);
         }
         // This run is still current, so the helper dropped its command: it restarted and no longer knows the run
@@ -1092,6 +1149,7 @@ export function startRoutineRun(snipe: Snipe): void {
 
     const refuse = (why: string) => {
         snipe.logWarn(`Routine: not started, ${why}`);
+        reportNotStarted(snipe, planOfTrigger.name || "The routine", why);
         disarmWhenIdle();
     };
     // Pixels of any size let it start: the run checks them at the live size

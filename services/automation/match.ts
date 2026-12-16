@@ -1,3 +1,9 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 export interface OcrVariant {
     prep: "none" | "invert" | "stretch";
     scale: number;
@@ -67,6 +73,11 @@ export function looksLike(read: string, expected: string): boolean {
 /** The index of the first slot whose OCR reads (one list per slot, one read per variant) match the name, or -1. */
 export function firstSlotMatching(reads: string[][], expected: string): number {
     return reads.findIndex(slot => nameMatches(slot, expected));
+}
+
+/** True when some read of the bottom of the screen has the word "Roll", which only shows inside the game. */
+export function readsRoll(reads: string[]): boolean {
+    return reads.some(read => /\bro[li1|]{2}(?![a-z])/i.test(read));
 }
 
 /** Moves a spot or area to slot `index`, counted from 0. */

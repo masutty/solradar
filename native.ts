@@ -31,6 +31,7 @@ import type { OverlayScene } from "./services/automation/overlayScene";
 import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
 import { buildRecoveryScript } from "./services/recoveryScript";
+import type { WebhookRequest, WebhookResult } from "./services/webhookQueue";
 
 const logger = new Logger("SolRadar.Native");
 
@@ -63,25 +64,50 @@ export interface LogEntry {
 
 // --- Webhooks ---
 
-export async function sendWebhook(_: IpcMainInvokeEvent, url: string, body: string): Promise<void> {
-    const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-}
+const WEBHOOK_TIMEOUT_MS = 30_000;
 
-/** Same as sendWebhook, with a picture attached. The embed can show it as attachment://<fileName> */
-export async function sendWebhookWithIcon(_: IpcMainInvokeEvent, url: string, body: string, iconDataUrl: string, fileName = "icon.webp"): Promise<void> {
-    const [header, base64] = iconDataUrl.split(",");
-    const type = /^data:([^;]+)/.exec(header)?.[1] ?? "image/webp";
-    const form = new FormData();
-    form.append("payload_json", body);
-    form.append("files[0]", new Blob([Buffer.from(base64, "base64")], { type }), fileName);
+/** Posts or edits one webhook message. Never throws for an answer from Discord: the renderer needs the status and the wait time, which an error would lose on its way. */
+export async function postWebhook(_: IpcMainInvokeEvent, req: WebhookRequest): Promise<WebhookResult> {
+    const url = new URL(req.url);
+    if (req.method === "PATCH") url.pathname = `${url.pathname.replace(/\/$/, "")}/messages/${encodeURIComponent(req.messageId ?? "")}`;
+    // Makes Discord answer with the message, whose id an edit needs
+    else url.searchParams.set("wait", "true");
 
-    const res = await fetch(url, { method: "POST", body: form });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+    let body: string | FormData = req.body;
+    if (req.file) {
+        const [header, base64] = req.file.dataUrl.split(",");
+        const type = /^data:([^;]+)/.exec(header)?.[1] ?? "image/webp";
+        body = new FormData();
+        body.append("payload_json", req.body);
+        body.append("files[0]", new Blob([Buffer.from(base64, "base64")], { type }), req.file.name);
+    }
+
+    try {
+        const res = await fetch(url, {
+            method: req.method,
+            headers: req.file ? undefined : { "Content-Type": "application/json" },
+            body,
+            signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        });
+        const raw = await res.text();
+        let data: any = null;
+        try { data = JSON.parse(raw); } catch { }
+
+        const seconds = (v: unknown) => v === null || v === undefined || !Number.isFinite(Number(v)) ? undefined : Math.ceil(Number(v) * 1000);
+        const remaining = res.headers.get("x-ratelimit-remaining");
+        return {
+            ok: res.ok,
+            status: res.status,
+            id: res.ok && typeof data?.id === "string" ? data.id : undefined,
+            code: typeof data?.code === "number" ? data.code : undefined,
+            error: res.ok ? undefined : raw.slice(0, 500),
+            retryAfterMs: res.status === 429 ? seconds(data?.retry_after) ?? seconds(res.headers.get("retry-after")) : undefined,
+            remaining: remaining === null ? undefined : Number(remaining),
+            resetAfterMs: seconds(res.headers.get("x-ratelimit-reset-after")),
+        };
+    } catch (err: any) {
+        return { ok: false, status: 0, error: err.message };
+    }
 }
 
 const SHARE_MAX_BYTES = 1_000_000;

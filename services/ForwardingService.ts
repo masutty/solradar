@@ -10,8 +10,10 @@ import { settings } from "../settings";
 import { isLocalIcon, resolveIcon } from "../stores/IconStore";
 import { hasBiomeStatus } from "../stores/TriggerStore";
 import { parseCsv, sendWebhook } from "../utils";
-import { buildForwardPayload, ForwardKind, ICON_ATTACHMENT, withComponents } from "./forwardMessage";
+import { withComponents } from "./cardParts";
+import { buildForwardPayload, ForwardKind, ICON_ATTACHMENT } from "./forwardMessage";
 import { hasBypass } from "./scope";
+import { PRIORITY, refusedFile } from "./webhookQueue";
 
 const logger = new Logger("SolRadar:Forwarding");
 
@@ -89,7 +91,12 @@ export async function forwardSnipe(snipe: Snipe, kind: ForwardKind = "match"): P
 
     const send = async (withLocalIcon: boolean) => {
         const { body, components } = build(withLocalIcon);
-        await sendWebhook(components ? withComponents(webhookUrl) : webhookUrl, JSON.stringify(body), withLocalIcon ? localIcon : undefined);
+        await sendWebhook({
+            url: components ? withComponents(webhookUrl) : webhookUrl,
+            method: "POST",
+            body: JSON.stringify(body),
+            file: withLocalIcon && localIcon ? { dataUrl: localIcon, name: "icon.webp" } : undefined,
+        }, PRIORITY.forward);
     };
 
     try {
@@ -97,7 +104,7 @@ export async function forwardSnipe(snipe: Snipe, kind: ForwardKind = "match"): P
             await send(Boolean(localIcon));
         } catch (err) {
             // Discord may refuse a file next to a card. Try again without the icon rather than losing the forward.
-            if (!(isCard && localIcon)) throw err;
+            if (!(isCard && localIcon && refusedFile(err))) throw err;
             logger.warn(`[${trigger.name}] Forward with the local icon failed, retrying without it: ${(err as Error).message}`);
             await send(false);
         }

@@ -7,18 +7,18 @@
 import { Button } from "@components/Button";
 import { Checkbox, React, showToast, TextInput, Tooltip } from "@webpack/common";
 
+import { doneCard } from "../../../services/automation/cards";
+import { automationWebhookUrl, sendCard } from "../../../services/automation/report";
 import { AUTOMATION_WEBHOOK_EVENTS, AutomationEvent, settings } from "../../../settings";
-import { automationWebhookUrl, sendAutomationEvent } from "../../../services/automation/webhook";
 import { COLORS, descriptionText, labelText, rowCard } from "../../ui/styles";
 
 const EVENTS: { key: AutomationEvent; label: string; }[] = [
-    { key: "started", label: "The routine starts" },
-    { key: "finished", label: "The routine ends" },
+    { key: "playWorked", label: "Play got into the game" },
+    { key: "playFailed", label: "Play failed" },
+    { key: "started", label: "A routine runs, kept up to date" },
+    { key: "finished", label: "A routine ends" },
+    { key: "checkFailed", label: "A routine fails" },
     { key: "storageFull", label: "Aura storage is full" },
-    { key: "outOfItem", label: "An item runs out" },
-    { key: "checkFailed", label: "A check fails" },
-    { key: "userBack", label: "You come back" },
-    { key: "itemUsed", label: "Each time an item is used" },
     { key: "purchaseBlocked", label: "A purchase window opens" },
 ];
 
@@ -69,7 +69,7 @@ export function AutomationWebhookUrl() {
         settings.store.automationWebhookUrl = raw.trim();
         setBusy(true);
         try {
-            await sendAutomationEvent("finished", { title: "Test message", lines: ["Routine: Example routine", "Lucky Potion: used 1 of 2", "Reason: this is a test from SolRadar"] }, true);
+            await sendCard({ card: doneCard({ trigger: "Test message", routine: "Example routine", play: "In the game after 14 s, 1 click", items: [{ name: "Lucky Potion", used: 2, total: 2 }], out: [], reason: "", outcome: "finished", tookMs: 72_000 }) });
             showToast({ text: "Test message sent", variant: "success" });
         } catch (err) {
             showToast({ text: `Could not send: ${(err as Error).message}`, variant: "critical" });

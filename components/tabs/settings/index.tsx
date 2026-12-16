@@ -33,8 +33,8 @@ import { BiomeActionRule } from "./BiomeActionRule";
 import { Block, BlockMaster } from "./Block";
 import { BoltSetting } from "./BoltPicker";
 import { DebugReport } from "./DebugReport";
-import { GameIntro, GamePresets } from "./GamePresets";
 import { ExternalLinksSetting } from "./ExternalLinks";
+import { GameIntro, GamePresets } from "./GamePresets";
 import { GlitchCoreBypassSetting } from "./GlitchCoreBypass";
 import { BlockId, Overview } from "./Overview";
 import { HelpTip, Setting, TechBadge } from "./Setting";
@@ -574,10 +574,10 @@ function useInputAutomationGroups(): GroupEntry[] {
                     { id: "winPlayDelayMs", label: "Blind click: delay before the first click (ms)", description: "Only used when no pixels are picked. Wait after Roblox connects for the title screen to load.", tech: true },
                     { id: "winPlayIntervalMs", label: "Blind click: time between clicks (ms)", description: "Only used when no pixels are picked.", tech: true },
                     { id: "winPlayDurationMs", label: "Blind click: how long to keep clicking (ms)", description: "Only used when no pixels are picked. Stops so it does not keep clicking inside the game.", tech: true },
-                    { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook when a routine starts, ends or fails." },
+                    { id: "automationWebhookEnabled", label: "Send routine events", description: "Posts to a webhook how Play and the routines go." },
                     { key: "automationWebhookUrl", search: "webhook url send test message global", node: <AutomationWebhookUrl /> },
-                    { key: "automationWebhookEvents", search: "automation webhook events started finished storage full out of item check failed come back each item used", node: <AutomationWebhookEvents /> },
-                    { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game when a check fails, storage is full or an item runs out." },
+                    { key: "automationWebhookEvents", search: "automation webhook events play worked failed routine runs ends fails storage full", node: <AutomationWebhookEvents /> },
+                    { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game. When something failed, it shows where it looked or clicked." },
                     { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
                     { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
                 ] },

@@ -5,6 +5,7 @@
  */
 
 import { CardLayout, ForwardShow, TriggerForwarding, TriggerType, TYPE_COLORS } from "../stores/TriggerStore";
+import { COMPONENTS_V2_FLAG, container, escapeMd, separator, text } from "./cardParts";
 
 // Builds the JSON body of a forwarded webhook message. It has no Discord or store access, so the
 // trigger editor builds its preview from the same code that sends the real message.
@@ -36,7 +37,6 @@ export interface ForwardInput {
     censor?: boolean;
 }
 
-export const COMPONENTS_V2_FLAG = 1 << 15;
 export const ICON_ATTACHMENT = "attachment://icon.webp";
 export const TEXT_LIMIT = 4000;
 
@@ -61,10 +61,6 @@ export const EMBED_USES: (keyof ForwardShow)[] = ["icon", "time", "sender", "whe
 
 const ZWSP = "​";
 const MESSAGE_MAX = 300;
-
-function escapeMd(text: string): string {
-    return text.replace(/([\\*_`~|[\]<>])/g, "\\$1");
-}
 
 /** The sender's words as a quote that cannot ping anyone or break out of the quote. */
 function quote(text: string): string {
@@ -93,25 +89,10 @@ const userMessageBlock = (i: ForwardInput) => {
 
 // --- Components V2 pieces ---
 
-export const text = (content: string) => ({ type: 10, content });
-export const separator = () => ({ type: 14, divider: true, spacing: 1 });
 const thumbnail = (url: string) => ({ type: 11, media: { url } });
 const linkButton = (label: string, url: string) => ({ type: 2, style: 5, label, url });
 const actionRow = (buttons: object[]) => ({ type: 1, components: buttons });
 const section = (content: string, accessory: object) => ({ type: 9, components: [text(content)], accessory });
-export const container = (components: object[], color: number) => ({ type: 17, accent_color: color, components });
-export const mediaGallery = (url: string) => ({ type: 12, items: [{ media: { url } }] });
-
-/** Webhooks that do not belong to an app only send components when the URL asks for them */
-export function withComponents(url: string): string {
-    try {
-        const parsed = new URL(url);
-        parsed.searchParams.set("with_components", "true");
-        return parsed.toString();
-    } catch {
-        return url;
-    }
-}
 
 function buttonsOf(i: ForwardInput): object[] {
     const { show } = i.forwarding;

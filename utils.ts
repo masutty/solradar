@@ -11,6 +11,7 @@ import { AuthenticationStore, showToast as defaultShowToast } from "@webpack/com
 import { Logger } from "./logger";
 import type { ChannelInfo } from "./native";
 import { showNotification } from "./services/heldNotifications";
+import { createWebhookQueue } from "./services/webhookQueue";
 import { MACRO_PRESETS, settings } from "./settings";
 import { refreshChannel } from "./stores/ChannelStore";
 import { ChangelogEntry, ChangelogVersion, VersionManifest } from "./types";
@@ -46,10 +47,15 @@ export function getEffectiveKillTargets(): KillTargets {
     };
 }
 
-export async function sendWebhook(url: string, body: string, iconDataUrl?: string, fileName?: string): Promise<void> {
-    if (iconDataUrl) return await Native.sendWebhookWithIcon(url, body, iconDataUrl, fileName);
-    return await Native.sendWebhook(url, body);
-}
+const webhooks = createWebhookQueue({
+    request: async req => {
+        if (!Native.postWebhook) throw new Error("Fully restart Discord (quit from the tray) to send webhooks");
+        return await Native.postWebhook(req);
+    },
+});
+
+/** Sends or edits a webhook message through the queue that respects Discord's rate limits. Throws a `WebhookError` when it gave up. */
+export const sendWebhook = webhooks.send;
 
 /** Formats ms as "2h 3m 4s". With alwaysIncludeMs, leftover ms are kept too ("1s 500ms"). */
 export function formatElapsedTime(ms: number, { alwaysIncludeMs = false }: { alwaysIncludeMs?: boolean; } = {}): string {

@@ -1,11 +1,18 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 // @ts-nocheck
 // Run by `node --test`, so imports use the .ts extension.
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, settleGone, sizeMismatch } from "../services/automation/match.ts";
-import { isDetailEvent, OUTCOME_LABEL, outcomeOf, PURCHASE_OPEN, PURCHASE_TITLE, pruneRuns, usedSummary } from "../services/automation/history.ts";
-import { pictureScale, withIconTiles } from "../services/automation/scale.ts";
+import { test } from "node:test";
+
+import { isDetailEvent, OUTCOME_LABEL, outcomeOf, pruneRuns, PURCHASE_OPEN, PURCHASE_TITLE, usedSummary } from "../services/automation/history.ts";
+import { amountHolds, amountReadMatches, atSlot, colorNear, describeMatches, firstSlotMatching, isTestItemName, looksLike, nameMatches, PIXEL_TOLERANCE, pixelsMatch, pngSize, readsRoll, settleGone, sizeMismatch } from "../services/automation/match.ts";
 import { capForTest, cleanPlan, describePlan, isWaitedFor, planProblem, planTotals, planUses, usedItemIds, waitNeed } from "../services/automation/plan.ts";
+import { pictureScale, withIconTiles } from "../services/automation/scale.ts";
 
 test("III read as Ill matches", () => assert.ok(nameMatches(["Fortune Potion Ill"], "Fortune Potion III")));
 test("an empty expected name never matches", () => assert.ok(!nameMatches([""], "")));
@@ -17,6 +24,14 @@ test("popup title read loosely", () => assert.ok(looksLike("noily Rewords", "Dai
 test("unrelated text is not a popup", () => assert.ok(!looksLike("Inventory", "Daily Rewards")));
 test("first matching slot skips Lucky Potion L and XL", () => assert.equal(
     firstSlotMatching([["Lucky Potion L"], ["Lucky Potion XL"], ["Lucky Potion"]], "Lucky Potion"), 2));
+test("the Roll button is read among the text around it", () => {
+    assert.ok(readsRoll(["", "Auto roll : ON Roll 3/10 Quick roll : ON"]));
+    assert.ok(readsRoll(["Player will automatically rejoin. RoII"]));
+});
+test("other text is not the Roll button", () => {
+    assert.ok(!readsRoll(["", "", ""]));
+    assert.ok(!readsRoll(["Play", "Most rolled", "Scroll"]));
+});
 test("no slot matches", () => assert.equal(firstSlotMatching([["Speed Potion"], [""]], "Lucky Potion"), -1));
 test("slot 3 shifts x by two pitches and keeps the rest", () => assert.deepEqual(
     atSlot({ x: 44.22, y: 46.58 }, 5.31, 2), { x: 44.22 + 10.62, y: 46.58 }));
