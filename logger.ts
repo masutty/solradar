@@ -18,7 +18,8 @@ export interface LogEntry {
     message: string;
 }
 
-const MAX_ENTRIES = 200;
+// Reading messages logs a lot, and what the automation did minutes ago must still be there
+const MAX_ENTRIES = 1500;
 const MAX_MESSAGE_LENGTH = 500;
 const buffer: LogEntry[] = [];
 

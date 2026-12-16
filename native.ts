@@ -1533,9 +1533,9 @@ export async function overlayTourEnd(): Promise<void> {
 }
 
 /** The size of the monitor under a point in physical pixels, to tell full screen from maximized. */
-export async function monitorAt(_: IpcMainInvokeEvent, x: number, y: number): Promise<{ w: number; h: number; scale: number; }> {
+export async function monitorAt(_: IpcMainInvokeEvent, x: number, y: number): Promise<{ w: number; h: number; scale: number; /** The top edge on the desktop. */ top: number; }> {
     const d = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x, y }));
-    return { w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor), scale: Math.round(d.scaleFactor * 100) };
+    return { top: Math.round(screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y }).y), w: Math.round(d.bounds.width * d.scaleFactor), h: Math.round(d.bounds.height * d.scaleFactor), scale: Math.round(d.scaleFactor * 100) };
 }
 
 /** Whether the points are being edited on screen. */

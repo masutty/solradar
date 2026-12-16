@@ -29,7 +29,7 @@ export function DebugInfo() {
         <div style={rowCard}>
             <div style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 0 }}>
                 <span style={labelText}>Automation debug info</span>
-                <span style={descriptionText}>Your presets, routines, last runs and what is read on the game. Open Roblox and keep it visible first. No token, webhook or server link.</span>
+                <span style={descriptionText}>Your presets, routines, last runs and what is read on the game. Join the game and keep it visible first. No token, webhook or server link.</span>
             </div>
             <Button size="small" disabled={busy} onClick={copy} style={{ flexShrink: 0 }}>{busy ? "Reading..." : "Copy"}</Button>
         </div>

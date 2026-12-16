@@ -44,6 +44,12 @@ export function presetForWindow<T extends Preset>(list: T[], size: Size): T | nu
     return pool.reduce<T | null>((best, p) => !best || drift(p, size) < drift(best, size) ? p : best, null);
 }
 
+/**
+ * True when Roblox shows its own app pages and not a game. There its window has no title bar, so the client starts at the top of the
+ * monitor and is taller than in any game. Its size tells nothing about a preset.
+ */
+export const isRobloxApp = (clientTop: number, monitorTop: number) => clientTop - monitorTop < 8;
+
 /** Says which own preset fits this window but is not selected, or null. `list` holds the ones not in use. */
 export function notSelectedNote(list: Preset[], size: Size): string | null {
     const p = presetForWindow(list, size);

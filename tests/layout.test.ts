@@ -345,7 +345,7 @@ test("a custom preset fills a size with no shipped preset", () => {
     assert.equal(resolveLayout(null, { w: 2560, h: 1369 }).source, "none");
 });
 
-const { fitsWindow, windowDrift } = await import("../services/automation/presetRegistry.ts");
+const { fitsWindow, isRobloxApp, windowDrift } = await import("../services/automation/presetRegistry.ts");
 
 // The tester's case: set up at 2560x1369, the taskbar changed and the maximized window is now 2560x1377
 const qhdMine = () => ({ ...presetFor({ w: 1920, h: 1009 }), name: "2560x1440", monitor: { w: 2560, h: 1440 }, client: { w: 2560, h: 1369 } });
@@ -383,4 +383,12 @@ test("windowDrift tells how the window differs from where the preset was set up"
     assert.ok(!fitsWindow({ ...qhdMine(), client: { w: 2048, h: 1081 } }, { w: 2560, h: 1369 }));
     // An old size, or a window that is not maximized, tells nothing
     assert.equal(windowDrift(qhdMine(), { w: 1920, h: 1009 }), null);
+});
+
+test("the Roblox app pages are told from a game by the missing title bar", () => {
+    assert.ok(isRobloxApp(0, 0));
+    assert.ok(!isRobloxApp(23, 0));
+    assert.ok(!isRobloxApp(29, 0));
+    assert.ok(isRobloxApp(-1440, -1440));
+    assert.ok(!isRobloxApp(-1417, -1440));
 });

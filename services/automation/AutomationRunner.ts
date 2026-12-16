@@ -16,7 +16,7 @@ import { findRobloxWindow, Say, windowsAutoPlay } from "../WindowsAutoPlay";
 import { doneCard, failCard, nowText, RunInfo, runningCard, screenshotCard } from "./cards";
 import { dailyWindow, isDailyTitle } from "./daily";
 import { armDisengage, disarmDisengage, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
-import { readEnterGame, seesGame } from "./enterGame";
+import { readEnterGame, seesGame, seesRoll } from "./enterGame";
 import { enterGameAnywhere, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } from "./enterPixels";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
@@ -612,8 +612,8 @@ async function holds(ctx: Ctx, when: NonNullable<Step["when"]>): Promise<boolean
     } else if (when.text) {
         const { text } = when;
         present = await textHolds(ctx, text, (await readAreas(ctx, [area]))[0], area);
-        // A window that is open but was not read would be clicked closed
-        if (!present && !when.present) {
+        // A window that is open but was not read would be clicked closed. With the Roll button read on the same frame the screen is clear, so the window is really not there.
+        if (!present && !when.present && !await seesRoll(cmd => send<any>(ctx, cmd as Cmd))) {
             present = await readAgain(ctx, async () => {
                 await snap(ctx);
                 return textHolds(ctx, text, (await readAreas(ctx, [area]))[0], area);

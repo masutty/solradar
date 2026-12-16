@@ -21,7 +21,7 @@ import { call, isStop } from "../../../services/automation/helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, POINT_INFO } from "../../../services/automation/layout";
 import { colorNear, PIXEL_TOLERANCE } from "../../../services/automation/match";
 import { editPointsOnScreen } from "../../../services/automation/overlay";
-import { driftNote, fitsWindow, presetForWindow, windowDrift } from "../../../services/automation/presetRegistry";
+import { driftNote, fitsWindow, isRobloxApp, presetForWindow, windowDrift } from "../../../services/automation/presetRegistry";
 import { type Preset, PRESETS } from "../../../services/automation/presets";
 import { COVERED } from "../../../services/automation/teach";
 import { findRobloxWindow } from "../../../services/WindowsAutoPlay";
@@ -319,7 +319,7 @@ export function GamePresets() {
             if (read) lastMonitor = read;
             setMonitor(read ?? lastMonitor);
             setKnown(true);
-            if (!seen?.maximized) return;
+            if (!seen?.maximized || read && isRobloxApp(seen.y, read.top)) return;
             AutomationStore.noteSize(seen);
             setSize({ w: seen.w, h: seen.h });
             setLive({ w: seen.w, h: seen.h });

@@ -8,6 +8,7 @@ import { getRecentLogs } from "../../logger";
 import { settings } from "../../settings";
 import { type Area, AutomationStore, type LayoutKey } from "../../stores/AutomationStore";
 import { RunHistoryStore } from "../../stores/RunHistoryStore";
+import { SnipeStore } from "../../stores/SnipeStore";
 import { Native, PLUGIN_VERSION } from "../../utils";
 import { windowsAutoPlay } from "../WindowsAutoPlay";
 import { readEnterGame, seesGame, seesPixels, seesRoll } from "./enterGame";
@@ -16,7 +17,7 @@ import { call, isStop } from "./helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, presetFor, resolveLayout } from "./layout";
 import { NAME_VARIANTS } from "./match";
 import { describePlan } from "./plan";
-import { windowDrift } from "./presetRegistry";
+import { isRobloxApp, windowDrift } from "./presetRegistry";
 import { cleanLine } from "./reportText";
 import { routineRun } from "./RoutineRunState";
 
@@ -24,6 +25,8 @@ import { routineRun } from "./RoutineRunState";
 
 const RUNS = 3;
 const LOG_LINES = 80;
+// What the log of a snipe says about Play and the routine. The rest is about the message it came from.
+const SNIPE_LINES = /auto play|\bPlay\b|Roblox|Routine|Maximize|In the game|Gave up|skipped a click/;
 const LOG_SOURCES = /Routine|Guide|AutoPlay|Automation|Disengage|Report|Purchase|RunHistory/i;
 
 const why = (err: unknown) => isStop(err) ? err.stop : (err as Error)?.message ?? String(err);
@@ -54,6 +57,8 @@ async function readGame() {
     const monitor = await Native.monitorAt(info.x + 1, info.y + 1);
     const base = { processes: found.processes.length, windows: windows.length, window: { x: info.x, y: info.y, w: info.w, h: info.h, minimized: info.minimized, maximized: info.maximized, foreground: info.foreground }, monitor };
     if (info.minimized) return base;
+    // Its pages can show friends and messages, and no preset is for them
+    if (info.maximized && isRobloxApp(info.y, monitor.top)) return { ...base, screen: "not read, Roblox shows its app and not a game, or is in full screen" };
 
     const preset = presetFor(info);
     const { source, spots, missing } = resolveLayout(AutomationStore.layout(), info);
@@ -116,8 +121,9 @@ export async function buildAutomationReport(): Promise<string> {
         lastRuns: RunHistoryStore.get().slice(-RUNS).reverse().map(r => ({
             routine: r.routineName, test: r.test, biome: r.biome, startedAt: at(r.startedAt), endedAt: r.endedAt && at(r.endedAt),
             outcome: r.outcome, endedBecause: r.endedBecause && cleanLine(r.endedBecause), used: r.used, totals: r.totals,
+            snipeLog: (r.snipeId === undefined ? undefined : SnipeStore.getById(r.snipeId))?.log.filter(l => SNIPE_LINES.test(l.message)).slice(0, 40).map(l => `${((l.timestamp - r.startedAt) / 1000).toFixed(1)}s ${l.level === "info" ? "" : `${l.level.toUpperCase()} `}${cleanLine(l.message)}`),
             events: r.events.map(e => `+${((e.at - r.startedAt) / 1000).toFixed(1)}s ${e.level === "warn" ? "WARN " : ""}${cleanLine(e.text)}`),
         })),
-        logs: getRecentLogs(200).filter(l => LOG_SOURCES.test(l.source)).slice(-LOG_LINES).map(l => `${at(l.time)} [${l.level}] ${l.source}: ${cleanLine(l.message)}`),
+        logs: getRecentLogs(Infinity).filter(l => LOG_SOURCES.test(l.source)).slice(-LOG_LINES).map(l => `${at(l.time)} [${l.level}] ${l.source}: ${cleanLine(l.message)}`),
     }, null, 1);
 }
