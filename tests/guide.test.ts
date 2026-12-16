@@ -213,3 +213,17 @@ test("the inventory button is found at every shipped size", () => {
         near(got.x / 100 * p.client.w, p.spots.INVENTORY_BUTTON.x / 100 * p.client.w, 3, p.name); near(got.y / 100 * p.client.h, p.spots.INVENTORY_BUTTON.y / 100 * p.client.h, 3, p.name);
     }
 });
+
+// Pixels measured on a 2560x1351 screenshot, the same monitor at 125%
+test("the estimate follows the Windows scale", () => {
+    const size = { w: 2560, h: 1351, scale: 125 };
+    const px = a => ({ x: a.x / 100 * size.w, y: a.y / 100 * size.h, r: (a.x + a.w) / 100 * size.w, b: (a.y + a.h) / 100 * size.h });
+    const parts = Object.fromEntries(Object.keys(REF_PARTS).map(k => [k, estimatePart(k, size)]));
+    const pts = derivePoints(parts, { size, parts });
+    const roll = px(parts.ROLL_BTN), auto = px(pts.AUTO_ROLL_AREA), inv = px(parts.INV_BTN), info = px(pts.SELECTED_INFO);
+    near(roll.x, 1149, 2, "roll left"); near(roll.r, 1411, 2, "roll right"); near(roll.y, 1208, 2, "roll top");
+    near(auto.x, 931, 3, "auto left"); near(auto.r, 1105, 3, "auto right");
+    near(inv.x, 12, 2, "inventory left"); near(inv.r, 77.5, 2, "inventory right");
+    // The first line of the description is at 776 to 792, the second starts at 797
+    assert.ok(info.y <= 776 && info.b >= 792 && info.b <= 797, JSON.stringify(info));
+});

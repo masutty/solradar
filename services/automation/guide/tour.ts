@@ -80,7 +80,7 @@ function buildSteps(): Step[] {
 }
 
 /** Why the guided setup cannot start, or the window to run it on. Only looks. */
-async function startChecks(): Promise<{ pid: number; rect: Rect; monitor: Size; } | string> {
+async function startChecks(): Promise<{ pid: number; rect: Rect; monitor: Size & { scale: number; }; } | string> {
     if (routineRun.get().status === "running") return "A routine is running. Start the setup when it is done.";
     const found = await Native.findRobloxProcesses();
     if (!found.ok) return `Could not list Roblox windows: ${found.error}`;
@@ -225,8 +225,9 @@ async function runTour(target: { id: string; name: string; }, only: "inGame" | "
     const size: Size = { w: rect.w, h: rect.h };
     AutomationStore.noteSize(size);
 
-    const parts = Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, size)])) as Parts;
-    const estimate = { size, parts: { ...parts } };
+    const scaled: Size = { ...size, scale: monitor.scale };
+    const parts = Object.fromEntries((Object.keys(REF_PARTS) as PartKey[]).map(k => [k, estimatePart(k, scaled)])) as Parts;
+    const estimate = { size: scaled, parts: { ...parts } };
     const moved: Partial<Record<LayoutKey, Spot | Area>> = {};
     const shots: Partial<Record<State, Shot>> = {};
     const colors: { inGame: (PixelCheck | null)[]; play: (PixelCheck | null)[]; } = { inGame: [], play: [] };

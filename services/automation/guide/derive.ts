@@ -6,7 +6,7 @@
 
 import type { Area, LayoutKey, Spot } from "../../../stores/AutomationStore";
 import { PRESETS } from "../presets";
-import { type Box, estimatePart, type PartKey, REF_PARTS, REF_SIZE, type Size } from "./estimate";
+import { type Box, estimatePart, type PartKey, pointsOf, REF_PARTS, REF_SIZE, type Size } from "./estimate";
 
 export type Parts = Record<PartKey, Area>;
 
@@ -67,14 +67,14 @@ function autoRollOf(box: Area, at: Area, f: Fraction): Area | null {
     return { ...a, x: round2(a.x + box.x + box.w / 2 - at.x - at.w / 2), y: round2(a.y + box.y + box.h / 2 - at.y - at.h / 2) };
 }
 
-// Above 1920 wide the description keeps its text size while its panel grows, so a box that grew too would reach the second line
+// Above 1920 wide the description keeps its text size while its panel grows, so a box that grew too would reach the second line. Only the Windows scale makes the text bigger.
 const FIRST_LINE_PX = 17;
 const PANEL_TOP: Spot = { x: 485 / 19.2, y: 574 / 10.09 };
 function firstLineOf(win: Area, info: Area, size: Size): Area {
-    if (size.w <= REF_SIZE.w) return info;
+    if (size.w <= REF_SIZE.w && pointsOf(size) === 1) return info;
     const ref = REF_SPOTS.SELECTED_INFO as Area, px = REF_SIZE.h / size.h;
     const { y } = fromFraction(fractionOf(PANEL_TOP, pct(REF_PARTS.INV_WIN.box)), win);
-    return { ...info, y: round2(y + (ref.y - PANEL_TOP.y) * px), h: round2(FIRST_LINE_PX / size.h * 100) };
+    return { ...info, y: round2(y + (ref.y - PANEL_TOP.y) * px), h: round2(FIRST_LINE_PX * pointsOf(size) / size.h * 100) };
 }
 
 /** Every layout point from the 4 parts, in percent of the client. */

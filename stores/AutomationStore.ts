@@ -338,7 +338,7 @@ export const AutomationStore = {
     /** Adds a blank preset for this size, not set up yet. Returns its id. */
     /** A preset not set up yet for the monitor `monitor`, named after it. Returns its id. */
     createBlankPreset(size: { w: number; h: number; }, monitor: Monitor): string {
-        const p = blankPreset(nextBlankName(data.customPresets, monitor), size, estimatedPoints(size), monitor);
+        const p = blankPreset(nextBlankName(data.customPresets, monitor), size, estimatedPoints({ ...size, scale: monitor.scale }), monitor);
         changePresets({ ...data, customPresets: [...data.customPresets, p] });
         return p.id;
     },
@@ -346,7 +346,7 @@ export const AutomationStore = {
     fitBlank(id: string, size: { w: number; h: number; }, monitor?: Monitor) {
         const p = data.customPresets.find(x => x.id === id);
         if (!p || p.setUp || !sizeMismatch(p.client, size) && (!monitor || p.monitor && !sizeMismatch(p.monitor, monitor) && p.scale === monitor.scale)) return;
-        const fit = { client: { w: size.w, h: size.h }, spots: estimatedPoints(size), ...monitor && { monitor: { w: monitor.w, h: monitor.h } }, ...monitor?.scale && { scale: monitor.scale } };
+        const fit = { client: { w: size.w, h: size.h }, spots: estimatedPoints({ ...size, scale: monitor?.scale }), ...monitor && { monitor: { w: monitor.w, h: monitor.h } }, ...monitor?.scale && { scale: monitor.scale } };
         changePresets({ ...data, customPresets: data.customPresets.map(x => x.id === id ? { ...x, ...fit } : x) });
     },
     renamePreset(id: string, name: string) {
