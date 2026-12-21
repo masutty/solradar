@@ -101,9 +101,10 @@ That's it. SolRadar now joins the links for the triggers you turned on.
 ## Credits
 
 - [Vencord](https://github.com/Vendicated/Vencord): the client mod this plugin runs in.
-- [maxstellar/maxstellar-Biome-Macro](https://github.com/maxstellar/maxstellar-Biome-Macro): biome icons.
-- [vexthecoder/OysterDetector](https://github.com/vexthecoder/OysterDetector): merchant icons.
-- [cresqnt-sys/MultiScope](https://github.com/cresqnt-sys/MultiScope/tree/94f1f06114a3e7cbff64e5fd0bf31ced99b0af79): biome detection logic (GPL-3.0, commit 94f1f06).
+- [maxstellar](https://github.com/maxstellar), Maxstellar Biome Macro: the first inspiration, and biome icons.
+- [vexsyx/OysterDetector](https://github.com/vexsyx/OysterDetector): merchant icons.
+- [cresqnt-sys/MultiScope-V1](https://github.com/cresqnt-sys/MultiScope-V1/tree/94f1f06114a3e7cbff64e5fd0bf31ced99b0af79): biome detection logic (AGPL-3.0, commit 94f1f06).
+- [ManasAarohi1/MMacro](https://github.com/ManasAarohi1/MMacro/tree/914ab8b): the idea to tell the Play menu from the game by the Roblox log, and how to retry Play, wait for a slow load and notice a lost connection (GPL-3.0, commit 914ab8b).
 - Radar icon: "Radar" from the Solar Line Duotone Icons collection by [Solar Icons](https://www.svgrepo.com/collection/solar-line-duotone-icons/), via [SVG Repo](https://www.svgrepo.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recolored and placed on a colored tile.
 
 ## License

@@ -26,16 +26,19 @@ import {
 } from "../../../utils";
 import { COLORS, sectionTitle, tabColumn } from "../../ui/styles";
 import { Block } from "../settings/Block";
+import { openCredit } from "./CreditModal";
 
 // --- Data ---
 
 type CreditRole = "Author" | "Credits" | "Tester" | "Thanks" | "Framework";
 
-interface CreditEntry {
+export interface CreditEntry {
     name: string;
     role: CreditRole;
     note?: string;
-    url?: string;
+    /** What they did, one paragraph each. A card with it opens a window that shows it. */
+    about?: string[];
+    link?: { label: string; url: string; };
     /** Shows this Discord user's current avatar. */
     discordId?: string;
     /** Fallback avatar, from github.com/<name>.png. It's a plain image, not the rate-limited API. */
@@ -44,13 +47,52 @@ interface CreditEntry {
 
 const CREDITS: CreditEntry[] = [
     { name: "masutty", role: "Author", note: "oh hey thats me", discordId: "188851299255713792", github: "masutty" },
-    { name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!", url: "https://vencord.dev" },
-    { name: "auric", role: "Tester", note: "Testing & feedback", discordId: "1454842493328953559" },
-    { name: "gloomy", role: "Tester", note: "Testing & feedback", discordId: "320502924830834689" },
-    { name: "vexthecoder", role: "Credits", note: "Merchant icons", url: "https://github.com/vexsyx" },
-    { name: "cresqnt-sys", role: "Credits", note: "Biome detection logic", url: "https://github.com/cresqnt-sys" },
-    { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/maxstellar" },
-    { name: "MonaSync", role: "Thanks", note: "ADB method; testing & debugging" },
+    {
+        name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!",
+        about: ["The Discord client mod this plugin runs in. It loads the plugin and gives it the buttons, the windows and the way to read messages."],
+        link: { label: "Website", url: "https://vencord.dev" },
+    },
+    {
+        name: "auric", role: "Tester", note: "Testing & feedback", discordId: "1454842493328953559",
+        about: ["Tests new versions, reports what breaks and says what could be better."],
+    },
+    {
+        name: "gloomy", role: "Tester", note: "Testing & feedback", discordId: "320502924830834689",
+        about: ["Tests new versions, reports what breaks and says what could be better."],
+    },
+    {
+        name: "Manas", role: "Credits", note: "Windows automation ideas",
+        about: [
+            "Made MMacro, an open source macro for Sol's RNG.",
+            "A lot of how Play is clicked on Windows comes from it: telling the menu from the game with the Roblox log, clicking the Play spot again when the button is not recognized, waiting for a slow load, and noticing a lost connection.",
+        ],
+        link: { label: "MMacro on GitHub", url: "https://github.com/ManasAarohi1/MMacro" },
+    },
+    {
+        name: "cresqnt-sys", role: "Credits", note: "Biome detection logic",
+        about: [
+            "Made MultiScope, a biome macro for many accounts.",
+            "The biome detection here started from its code. It was rewritten and has grown since, but it still finds each account's Roblox log and reads the biome from it the same way.",
+        ],
+        link: { label: "MultiScope on GitHub", url: "https://github.com/cresqnt-sys/MultiScope-V1" },
+    },
+    {
+        name: "maxstellar", role: "Credits", note: "First inspiration, biome icons",
+        about: [
+            "Made Maxstellar Biome Macro, my first inspiration for this plugin.",
+            "Some of the biome icons on the built-in triggers come from it.",
+        ],
+        link: { label: "GitHub", url: "https://github.com/maxstellar" },
+    },
+    {
+        name: "vexthecoder", role: "Credits", note: "Merchant icons",
+        about: ["Made OysterDetector, a biome, aura and merchant detector for Sol's RNG. The Mari, Jester and Rin icons on the built-in triggers come from it."],
+        link: { label: "OysterDetector on GitHub", url: "https://github.com/vexsyx/OysterDetector" },
+    },
+    {
+        name: "MonaSync", role: "Thanks", note: "ADB method, testing",
+        about: ["Shared the ADB method, which opens the game in an Android emulator and taps Play there. Also helped with early tests."],
+    },
 ];
 
 const ROLE_COLOR: Record<CreditRole, string> = {
@@ -452,44 +494,27 @@ function CreditAvatar({ entry, color }: { entry: CreditEntry; color: string; }) 
 
 function CreditCard({ entry }: { entry: CreditEntry; }) {
     const color = ROLE_COLOR[entry.role];
+    const avatar = <CreditAvatar entry={entry} color={color} />;
+    const role = <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color }}>{entry.role}</span>;
     const body = (
         <>
-            <CreditAvatar entry={entry} color={color} />
+            {avatar}
             <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: 1 }}>
                 <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 14, fontWeight: 600, color: COLORS.text }}>{entry.name}</span>
-                    <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color }}>{entry.role}</span>
+                    {role}
                 </span>
                 {entry.note && <span style={{ fontSize: 12, color: COLORS.muted, lineHeight: 1.35 }}>{entry.note}</span>}
             </span>
-            {entry.url && <span className="vc-sora-credit-arrow" aria-hidden="true">↗</span>}
         </>
     );
 
-    // A Discord user with no page of their own opens their Discord profile
-    if (!entry.url && entry.discordId) {
-        const id = entry.discordId;
-        return (
-            <Tooltip text="Open profile">
-                {props => (
-                    <button {...props} type="button" className="vc-sora-credit vc-sora-credit-link" onClick={() => void openUserProfile(id)} style={{ font: "inherit", color: "inherit", textAlign: "left", width: "100%", border: 0, cursor: "pointer" }}>
-                        {body}
-                        <span className="vc-sora-credit-arrow" aria-hidden="true">↗</span>
-                    </button>
-                )}
-            </Tooltip>
-        );
-    }
-    if (!entry.url) return <div className="vc-sora-credit">{body}</div>;
-
+    if (!entry.about) return <div className="vc-sora-credit">{body}</div>;
     return (
-        <Tooltip text={entry.url.replace(/^https?:\/\//, "")}>
-            {props => (
-                <a {...props} className="vc-sora-credit vc-sora-credit-link" href={entry.url} target="_blank" rel="noreferrer">
-                    {body}
-                </a>
-            )}
-        </Tooltip>
+        <button type="button" className="vc-sora-credit vc-sora-credit-link" onClick={() => openCredit(entry, avatar, role)}>
+            {body}
+            <span className="vc-sora-credit-arrow" aria-hidden="true">›</span>
+        </button>
     );
 }
 

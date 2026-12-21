@@ -47,6 +47,7 @@ const CREDITS: CreditEntry[] = [
     { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/maxstellar" },
     { name: "vexthecoder", role: "Credits", note: "Merchant icons", url: "https://github.com/vexsyx" },
     { name: "cresqnt-sys", role: "Credits", note: "Biome detection logic", url: "https://github.com/cresqnt-sys" },
+    { name: "Manas", role: "Credits", note: "Detecting the Play menu", url: "https://github.com/ManasAarohi1" },
     { name: "MonaSync", role: "Thanks", note: "ADB method; testing & debugging" },
     { name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!", url: "https://vencord.dev" },
 ];
