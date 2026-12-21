@@ -46,19 +46,27 @@ export interface CreditEntry {
 }
 
 const CREDITS: CreditEntry[] = [
-    { name: "masutty", role: "Author", note: "oh hey thats me", discordId: "188851299255713792", github: "masutty" },
+    {
+        name: "masutty", role: "Author", note: "oh hey thats me", discordId: "188851299255713792", github: "masutty",
+        about: [
+            "Hey, you found me! I make this plugin, with a lot of help from everyone on this page and from an AI that never sleeps.",
+            "Found a bug, have an idea, or just sniped something crazy? Come tell me.",
+            "Thank you for using it. Good luck with your rolls! 🍀",
+        ],
+        link: { label: "GitHub", url: "https://github.com/masutty" },
+    },
     {
         name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!",
-        about: ["The Discord client mod this plugin runs in. It loads the plugin and gives it the buttons, the windows and the way to read messages."],
+        about: ["The Discord client mod this plugin runs in. It loads the plugin and gives it the buttons, the windows, the way to read messages and a lot of other stuff!"],
         link: { label: "Website", url: "https://vencord.dev" },
     },
     {
-        name: "auric", role: "Tester", note: "Testing & feedback", discordId: "1454842493328953559",
-        about: ["Tests new versions, reports what breaks and says what could be better."],
+        name: "Auric", role: "Tester", note: "Testing & feedback", discordId: "1454842493328953559",
+        about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
     },
     {
-        name: "gloomy", role: "Tester", note: "Testing & feedback", discordId: "320502924830834689",
-        about: ["Tests new versions, reports what breaks and says what could be better."],
+        name: "GloomyTree", role: "Tester", note: "Testing & feedback", discordId: "320502924830834689",
+        about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
     },
     {
         name: "Manas", role: "Credits", note: "Windows automation ideas",
@@ -66,7 +74,7 @@ const CREDITS: CreditEntry[] = [
             "Made MMacro, an open source macro for Sol's RNG.",
             "A lot of how Play is clicked on Windows comes from it: telling the menu from the game with the Roblox log, clicking the Play spot again when the button is not recognized, waiting for a slow load, and noticing a lost connection.",
         ],
-        link: { label: "MMacro on GitHub", url: "https://github.com/ManasAarohi1/MMacro" },
+        link: { label: "MMacro", url: "https://github.com/ManasAarohi1/MMacro" },
     },
     {
         name: "cresqnt-sys", role: "Credits", note: "Biome detection logic",
@@ -74,24 +82,25 @@ const CREDITS: CreditEntry[] = [
             "Made MultiScope, a biome macro for many accounts.",
             "The biome detection here started from its code. It was rewritten and has grown since, but it still finds each account's Roblox log and reads the biome from it the same way.",
         ],
-        link: { label: "MultiScope on GitHub", url: "https://github.com/cresqnt-sys/MultiScope-V1" },
+        link: { label: "MultiScope", url: "https://github.com/cresqnt-sys/MultiScope-V1" },
     },
     {
         name: "maxstellar", role: "Credits", note: "First inspiration, biome icons",
         about: [
-            "Made Maxstellar Biome Macro, my first inspiration for this plugin.",
+            "Made Maxstellar Biome Macro, a biome detector for Sol's RNG.",
             "Some of the biome icons on the built-in triggers come from it.",
+            "Thank you for being my first inspiration for Sol's RNG macros/automations!",
         ],
         link: { label: "GitHub", url: "https://github.com/maxstellar" },
     },
     {
         name: "vexthecoder", role: "Credits", note: "Merchant icons",
         about: ["Made OysterDetector, a biome, aura and merchant detector for Sol's RNG. The Mari, Jester and Rin icons on the built-in triggers come from it."],
-        link: { label: "OysterDetector on GitHub", url: "https://github.com/vexsyx/OysterDetector" },
+        link: { label: "OysterDetector", url: "https://github.com/vexsyx/OysterDetector" },
     },
     {
         name: "MonaSync", role: "Thanks", note: "ADB method, testing",
-        about: ["Shared the ADB method, which opens the game in an Android emulator and taps Play there. Also helped with early tests."],
+        about: ["Shared the ADB method. Also helped with early tests.", "Thank you so much!"],
     },
 ];
 
