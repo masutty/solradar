@@ -13,7 +13,7 @@ import { withComponents } from "../cardParts";
 import { showNotification } from "../heldNotifications";
 import { PRIORITY, refusedFile } from "../webhookQueue";
 import { blindCard, Card, cardBody, clicks, failCard, PICTURE_NAME, playCard, playFailCard, took } from "./cards";
-import { call } from "./helper";
+import { call, isStop } from "./helper";
 import { createLiveCard, LiveCard } from "./liveCard";
 import { markPicture } from "./marks";
 
@@ -76,15 +76,37 @@ export function post(kind: AutomationEvent, message: Message): void {
 
 // --- Pictures ---
 
-export interface Shot { jpg?: string; /** Something is on top of the game, so a picture would show it. */ covered?: true; }
+export interface Shot {
+    jpg?: string;
+    /** Something is on top of the game, so a picture would show it. */
+    covered?: true;
+    /** The program on top of it, when Windows tells. */
+    by?: string;
+    /** The picture is of the whole screen, because the user asked for one when the game is covered. */
+    wholeScreen?: true;
+}
+
+interface Look { visible?: boolean; w: number; coveredBy?: string | null; }
+
+async function coveredShot(pid: number, look: Look): Promise<Shot> {
+    const shot: Shot = { covered: true, by: look.coveredBy ?? undefined };
+    if (!settings.store.automationWebhookWholeScreen) return shot;
+    try {
+        const { jpg } = await call<{ jpg: string; }>({ op: "screenJpeg", pid, w: PICTURE_WIDTH, q: PICTURE_QUALITY });
+        return { ...shot, jpg, wholeScreen: true };
+    } catch (err) {
+        logger.warn(`Could not take the whole screen: ${isStop(err) ? err.stop : (err as Error).message}`);
+        return shot;
+    }
+}
 
 const jpegOfFrame = (width: number) => call<{ jpg: string; }>({ op: "frameJpeg", w: Math.min(PICTURE_WIDTH, width), q: PICTURE_QUALITY });
 
 /** A picture of the game right now. It only looks, so it never takes the focus or moves the mouse. */
 export async function lookShot(pid: number): Promise<Shot> {
     try {
-        const look = await call<{ visible?: boolean; w: number; }>({ op: "snapshot", pid, look: true });
-        return look.visible ? { jpg: (await jpegOfFrame(look.w)).jpg } : { covered: true };
+        const look = await call<Look>({ op: "snapshot", pid, look: true });
+        return look.visible ? { jpg: (await jpegOfFrame(look.w)).jpg } : await coveredShot(pid, look);
     } catch {
         return {};
     }
@@ -96,15 +118,16 @@ export async function lookShot(pid: number): Promise<Shot> {
  */
 export async function frameShot(pid: number, width: number): Promise<Shot> {
     const frame = jpegOfFrame(width);
-    const look = call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+    const look = call<Look>({ op: "snapshot", pid, look: true });
     const [f, l] = await Promise.allSettled([frame, look]);
     if (l.status === "rejected" || f.status === "rejected") return {};
-    return l.value.visible ? { jpg: f.value.jpg } : { covered: true };
+    return l.value.visible ? { jpg: f.value.jpg } : coveredShot(pid, l.value);
 }
 
 /** Marks a spot or an area on a picture. A picture that cannot be marked is sent as it is. */
 export async function marked(shot: Shot, at: Omit<Area, "w" | "h"> & { w?: number; h?: number; } | undefined): Promise<string | undefined> {
-    if (!shot.jpg || !at) return shot.jpg;
+    // The spot is a part of the game, not of the whole screen
+    if (!shot.jpg || !at || shot.wholeScreen) return shot.jpg;
     try {
         return await markPicture(shot.jpg, { x: at.x, y: at.y, w: at.w ?? 0, h: at.h ?? 0 });
     } catch (err) {
@@ -113,7 +136,11 @@ export async function marked(shot: Shot, at: Omit<Area, "w" | "h"> & { w?: numbe
     }
 }
 
-export const noPictureNote = (shot: Shot) => shot.covered ? "No picture, because something covers Roblox" : undefined;
+/** Why the message has no picture of the game, or undefined. */
+export function noPictureNote(shot: Shot): string | undefined {
+    if (!shot.covered) return undefined;
+    return `${shot.wholeScreen ? "Whole screen" : "No picture"}, because ${shot.by ?? "something"} covers Roblox`;
+}
 
 // --- Desktop ---
 
@@ -181,7 +208,7 @@ export async function reportPlayFailed(f: PlayFailure): Promise<void> {
     // Asked for before anything else runs, because the frame it shows is the last one taken
     const shot = !f.pid || !wantsPicture("playFailed") ? {} : await (f.frameWidth ? frameShot(f.pid, f.frameWidth) : lookShot(f.pid));
     const jpg = await marked(shot, f.at);
-    post("playFailed", { jpg, card: playFailCard({ ...f, trigger: f.snipe.trigger.name, marked: Boolean(jpg && f.at), noPicture: noPictureNote(shot) }) });
+    post("playFailed", { jpg, card: playFailCard({ ...f, trigger: f.snipe.trigger.name, marked: Boolean(jpg && f.at && !shot.wholeScreen), noPicture: noPictureNote(shot) }) });
     notifyFailure("Could not click Play", f.routine ? `${f.why} ${f.routine} did not start.` : f.why);
 }
 

@@ -18,6 +18,8 @@ import { dailyWindow, isDailyTitle } from "./daily";
 import { armDisengage, disarmDisengage, graceLeft, PURCHASE_OPEN, stopReason, USER_BACK, USER_MOVED } from "./disengage";
 import { readEnterGame, seesGame, seesPixels, seesRoll } from "./enterGame";
 import { enterGameAnywhere, enterGameBlock, NEEDS_ENTER_GAME, resolveEnterGame } from "./enterPixels";
+import type { GameState } from "./gameLog";
+import { watchGame } from "./gameWatch";
 import { call, isStop, Stop } from "./helper";
 import { outcomeOf } from "./history";
 import { cleanSize, layoutProblem, pictureTilePx } from "./layout";
@@ -140,6 +142,7 @@ const END_SHOT_MS = 5000;
 const EXACT_SEARCH_MS = 4000;
 // The game can flash the whole screen white for a moment, and then nothing is read. A check that fails is read again for this long.
 const READ_AGAIN_MS = 4000;
+const HIDDEN_GAME_MS = 12_000;
 
 let hook: Hook | null = null;
 let recording: Recording | null = null;
@@ -332,8 +335,8 @@ async function waitUntil(ctx: Ctx, timeoutMs: number, probe: () => Promise<boole
 }
 
 /** Asks again for a short while before a no counts. Each ask must look at a new frame. */
-async function readAgain(ctx: Ctx, probe: () => Promise<boolean>): Promise<boolean> {
-    return waitUntil(ctx, READ_AGAIN_MS, unlessDaily(ctx, probe), null);
+async function readAgain(ctx: Ctx, probe: () => Promise<boolean>, forMs = READ_AGAIN_MS): Promise<boolean> {
+    return waitUntil(ctx, forMs, unlessDaily(ctx, probe), null);
 }
 
 // A look that did not find its thing may have found the Daily Rewards window over it: that one is closed before the next look
@@ -906,16 +909,22 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
     const enter = resolveEnterGame(saved, size);
     if (!enter) throw { stop: AutomationStore.presetReason(enterGameBlock(saved, size) ?? NEEDS_ENTER_GAME, size) } satisfies Stop;
     const ask = (cmd: WinInputCommand) => send<any>(ctx, cmd as Cmd);
+    const watch = await watchGame(pid);
+    alive(ctx);
     let onMenu = false;
+    let log: GameState | null = null;
     const look = async () => {
+        log = await watch.read();
         await snap(ctx);
         const reads = await readEnterGame(ask, enter);
-        onMenu = seesPixels(reads.play, enter.play);
-        return seesGame(ask, reads, enter);
+        onMenu = log === "menu" || log !== "game" && seesPixels(reads.play, enter.play);
+        return await seesGame(ask, reads, enter) || !onMenu && seesRoll(ask);
     };
     // A snipe clicked Play before its routine starts. A test has no snipe, so it does it here.
     const testing = !hook;
     let inGame = await readAgain(ctx, async () => await look() || testing && onMenu);
+    // The game is open for sure, so what hides it is a scene or a flash that ends by itself
+    if (!inGame && log === "game") inGame = await readAgain(ctx, look, HIDDEN_GAME_MS);
     if (testing && onMenu) {
         routineRun.update({ step: "Clicking Play" });
         const failed = await clickPlayNow({ pid, enter, say: ctx.say, alive: () => routineRun.isCurrent(ctx.token) });
@@ -923,7 +932,7 @@ async function prepare(ctx: Ctx, routine: Routine, uri: string): Promise<Routine
         if (failed) throw { stop: [PURCHASE_OPEN, USER_BACK, USER_MOVED].includes(failed.reason) ? failed.reason : failed.text } satisfies Stop;
         inGame = await readAgain(ctx, look);
     }
-    if (!inGame) throw { stop: onMenu ? "Roblox is on the Play menu. Click Play and wait for the Roll button, then try again" : "Roblox is not in the game. Join Sol's RNG and wait for the Roll button, then try again" } satisfies Stop;
+    if (!inGame) throw { stop: onMenu ? "Roblox is on the Play menu. Click Play and wait for the Roll button, then try again" : log === "game" ? "The Roll button is not on the screen. Close what covers it, then try again" : "Roblox is not in the game. Join Sol's RNG and wait for the Roll button, then try again" } satisfies Stop;
     return active;
 }
 

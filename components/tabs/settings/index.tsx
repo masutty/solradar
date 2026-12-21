@@ -579,6 +579,7 @@ function useInputAutomationGroups(): GroupEntry[] {
                     { key: "automationWebhookUrl", search: "webhook url send test message global", node: <AutomationWebhookUrl /> },
                     { key: "automationWebhookEvents", search: "automation webhook events play worked failed routine runs ends fails storage full", node: <AutomationWebhookEvents /> },
                     { id: "automationWebhookScreenshot", label: "Attach a screenshot", description: "Adds a picture of the game. When something failed, it shows where it looked or clicked." },
+                    { id: "automationWebhookWholeScreen", label: "Show the whole screen when Roblox is covered", description: "The picture then shows what covers it. It can show your other windows, such as messages." },
                     { key: "automationOcr", search: "reading the screen ocr english language windows text", node: <OcrStatusRow /> },
                     { key: "automationClickPath", search: "how the game is clicked click path template routine steps needs picture", node: <ClickPathRow /> },
                 ] },

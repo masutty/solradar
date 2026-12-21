@@ -967,6 +967,8 @@ export type WinInputCommand =
     | { op: "readText"; areas: Area[]; variants: OcrVariant[]; runId?: number; }
     // Encodes the frame of the last snapshot, scaled to width `w`, as a JPEG. Only reads memory.
     | { op: "frameJpeg"; w: number; q: number; runId?: number; }
+    // The whole monitor Roblox is on, scaled to width `w`, as a JPEG. Only looks, and keeps the last snapshot.
+    | { op: "screenJpeg"; pid: number; w: number; q: number; runId?: number; }
     | { op: "ocrStatus"; }
     // Makes the overlay window take every click, for edit mode. Only touches that window.
     | { op: "overlayCatch"; hwnd: string; }
@@ -1372,7 +1374,7 @@ function unshape(win: BrowserWindow): void {
 
 // Only looks at the game, so the guided setup may stay open while it runs
 function tourMayRun(cmd: WinInputCommand): boolean {
-    if (LOOK_ONLY_OPS.has(cmd.op) || cmd.op === "readText" || cmd.op === "frameJpeg") return true;
+    if (LOOK_ONLY_OPS.has(cmd.op) || cmd.op === "readText" || cmd.op === "frameJpeg" || cmd.op === "screenJpeg") return true;
     return cmd.op === "snapshot" && !!cmd.look && !cmd.park;
 }
 
@@ -1748,6 +1750,37 @@ export function getRelevantRpcsFromLogTail(
     }
 }
 
+// Windows keeps the log name of a game on the command line of its crash handler, a child of the game process.
+// So this is the log of that window and no other, also with several accounts open.
+/** The name of the log this Roblox process writes, or null. */
+export async function findRobloxLog(_: IpcMainInvokeEvent, pid: number): Promise<string | null> {
+    if (process.platform !== "win32" || !Number.isInteger(pid)) return null;
+    const script = `(Get-CimInstance Win32_Process -Filter "Name='RobloxCrashHandler.exe' and ParentProcessId=${pid}").CommandLine`;
+    try {
+        const { stdout } = await execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodePs(script)], { timeout: 15000 });
+        return stdout.match(/attachment_([\w.]+_Player_\w+_last\.log)/)?.[1] ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/** The lines of a Roblox log that tell the menu, the game and a lost connection, oldest first. Null when the log cannot be read. */
+export async function readRobloxGameLines(_: IpcMainInvokeEvent, name: string): Promise<string[] | null> {
+    if (!/^[\w.]+_Player_\w+_last\.log$/.test(name)) return null;
+    let file: fs.promises.FileHandle | undefined;
+    try {
+        file = await fs.promises.open(path.join(ROBLOX_LOGS_DIR, name), "r");
+        const { size } = await file.stat();
+        const buffer = Buffer.alloc(Math.min(size, LOG_TAIL_READ_BYTES));
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, size - buffer.length);
+        return buffer.toString("utf8", 0, bytesRead).split(/\r?\n/).filter(l => /\[BloxstrapRPC\]|! Joining game|Client:Disconnect/.test(l));
+    } catch {
+        return null;
+    } finally {
+        await file?.close();
+    }
+}
+
 // --- Roblox API ---
 
 /** Converts Roblox usernames to user IDs. Usernames that are not found map to null. */
@@ -2100,6 +2133,33 @@ public static class W {
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern short VkKeyScan(char c);
 
+  [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; }
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+
+  // The whole monitor that window is on. The kept frame stays as it is.
+  public static string ScreenJpeg(IntPtr h, int w, int q) {
+    MONITORINFO i = new MONITORINFO(); i.Size = Marshal.SizeOf(typeof(MONITORINFO));
+    if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref i)) throw new Exception("No monitor found");
+    RECT r = i.Monitor;
+    using (Bitmap b = new Bitmap(r.R - r.L, r.B - r.T, PixelFormat.Format24bppRgb)) {
+      using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(r.L, r.T, 0, 0, b.Size); }
+      return Jpeg(b, Math.Min(w, b.Width), q);
+    }
+  }
+
+  // The process of the window on top of the game where ClientVisible looks: 0 when nothing is on top, -1 when no window is there at all, as on a locked PC
+  public static long CoveredBy(IntPtr root, int x, int y, int w, int h) {
+    int[,] pts = { { 50, 50 }, { 10, 10 }, { 90, 10 }, { 10, 90 }, { 90, 90 } };
+    for (int i = 0; i < 5; i++) {
+      POINT p; p.X = x + w * pts[i, 0] / 100; p.Y = y + h * pts[i, 1] / 100;
+      IntPtr hit = WindowFromPoint(p);
+      if (hit == IntPtr.Zero) return -1;
+      if (GetAncestor(hit, 2) != root) { uint pid; GetWindowThreadProcessId(hit, out pid); return pid; }
+    }
+    return 0;
+  }
+
   // True when the top window at the center and at 10% / 90% of each axis of the client rect is Roblox itself
   public static bool ClientVisible(IntPtr root, int x, int y, int w, int h) {
     int[,] pts = { { 10, 10 }, { 90, 10 }, { 10, 90 }, { 90, 90 }, { 50, 50 } };
@@ -2256,12 +2316,14 @@ public static class W {
     using (MemoryStream ms = new MemoryStream()) { cur.Save(ms, ImageFormat.Png); return Convert.ToBase64String(ms.ToArray()); }
   }
 
-  public static string FrameJpeg(int w, int q) {
-    int h = Math.Max(1, (int)Math.Round((double)cur.Height * w / cur.Width));
+  public static string FrameJpeg(int w, int q) { return Jpeg(cur, w, q); }
+
+  static string Jpeg(Bitmap from, int w, int q) {
+    int h = Math.Max(1, (int)Math.Round((double)from.Height * w / from.Width));
     using (Bitmap small = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
       using (Graphics g = Graphics.FromImage(small)) {
         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        g.DrawImage(cur, 0, 0, w, h);
+        g.DrawImage(from, 0, 0, w, h);
       }
       ImageCodecInfo codec = null;
       foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) { if (c.FormatID == ImageFormat.Jpeg.Guid) { codec = c; break; } }
@@ -2601,6 +2663,12 @@ function Info($procId) {
   return @{ ok = $true; found = $true; handle = $h.ToInt64(); x = $p.X; y = $p.Y; w = $w; h = $ht; maximized = [W]::IsZoomed($h); minimized = [W]::IsIconic($h); foreground = ([W]::GetForegroundWindow() -eq $h) }
 }
 
+# Another window has the front and covers Roblox
+function Behind($procId) {
+  $i = Info $procId
+  return ($i.found -and -not $i.minimized -and -not $i.foreground -and -not [W]::ClientVisible([IntPtr]::new([long]$i.handle), $i.x, $i.y, $i.w, $i.h))
+}
+
 function Focus($info) {
   $h = [IntPtr]::new([long]$info.handle)
   # Already in front: no Alt tap and no wait, which every capture would otherwise pay
@@ -2618,6 +2686,7 @@ function Run($c) {
   if (-not $info.found) { return @{ ok = $false; error = 'No Roblox window found for that process.' } }
   switch ($c.op) {
     'info' { return $info }
+    'screenJpeg' { return @{ ok = $true; jpg = [W]::ScreenJpeg([IntPtr]::new([long]$info.handle), [int]$c.w, [int]$c.q) } }
     'focus' { return @{ ok = $true; foreground = (Focus $info) } }
     'maximize' {
       if ($info.maximized) { return @{ ok = $true; changed = $false; maximized = $true } }
@@ -2684,6 +2753,14 @@ function Run($c) {
       $frameId = [W]::Snap($info.x, $info.y, $info.w, $info.h)
       $res = @{ ok = $true; frameId = $frameId; w = $info.w; h = $info.h }
       if ($c.look) { $res.visible = [W]::ClientVisible([IntPtr]::new([long]$info.handle), $info.x, $info.y, $info.w, $info.h) }
+      if ($c.look -and -not $res.visible) {
+        $over = [W]::CoveredBy([IntPtr]::new([long]$info.handle), $info.x, $info.y, $info.w, $info.h)
+        if ($over -gt 0) {
+          $proc = Get-Process -Id $over -ErrorAction SilentlyContinue
+          $res.coveredBy = if ($proc -and $proc.Description) { [string]$proc.Description } elseif ($proc) { [string]$proc.ProcessName } else { $null }
+        }
+        $res.noWindow = ($over -eq -1)
+      }
       if ($c.save) { $res.png = [W]::FramePng() }
       return $res
     }
@@ -2839,18 +2916,27 @@ function Handle($c) {
     $p = PurchaseRead $bytes $w $h
     return @{ ok = $true; shown = $p.shown; text = $p.text; detail = $p.detail; ms = $sw.ElapsedMilliseconds }
   }
-  $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
+  $look = ($c.op -eq 'readText') -or ($c.op -eq 'frameJpeg') -or ($c.op -eq 'screenJpeg') -or ($c.op -eq 'snapshot' -and $c.look -and $null -eq $c.park)
   $byUser = ($c.byUser -eq $true) -and ($c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'click')
   if (-not $look -and -not $byUser -and [W]::UserBack -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type' -or $c.op -eq 'snapshot')) { return @{ ok = $true; userBack = $true } }
   # Next to the UserBack refusal, so no op that sends input to the game can skip it
+  # A covered Roblox shows the text of another window there, so bringing it up is checked right after instead. Neither op clicks or types in the game.
+  $guardAfter = $false
   if (-not $look -and ($c.op -eq 'click' -or $c.op -eq 'maximize' -or $c.op -eq 'focus' -or $c.op -eq 'key' -or $c.op -eq 'type')) {
-    $g = PurchaseGuard $c.pid
-    if ($g) { return $g }
+    $guardAfter = ($c.op -eq 'maximize' -or $c.op -eq 'focus') -and -not [W]::PurchaseSeen -and (Behind $c.pid)
+    if (-not $guardAfter) {
+      $g = PurchaseGuard $c.pid
+      if ($g) { return $g }
+    }
   }
   # A snapshot only focuses and parks the cursor, so it runs no purchase check, but once a purchase window was seen it is refused like any input
   if (-not $look -and $c.op -eq 'snapshot' -and [W]::PurchaseSeen) { return @{ ok = $true; purchase = $true; detail = 'a purchase window was seen earlier in this run' } }
   if (-not $look -and -not $byUser -and $c.op -ne 'capture' -and $c.op -ne 'info' -and (UserMoved)) { return @{ ok = $true; userMoved = $true } }
   $res = Run $c
+  if ($guardAfter -and -not (Behind $c.pid)) {
+    $g = PurchaseGuard $c.pid
+    if ($g) { $res = $g }
+  }
   if (-not $look -and $c.op -ne 'capture' -and ($c.op -ne 'info' -or ($null -eq $script:last -and -not [W]::InGrace))) { $pt = CursorNow; $script:last = @{ X = $pt.X; Y = $pt.Y } }
   return $res
 }

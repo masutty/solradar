@@ -7,12 +7,14 @@
 import { Logger } from "../logger";
 import type { Snipe } from "../models/Snipe";
 import { settings } from "../settings";
-import { AutomationStore, EnterGame } from "../stores/AutomationStore";
+import { AutomationStore, EnterGame, Spot } from "../stores/AutomationStore";
 import { Native } from "../utils";
 import { clicks } from "./automation/cards";
 import { disarmDisengage, graceLeft, PURCHASE_OPEN, USER_BACK, USER_MOVED } from "./automation/disengage";
 import { readEnterGame, seesGame, seesPixels, seesRoll } from "./automation/enterGame";
 import { enterDecision } from "./automation/enterPixels";
+import { BLIND_CLICKS, type GameState, playMove } from "./automation/gameLog";
+import { type GameWatch, watchGame } from "./automation/gameWatch";
 import { call, isStop } from "./automation/helper";
 import { reportPurchase } from "./automation/purchase";
 import { frameShot, reportBlindPlay, reportPlayed, reportPlayFailed, sentence, wantsPicture } from "./automation/report";
@@ -28,14 +30,13 @@ const CONNECT_TIMEOUT_MS = 60_000;
 const CONNECT_POLL_MS = 2_000;
 /** Clicks that never reached a focused Roblox window in a row before it gives up. */
 const MAX_UNFOCUSED = 3;
-// The look at the game, how long Play may stay unseen before blind clicks start, and the whole wait
 const CHECK_MS = 700;
-const AFTER_CLICK_MS = 2_000;
-const PLAY_SEEN_BY_MS = 25_000;
-const ENTER_TOTAL_MS = 60_000;
-const BLIND_CLICKS = 3;
-const BLIND_GAP_MS = 3_000;
+const FRONT_EVERY_MS = 5_000;
 const GAVE_UP = "Could not see the game start";
+const LOST = "Roblox lost the connection to the server";
+// Where Play is in every window size, for a window no preset fits
+const PLAY_SPOT: Spot = { x: 11.72, y: 92.67 };
+const LOG_SAYS = { loading: "the game is loading", menu: "on the Play menu", game: "in the game", unsure: "in the game or on the menu", left: "the connection ended", silent: "nothing about the game" };
 
 // What the looks at the game saw, so a failure can say it
 interface Seen {
@@ -45,7 +46,12 @@ interface Seen {
     /** Whether the last look found Roblox in plain sight, and whether any did. */
     visible: boolean;
     everVisible: boolean;
+    /** The program that covered it last, when Windows tells. */
+    coveredBy?: string;
+    /** No window at all was there, as on a locked PC. */
+    noWindow?: boolean;
     playSeen: boolean;
+    log: GameState | null;
     /** The color read at the Play spot and the one it should be, when they differ. */
     saw?: string;
     want?: string;
@@ -53,7 +59,10 @@ interface Seen {
 
 function whyPlayFailed(reason: string, seen: Seen | null, taps: number): { why: string; fix?: string; } {
     if (reason !== GAVE_UP || !seen) return { why: sentence(reason) };
-    if (!seen.everVisible) return { why: "Something covered Roblox the whole time, so nothing was clicked." };
+    if (seen.log === "loading") return { why: "The game did not finish loading." };
+    if (!seen.everVisible && seen.noWindow) return { why: "Roblox was not on the screen the whole time, so nothing was clicked.", fix: "keep the PC unlocked and the monitor on" };
+    if (!seen.everVisible) return { why: `${seen.coveredBy ?? "Something"} covered Roblox the whole time, so nothing was clicked.`, fix: `close ${seen.coveredBy ?? "what stays on top of the game"}, or move it off the game` };
+    if (seen.log === "menu" && taps) return { why: `The game stayed on the Play menu after ${clicks(taps)}.`, fix: "check the Play button in the guided setup" };
     if (seen.playSeen) return { why: `Clicked Play ${taps} time${taps === 1 ? "" : "s"}, but the game never showed.` };
     return { why: `The Play button was not found${taps ? `, and ${clicks(taps)} did not get into the game` : ""}.`, fix: "run the guided setup again" };
 }
@@ -126,7 +135,7 @@ async function inTheGame({ pid, width, startedAt, say, current, finish, snipe }:
     const tookMs = Date.now() - startedAt;
     say.logInfo(`In the game after ${taps} clicks.`);
     if (snipe) {
-        const shot = wantsPicture("playWorked") ? await frameShot(pid, width) : {};
+        const shot = width && wantsPicture("playWorked") ? await frameShot(pid, width) : {};
         if (!current()) return;
         reportPlayed(snipe, taps, tookMs, shot.jpg);
     }
@@ -219,7 +228,17 @@ export async function startWindowsAutoPlay({ launchedAt, uri, say, snipe, routin
     if (!current()) return;
     AutomationStore.noteSize(size);
     const decision = enterDecision(AutomationStore.enterGame(), size);
-    if (decision !== "blind") return "set" in decision ? enterTheGame({ pid, enter: decision.set, say, current, fail, finish, snipe, onSeen: s => { seen = s; } }) : fail(AutomationStore.presetReason(decision.block, size));
+    const watch = await watchGame(pid);
+    if (!current()) return;
+    const enter = decision !== "blind" && "set" in decision ? decision.set : null;
+    // The log tells the menu from the game, so then Play needs no preset
+    if (enter || await watch.read() !== null) {
+        if (!current()) return;
+        const own = decision === "blind" && (s.winPlayX || s.winPlayY) ? { x: s.winPlayX, y: s.winPlayY } : PLAY_SPOT;
+        return enterTheGame({ pid, at: enter?.play[0].at ?? own, enter, watch, say, current, fail, finish, snipe, onSeen: s => { seen = s; } });
+    }
+    if (!current()) return;
+    if (decision !== "blind") return fail("block" in decision ? AutomationStore.presetReason(decision.block, size) : GAVE_UP);
     if (!s.winPlayX && !s.winPlayY) return fail("the Play button position is not set");
 
     const startedAt = Date.now();
@@ -279,26 +298,30 @@ export async function clickPlayNow({ pid, enter, say, alive }: { pid: number; en
         windowsAutoPlay.update({ entered: false });
         stopWindowsAutoPlay(reason);
     };
-    await enterTheGame({ pid, enter, say, current: () => windowsAutoPlay.isCurrent(mine) && alive(), fail, finish: stopWindowsAutoPlay, onSeen: s => { seen = s; } });
+    const watch = await watchGame(pid);
+    await enterTheGame({ pid, at: enter.play[0].at, enter, watch, say, current: () => windowsAutoPlay.isCurrent(mine) && alive(), fail, finish: stopWindowsAutoPlay, onSeen: s => { seen = s; } });
     if (windowsAutoPlay.isCurrent(mine)) stopWindowsAutoPlay("the test ended");
     return failed;
 }
 
-// Looks at the window with pixels only, and clicks Play when the title screen shows. The only clicks are
-// the Play click after a look that matched Play, and a blind click after a look that matched neither.
-// Each click follows a fresh look that did not match the game, and the first look that does ends it.
-async function enterTheGame({ pid, enter, say, current, fail, finish, snipe, onSeen }: {
-    pid: number; enter: EnterGame; say: Say; current: () => boolean; fail: (reason: string) => void; finish: (reason: string) => void;
+// Looks at the log and the window, and clicks Play when the menu shows. Each click follows a fresh look that did not find the game,
+// and the first look that does ends it. Without `enter` there are no pixels to go by, only the log and the Roll button.
+async function enterTheGame({ pid, at, enter, watch, say, current, fail, finish, snipe, onSeen }: {
+    pid: number; at: Spot; enter: EnterGame | null; watch: GameWatch; say: Say; current: () => boolean; fail: (reason: string) => void; finish: (reason: string) => void;
     snipe?: Snipe; onSeen: (seen: Seen) => void;
 }): Promise<void> {
-    const { at } = enter.play[0];
-    const seen: Seen = { at, width: 0, visible: false, everVisible: false, playSeen: false };
+    const seen: Seen = { at, width: 0, visible: false, everVisible: false, playSeen: false, log: null };
     onSeen(seen);
     let unfocused = 0;
+    let lastClickAt = -Infinity;
+    let menuClicks = 0;
+    let frontAt = -Infinity;
+    let blindClicks = 0;
 
     const clickPlay = async (): Promise<boolean> => {
         const res = await call<{ clicked?: boolean; x?: number; y?: number; }>({ op: "click", pid, fx: at.x, fy: at.y });
         if (!current()) return false;
+        lastClickAt = Date.now();
         if (res.clicked) {
             unfocused = 0;
             windowsAutoPlay.update({ status: "tapping", taps: windowsAutoPlay.get().taps + 1, lastTapAt: Date.now() });
@@ -314,51 +337,87 @@ async function enterTheGame({ pid, enter, say, current, fail, finish, snipe, onS
 
     try {
         const startedAt = Date.now();
-        const endsAt = startedAt + ENTER_TOTAL_MS;
-        let blind = 0;
-        let lastBlindAt = 0;
         windowsAutoPlay.update({ note: "Looking for the Play button" });
 
-        while (Date.now() < endsAt) {
+        for (; ;) {
+            const log = await watch.read();
+            if (!current()) return;
+            if (log !== seen.log) say.logInfo(`Roblox log: ${LOG_SAYS[log ?? "silent"]}`);
+            seen.log = log;
+
             // A look only copies the screen, so it never moves the cursor or takes the focus
-            const look = await call<{ visible?: boolean; w: number; }>({ op: "snapshot", pid, look: true });
+            const look = await call<{ visible?: boolean; w: number; coveredBy?: string | null; noWindow?: boolean; }>({ op: "snapshot", pid, look: true });
             if (!current()) return;
             seen.visible = !!look.visible;
+            if (!look.visible) {
+                const by = look.coveredBy ?? undefined;
+                if (seen.coveredBy !== by || seen.noWindow === undefined) say.logWarn(look.noWindow ? "Roblox is not on the screen. Is the PC locked?" : `${by ?? "Something"} covers Roblox.`);
+                Object.assign(seen, { coveredBy: by, noWindow: !!look.noWindow });
+                // A Roblox that was open behind another window stays there until something brings it up
+                if (log !== "game" && Date.now() - frontAt >= FRONT_EVERY_MS) {
+                    frontAt = Date.now();
+                    await call({ op: "focus", pid });
+                    if (!current()) return;
+                }
+            }
+            let game = false;
+            let play = false;
 
             if (look.visible) {
-                const reads = await readEnterGame(call, enter);
-                if (!current()) return;
-                const off = !seesPixels(reads.play.slice(0, 1), enter.play.slice(0, 1));
-                Object.assign(seen, { width: look.w, everVisible: true, saw: off ? reads.play[0] : undefined, want: off ? enter.play[0].rgb : undefined });
-
-                const inGame = await seesGame(call, reads, enter);
-                if (!current()) return;
-                if (inGame) {
-                    return await inTheGame({ pid, width: look.w, startedAt, say, current, finish, snipe });
+                Object.assign(seen, { width: look.w, everVisible: true });
+                if (enter) {
+                    const reads = await readEnterGame(call, enter);
+                    if (!current()) return;
+                    const off = !seesPixels(reads.play.slice(0, 1), enter.play.slice(0, 1));
+                    Object.assign(seen, { saw: off ? reads.play[0] : undefined, want: off ? enter.play[0].rgb : undefined });
+                    game = await seesGame(call, reads, enter);
+                    if (!current()) return;
+                    play = seesPixels(reads.play, enter.play);
                 }
+                // The Roll button needs no preset and no colors
+                if (!game && (log === "game" || !play)) {
+                    game = await seesRoll(call);
+                    if (!current()) return;
+                }
+            }
+            if (play && !seen.playSeen) {
+                say.logInfo("Saw the Play button.");
+                seen.playSeen = true;
+            }
 
-                if (seesPixels(reads.play, enter.play)) {
-                    if (!seen.playSeen) say.logInfo("Saw the Play button.");
-                    seen.playSeen = true;
+            const now = Date.now();
+            const move = playMove({
+                log, logForMs: now - watch.since(), waitedMs: now - startedAt, sinceClickMs: now - lastClickAt,
+                visible: seen.visible, seesGame: game, seesPlay: play, playSeen: seen.playSeen, menuClicks, blindClicks,
+            });
+            switch (move) {
+                case "inGame":
+                    return await inTheGame({ pid, width: seen.visible ? seen.width : 0, startedAt, say, current, finish, snipe });
+                case "left":
+                    return fail(LOST);
+                case "giveUp":
+                    say.logWarn("Gave up: the game never showed.");
+                    return fail(GAVE_UP);
+                case "click":
                     windowsAutoPlay.update({ note: "Clicking Play" });
                     if (!await clickPlay()) return;
                     say.logInfo(`Clicked Play (${windowsAutoPlay.get().taps}).`);
-                    await sleep(AFTER_CLICK_MS);
-                    if (!current()) return;
-                    windowsAutoPlay.update({ note: "Waiting for the game" });
-                    continue;
-                }
-
-                const now = Date.now();
-                if (!seen.playSeen && now - startedAt >= PLAY_SEEN_BY_MS && blind < BLIND_CLICKS && now - lastBlindAt >= BLIND_GAP_MS) {
-                    blind++;
-                    lastBlindAt = now;
-                    windowsAutoPlay.update({ note: `Never saw Play, blind click ${blind} of ${BLIND_CLICKS}` });
+                    break;
+                case "menuClick":
+                    menuClicks++;
+                    windowsAutoPlay.update({ note: "On the Play menu, clicking the Play spot" });
                     if (!await clickPlay()) return;
-                    say.logInfo(`Never saw the Play button, blind click ${blind} of ${BLIND_CLICKS}.`);
-                }
-            } else {
-                windowsAutoPlay.update({ note: "Roblox is hidden or covered, waiting" });
+                    say.logInfo(`On the Play menu, clicked the Play spot (${windowsAutoPlay.get().taps}).`);
+                    break;
+                case "blindClick":
+                    blindClicks++;
+                    windowsAutoPlay.update({ note: `Never saw Play, blind click ${blindClicks} of ${BLIND_CLICKS}` });
+                    if (!await clickPlay()) return;
+                    say.logInfo(`Never saw the Play button, blind click ${blindClicks} of ${BLIND_CLICKS}.`);
+                    break;
+                default:
+                    if (!seen.visible) windowsAutoPlay.update({ note: "Roblox is hidden or covered, waiting" });
+                    else windowsAutoPlay.update({ note: log === "loading" ? "Waiting for the game to load" : lastClickAt > 0 ? "Waiting for the game" : "Looking for the Play button" });
             }
 
             await sleep(CHECK_MS);
@@ -366,9 +425,6 @@ async function enterTheGame({ pid, enter, say, current, fail, finish, snipe, onS
         }
     } catch (err) {
         if (!current()) return;
-        return fail(isStop(err) ? err.stop : `could not look at the game: ${(err as Error).message}`);
+        fail(isStop(err) ? err.stop : `could not look at the game: ${(err as Error).message}`);
     }
-
-    say.logWarn("Gave up: the game never showed.");
-    fail(GAVE_UP);
 }

@@ -434,6 +434,12 @@ export const settings = definePluginSettings({
         default: true,
         hidden: true,
     },
+    automationWebhookWholeScreen: {
+        type: OptionType.BOOLEAN,
+        description: "Attach a picture of the whole screen when something covers Roblox.",
+        default: false,
+        hidden: true,
+    },
     censorWebhooks: {
         type: OptionType.BOOLEAN,
         description: "If enabled, the fields 'Sent by' and 'Sent in' from webhook notifications will be redacted.",

@@ -13,6 +13,7 @@ import { Native, PLUGIN_VERSION } from "../../utils";
 import { windowsAutoPlay } from "../WindowsAutoPlay";
 import { readEnterGame, seesGame, seesPixels, seesRoll } from "./enterGame";
 import { resolveEnterGame } from "./enterPixels";
+import { watchGame } from "./gameWatch";
 import { call, isStop } from "./helper";
 import { LAYOUT_KEYS, LAYOUT_POINTS, presetFor, resolveLayout } from "./layout";
 import { NAME_VARIANTS } from "./match";
@@ -71,9 +72,9 @@ async function readGame() {
 async function readScreen(pid: number, size: { w: number; h: number; }, spots: Partial<Record<LayoutKey, unknown>>) {
     // A routine reads the same helper frame, so its next check could judge this one
     if (routineRun.get().status === "running" || windowsAutoPlay.get().status !== "idle") return "not read, a routine or Play is running";
-    const look = await call<{ visible?: boolean; }>({ op: "snapshot", pid, look: true });
+    const look = await call<{ visible?: boolean; coveredBy?: string | null; }>({ op: "snapshot", pid, look: true });
     // The text of another window must not end up in the report
-    if (!look.visible) return "not read, another window covers Roblox";
+    if (!look.visible) return `not read, ${look.coveredBy ?? "another window"} covers Roblox`;
 
     const enter = resolveEnterGame(AutomationStore.enterGame(), size);
     const reads = enter && await readEnterGame(call, enter);
@@ -81,6 +82,7 @@ async function readScreen(pid: number, size: { w: number; h: number; }, spots: P
     const { texts } = keys.length ? await call<{ texts: string[][]; }>({ op: "readText", areas: keys.map(k => spots[k] as Area), variants: NAME_VARIANTS }) : { texts: [] };
     return {
         rollRead: await seesRoll(call),
+        log: await (await watchGame(pid)).read(),
         enterGame: enter && reads && {
             source: enter.source,
             seesGame: await seesGame(call, reads, enter),
@@ -121,7 +123,7 @@ export async function buildAutomationReport(): Promise<string> {
         settings: {
             inputAutomationEnabled: s.inputAutomationEnabled, winMaximize: s.winMaximize,
             winPlayX: s.winPlayX, winPlayY: s.winPlayY, winPlayDelayMs: s.winPlayDelayMs, winPlayIntervalMs: s.winPlayIntervalMs, winPlayDurationMs: s.winPlayDurationMs,
-            webhookEvents: s.automationWebhookEnabled, webhookPictures: s.automationWebhookScreenshot,
+            webhookEvents: s.automationWebhookEnabled, webhookPictures: s.automationWebhookScreenshot, webhookWholeScreen: s.automationWebhookWholeScreen,
             webhookSet: Boolean(s.automationWebhookUrl.trim() || s.globalWebhookUrl.trim()),
         },
         presets: customPresets.map(p => ({ name: p.name, inUse: p.inUse, setUp: p.setUp, client: p.client, monitor: p.monitor, scale: p.scale, spots: p.spots, enterGame: p.enterGame })),
