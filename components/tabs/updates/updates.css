@@ -29,7 +29,6 @@ button.vc-sora-credit {
 }
 
 .vc-sora-credit-arrow {
-    align-self: flex-start;
     font-size: 13px;
     color: var(--text-muted);
     opacity: 0;

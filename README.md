@@ -96,12 +96,12 @@ That's it. SolRadar now joins the links for the triggers you turned on.
   - GitHub, once a day, to check for a new version. You can turn this off in Settings, but then you won't know when a fix comes out.
   - Roblox, only for the link check and the biome check, when you turn them on.
   - The webhooks you set for forwarding.
-  - Discord, to look up the author's profile for the avatar in the Updates tab credits, when your client doesn't have it yet. GitHub, if that fails.
+  - Discord and GitHub, for the pictures in the Updates tab credits.
 
 ## Credits
 
 - [Vencord](https://github.com/Vendicated/Vencord): the client mod this plugin runs in.
-- [maxstellar](https://github.com/maxstellar), Maxstellar Biome Macro: the first inspiration, and biome icons.
+- [purestellenium/maxstellar-Biome-Macro](https://github.com/purestellenium/maxstellar-Biome-Macro), by maxstellar: the first inspiration, and biome icons.
 - [vexsyx/OysterDetector](https://github.com/vexsyx/OysterDetector): merchant icons.
 - [cresqnt-sys/MultiScope-V1](https://github.com/cresqnt-sys/MultiScope-V1/tree/94f1f06114a3e7cbff64e5fd0bf31ced99b0af79): biome detection logic (AGPL-3.0, commit 94f1f06).
 - [ManasAarohi1/MMacro](https://github.com/ManasAarohi1/MMacro/tree/914ab8b): the idea to tell the Play menu from the game by the Roblox log, and how to retry Play, wait for a slow load and notice a lost connection (GPL-3.0, commit 914ab8b).

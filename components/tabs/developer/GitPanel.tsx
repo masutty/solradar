@@ -9,6 +9,7 @@ import { PluginNative } from "@utils/types";
 import { React, Tooltip, useEffect, useState } from "@webpack/common";
 
 import type { GitCommit, GitInfo } from "../../../native";
+import { PLUGIN_VERSION } from "../../../utils";
 import { Pill } from "../../ui/Pill";
 import { card, COLORS, descriptionText } from "../../ui/styles";
 import { formatTimeAgo } from "../recentJoins/components";
@@ -65,7 +66,7 @@ export function GitPanel() {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Pill variant="muted" size="small" radius="xs">{info.branch}</Pill>
                 <Tooltip text={info.head}>
-                    {props => <span {...props} style={{ ...mono, color: COLORS.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{info.describe}</span>}
+                    {props => <span {...props} style={{ ...mono, color: COLORS.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{`v${PLUGIN_VERSION} · ${info.head.slice(0, 7)}`}</span>}
                 </Tooltip>
                 {info.dirty && <Pill variant="yellow" size="small" radius="xs">Uncommitted changes</Pill>}
                 <span style={{ flex: 1 }} />

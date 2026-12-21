@@ -44,7 +44,7 @@ interface CreditEntry {
 
 const CREDITS: CreditEntry[] = [
     { name: "masutty", role: "Author", note: "oh hey thats me", url: "https://github.com/masutty" },
-    { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/maxstellar" },
+    { name: "maxstellar", role: "Credits", note: "Biome icons", url: "https://github.com/purestellenium" },
     { name: "vexthecoder", role: "Credits", note: "Merchant icons", url: "https://github.com/vexsyx" },
     { name: "cresqnt-sys", role: "Credits", note: "Biome detection logic", url: "https://github.com/cresqnt-sys" },
     { name: "Manas", role: "Credits", note: "Detecting the Play menu", url: "https://github.com/ManasAarohi1" },

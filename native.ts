@@ -16,6 +16,7 @@
  * GNU Affero General Public License version 3 (AGPL-3.0).
  */
 
+import { CspPolicies, ImageSrc } from "@main/csp";
 import { DATA_DIR } from "@main/utils/constants";
 import { Logger } from "@utils/Logger";
 import { ChildProcessWithoutNullStreams, exec as execCb, execFile as execFileCb, spawn } from "child_process";
@@ -32,6 +33,9 @@ import { isExternalUri } from "./services/externalLinks";
 import { isRobloxPlayerExe, redactUserPath } from "./services/paths";
 import { buildRecoveryScript } from "./services/recoveryScript";
 import type { WebhookRequest, WebhookResult } from "./services/webhookQueue";
+
+// The pictures in the credits
+CspPolicies["avatars.githubusercontent.com"] = ImageSrc;
 
 const logger = new Logger("SolRadar.Native");
 
@@ -1825,8 +1829,6 @@ export type GitInfo =
         ok: true;
         branch: string;
         head: string;
-        /** Nearest tag and the commits since it, like v1.4.3-5-g1a2b3c4. Just the short hash with no tags. */
-        describe: string;
         /** Uncommitted changes in the plugin folder. */
         dirty: boolean;
         /** origin as owner/repo, like masutty/solradar. */
@@ -1880,9 +1882,8 @@ export async function getGitInfo(_: IpcMainInvokeEvent, limit = 30): Promise<Git
     if (!dir) return { ok: false, error: "No git folder found for the plugin." };
 
     try {
-        const [head, describe, branch, status, remoteUrl, commits] = await Promise.all([
+        const [head, branch, status, remoteUrl, commits] = await Promise.all([
             git(dir, ["rev-parse", "HEAD"]),
-            git(dir, ["describe", "--tags", "--always"]),
             git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]),
             git(dir, ["status", "--porcelain"]),
             git(dir, ["remote", "get-url", "origin"]).catch(() => ""),
@@ -1900,7 +1901,7 @@ export async function getGitInfo(_: IpcMainInvokeEvent, limit = 30): Promise<Git
         // Only owner/repo reaches the UI: no host aliases, no credentials
         const remote = remoteUrl.trim().replace(/\.git$/, "").split(/[/:]/).slice(-2).join("/");
 
-        return { ok: true, head: head.trim(), describe: describe.trim(), branch: branch.trim(), dirty: status.trim().length > 0, remote, ahead, missing, commits };
+        return { ok: true, head: head.trim(), branch: branch.trim(), dirty: status.trim().length > 0, remote, ahead, missing, commits };
     } catch (e) {
         logger.error("git failed:", e);
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -1915,7 +1916,11 @@ export type ChannelInfo = {
     head: string;
     /** How many commits origin/dev has that HEAD doesn't, as of the last fetch. Always 0 outside dev. */
     behind: number;
-    /** The newest of those commits. */
+    /** How many commits HEAD has that origin/dev doesn't. Always 0 outside dev. */
+    ahead: number;
+    /** Some files differ from HEAD. */
+    dirty: boolean;
+    /** The newest of the commits HEAD doesn't have. */
     missing: GitCommit[];
     /** False when a fetch was asked for and failed. */
     fetched: boolean;
@@ -1929,12 +1934,13 @@ export async function getChannelInfo(_: IpcMainInvokeEvent, fetch = false): Prom
     if (!dir) return null;
 
     try {
-        const [branch, head] = (await Promise.all([
+        const [branch, head, status] = (await Promise.all([
             git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]),
             git(dir, ["rev-parse", "--short", "HEAD"]),
+            git(dir, ["status", "--porcelain"]),
         ])).map(out => out.trim());
         const channel = branch === "main" || branch === "HEAD" ? "release" : branch === "dev" ? "dev" : "custom";
-        const info: ChannelInfo = { channel, branch, head, behind: 0, missing: [], fetched: true };
+        const info: ChannelInfo = { channel, branch, head, behind: 0, ahead: 0, dirty: status.length > 0, missing: [], fetched: true };
         if (channel !== "dev") return info;
 
         if (fetch) {
@@ -1953,6 +1959,7 @@ export async function getChannelInfo(_: IpcMainInvokeEvent, fetch = false): Prom
         // Throws when origin/dev was never fetched, which counts as nothing new
         try {
             info.behind = Number((await git(dir, ["rev-list", "--count", "HEAD..origin/dev"])).trim());
+            info.ahead = Number((await git(dir, ["rev-list", "--count", "origin/dev..HEAD"])).trim());
             info.missing = await gitLog(dir, ["-n5", "HEAD..origin/dev"]);
         } catch { }
 

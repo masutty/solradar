@@ -35,19 +35,21 @@ type CreditRole = "Author" | "Credits" | "Tester" | "Thanks" | "Framework";
 export interface CreditEntry {
     name: string;
     role: CreditRole;
-    note?: string;
-    /** What they did, one paragraph each. A card with it opens a window that shows it. */
-    about?: string[];
+    /** What they did, one paragraph each, for the window the card opens. */
+    about: string[];
     link?: { label: string; url: string; };
     /** Shows this Discord user's current avatar. */
     discordId?: string;
-    /** Fallback avatar, from github.com/<name>.png. It's a plain image, not the rate-limited API. */
-    github?: string;
+    /** The address of a picture, for one with no Discord user. */
+    picture?: string;
 }
+
+// By account number, because someone else can take over a name
+const githubAvatar = (id: number) => `https://avatars.githubusercontent.com/u/${id}?s=96`;
 
 const CREDITS: CreditEntry[] = [
     {
-        name: "masutty", role: "Author", note: "oh hey thats me", discordId: "188851299255713792", github: "masutty",
+        name: "masutty", role: "Author", discordId: "188851299255713792",
         about: [
             "Hey, you found me! I make this plugin, with a lot of help from everyone on this page and from an AI that never sleeps.",
             "Found a bug, have an idea, or just sniped something crazy? Come tell me.",
@@ -56,50 +58,50 @@ const CREDITS: CreditEntry[] = [
         link: { label: "GitHub", url: "https://github.com/masutty" },
     },
     {
-        name: "Vencord", role: "Framework", note: "This plugin wouldn't exist without it!",
+        name: "Auric", role: "Tester", discordId: "1454842493328953559",
+        about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
+    },
+    {
+        name: "GloomyTree", role: "Tester", discordId: "320502924830834689",
+        about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
+    },
+    {
+        name: "Vencord", role: "Framework", picture: githubAvatar(113042587),
         about: ["The Discord client mod this plugin runs in. It loads the plugin and gives it the buttons, the windows, the way to read messages and a lot of other stuff!"],
         link: { label: "Website", url: "https://vencord.dev" },
     },
     {
-        name: "Auric", role: "Tester", note: "Testing & feedback", discordId: "1454842493328953559",
-        about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
-    },
-    {
-        name: "GloomyTree", role: "Tester", note: "Testing & feedback", discordId: "320502924830834689",
-        about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
-    },
-    {
-        name: "Manas", role: "Credits", note: "Windows automation ideas",
+        name: "Manas", role: "Credits", discordId: "1306652666050379919",
         about: [
             "Made MMacro, an open source macro for Sol's RNG.",
             "A lot of how Play is clicked on Windows comes from it: telling the menu from the game with the Roblox log, clicking the Play spot again when the button is not recognized, waiting for a slow load, and noticing a lost connection.",
         ],
-        link: { label: "MMacro", url: "https://github.com/ManasAarohi1/MMacro" },
+        link: { label: "GitHub", url: "https://github.com/ManasAarohi1/MMacro" },
     },
     {
-        name: "cresqnt-sys", role: "Credits", note: "Biome detection logic",
+        name: "cresqnt-sys", role: "Credits", picture: githubAvatar(87434258),
         about: [
             "Made MultiScope, a biome macro for many accounts.",
             "The biome detection here started from its code. It was rewritten and has grown since, but it still finds each account's Roblox log and reads the biome from it the same way.",
         ],
-        link: { label: "MultiScope", url: "https://github.com/cresqnt-sys/MultiScope-V1" },
+        link: { label: "GitHub", url: "https://github.com/cresqnt-sys/MultiScope-V1" },
     },
     {
-        name: "maxstellar", role: "Credits", note: "First inspiration, biome icons",
+        name: "maxstellar", role: "Credits", discordId: "700061928243986512",
         about: [
             "Made Maxstellar Biome Macro, a biome detector for Sol's RNG.",
             "Some of the biome icons on the built-in triggers come from it.",
             "Thank you for being my first inspiration for Sol's RNG macros/automations!",
         ],
-        link: { label: "GitHub", url: "https://github.com/maxstellar" },
+        link: { label: "GitHub", url: "https://github.com/purestellenium/maxstellar-Biome-Macro" },
     },
     {
-        name: "vexthecoder", role: "Credits", note: "Merchant icons",
+        name: "vexthecoder", role: "Credits", discordId: "1018875765565177976",
         about: ["Made OysterDetector, a biome, aura and merchant detector for Sol's RNG. The Mari, Jester and Rin icons on the built-in triggers come from it."],
-        link: { label: "OysterDetector", url: "https://github.com/vexsyx/OysterDetector" },
+        link: { label: "GitHub", url: "https://github.com/vexsyx/OysterDetector" },
     },
     {
-        name: "MonaSync", role: "Thanks", note: "ADB method, testing",
+        name: "MonaSync", role: "Thanks", discordId: "1464395745611219034",
         about: ["Shared the ADB method. Also helped with early tests.", "Thank you so much!"],
     },
 ];
@@ -249,6 +251,15 @@ function getReleases(updateAvailable: boolean): ChangelogVersion[] {
     return [{ version: latest, entries: getLatestKnownChangelog() }, ...local];
 }
 
+/** How this install compares with dev on origin. Files changed here count too, not only commits. */
+function devState({ ahead, behind, dirty }: ChannelInfo): string {
+    const count = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`;
+    if (ahead && behind) return `${count(ahead)} ahead of dev and ${count(behind)} behind`;
+    if (ahead) return `${count(ahead)} ahead of dev${dirty ? ", with more changes not committed" : ""}`;
+    if (behind) return `${count(behind)} behind dev`;
+    return dirty ? "Ahead of dev, with changes not committed" : "Up to date with dev";
+}
+
 // --- Status card ---
 
 type CheckState = "idle" | "checking" | "error";
@@ -296,7 +307,7 @@ function StatusCard({ channel, updateAvailable, latestVersion, checkState, lastC
     const checked = lastCheck ? `checked ${timeAgo(lastCheck)}` : null;
     const note = custom ? "This is a custom branch, there are no updates to check. Hi developer!"
         : failed ? dev ? "Couldn't reach origin to check dev, try again in a bit." : "The update server didn't answer. Try again in a bit."
-            : dev ? checked ? `Up to date with dev, ${checked}.` : "Not checked yet."
+            : dev ? checked ? `${devState(dev)}, ${checked}.` : "Not checked yet."
                 : inDevelopment ? `Newer than the published v${latestVersion}, so things may still change or break.`
                     : lastCheck ? `Last checked ${timeAgo(lastCheck)}.` : "Not checked yet.";
 
@@ -474,7 +485,7 @@ export function ReleaseList({ releases, newVersion, current = getCurrentVersion(
 
 const AVATAR_SIZE = 34;
 
-/** The Discord avatar if Discord knows the user, then the GitHub one, then the first letter. */
+/** The Discord avatar if Discord knows the user, then the picture, then the first letter. */
 function CreditAvatar({ entry, color }: { entry: CreditEntry; color: string; }) {
     const user = useStateFromStores([UserStore], () => entry.discordId ? UserStore.getUser(entry.discordId) : undefined);
     const [failed, setFailed] = React.useState<string[]>([]);
@@ -486,7 +497,7 @@ function CreditAvatar({ entry, color }: { entry: CreditEntry; color: string; }) 
 
     const sources = [
         user?.getAvatarURL(undefined, 64, false),
-        entry.github && `https://github.com/${entry.github}.png?size=64`,
+        entry.picture,
     ].filter((src): src is string => Boolean(src) && !failed.includes(src!));
 
     const box: React.CSSProperties = { width: AVATAR_SIZE, height: AVATAR_SIZE, flexShrink: 0, borderRadius: "50%" };
@@ -505,23 +516,13 @@ function CreditCard({ entry }: { entry: CreditEntry; }) {
     const color = ROLE_COLOR[entry.role];
     const avatar = <CreditAvatar entry={entry} color={color} />;
     const role = <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color }}>{entry.role}</span>;
-    const body = (
-        <>
-            {avatar}
-            <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: 1 }}>
-                <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14, fontWeight: 600, color: COLORS.text }}>{entry.name}</span>
-                    {role}
-                </span>
-                {entry.note && <span style={{ fontSize: 12, color: COLORS.muted, lineHeight: 1.35 }}>{entry.note}</span>}
-            </span>
-        </>
-    );
-
-    if (!entry.about) return <div className="vc-sora-credit">{body}</div>;
     return (
         <button type="button" className="vc-sora-credit vc-sora-credit-link" onClick={() => openCredit(entry, avatar, role)}>
-            {body}
+            {avatar}
+            <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }}>
+                <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.25, color: COLORS.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
+                {role}
+            </span>
             <span className="vc-sora-credit-arrow" aria-hidden="true">›</span>
         </button>
     );
@@ -559,7 +560,7 @@ export function UpdatesTab() {
             />
 
             <p style={sectionTitle}>Credits</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 6 }}>
                 {CREDITS.map(entry => <CreditCard key={entry.name} entry={entry} />)}
             </div>
 
