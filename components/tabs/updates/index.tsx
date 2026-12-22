@@ -42,6 +42,8 @@ export interface CreditEntry {
     discordId?: string;
     /** The address of a picture, for one with no Discord user. */
     picture?: string;
+    /** Their own words, shown as a quote. A part with a url is a link. */
+    dedication?: (string | { text: string; url: string; })[];
 }
 
 // By account number, because someone else can take over a name
@@ -60,10 +62,12 @@ const CREDITS: CreditEntry[] = [
     {
         name: "Auric", role: "Tester", discordId: "1454842493328953559",
         about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
+        dedication: ["Play ", { text: "Nullscape", url: "https://www.roblox.com/games/129279692364812" }],
     },
     {
         name: "GloomyTree", role: "Tester", discordId: "320502924830834689",
         about: ["Tests new versions, reports what breaks and says what could be better.", "Thank you!"],
+        dedication: ["fih :>"],
     },
     {
         name: "Vencord", role: "Framework", picture: githubAvatar(113042587),

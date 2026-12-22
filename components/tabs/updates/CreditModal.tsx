@@ -56,6 +56,16 @@ function CreditModal({ modalProps, entry, avatar, role }: { modalProps: ModalPro
             <ModalContent>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "14px 0 18px" }}>
                     {entry.about.map(text => <Paragraph key={text} style={{ color: COLORS.text, lineHeight: 1.5, textWrap: "pretty" }}>{text}</Paragraph>)}
+                    {entry.dedication && (
+                        <figure className="vc-sora-credit-quote">
+                            <figcaption>A note from {entry.name}</figcaption>
+                            <blockquote>
+                                {entry.dedication.map(part => typeof part === "string" ? part : (
+                                    <a key={part.url} href={part.url} onClick={e => { e.preventDefault(); VencordNative.native.openExternal(part.url); }}>{part.text}</a>
+                                ))}
+                            </blockquote>
+                        </figure>
+                    )}
                     {author && <Button className="vc-sora-credit-profile" onClick={openProfile}>👋 Visit my Discord profile</Button>}
                 </div>
             </ModalContent>
